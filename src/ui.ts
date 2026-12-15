@@ -45,7 +45,7 @@ export class HudController {
   private readonly btnChime = document.getElementById('btnChime') as HTMLButtonElement;
   private readonly btnWishLantern = document.getElementById('btnWishLantern') as HTMLButtonElement;
   private readonly zenRestoreBtn = document.getElementById('zenRestoreBtn') as HTMLButtonElement;
-  private readonly dayCycleToggle = document.getElementById('dayCycleToggle') as HTMLInputElement;
+  private readonly dayCycleToggle = document.getElementById('dayCycleToggle') as HTMLButtonElement;
 
   private readonly statFrogs = document.getElementById('statFrogs') as HTMLElement;
   private readonly statFish = document.getElementById('statFish') as HTMLElement;
@@ -53,6 +53,7 @@ export class HudController {
   private readonly statLanterns = document.getElementById('statLanterns') as HTMLElement;
 
   private hintDismissed = false;
+  private dayCycleActive = false;
   private bannerTween: gsap.core.Tween | null = null;
 
   constructor(private readonly cb: HudCallbacks) {
@@ -99,23 +100,28 @@ export class HudController {
       this.cb.onReleaseWishLantern();
     });
 
-    this.dayCycleToggle.addEventListener('change', () => {
-      this.cb.onToggleDayCycle(this.dayCycleToggle.checked);
+    this.dayCycleToggle.addEventListener('click', () => {
+      this.dayCycleActive = !this.dayCycleActive;
+      this.dayCycleToggle.classList.toggle('active', this.dayCycleActive);
+      this.dayCycleToggle.setAttribute('aria-pressed', String(this.dayCycleActive));
+      this.cb.onToggleDayCycle(this.dayCycleActive);
     });
 
-    const timeBtns = document.querySelectorAll<HTMLButtonElement>('#timeGroup .seg-btn');
+    const timeBtns = document.querySelectorAll<HTMLButtonElement>('#timeGroup .glyph-choice');
     for (const btn of timeBtns) {
       btn.addEventListener('click', () => {
         const time = btn.dataset.time as TimeOfDay | undefined;
         if (!time) return;
         this.setTimeButton(time);
-        this.dayCycleToggle.checked = false;
+        this.dayCycleActive = false;
+        this.dayCycleToggle.classList.remove('active');
+        this.dayCycleToggle.setAttribute('aria-pressed', 'false');
         this.cb.onToggleDayCycle(false);
         this.cb.onChangeTime(time);
       });
     }
 
-    const weatherBtns = document.querySelectorAll<HTMLButtonElement>('#weatherGroup .seg-btn');
+    const weatherBtns = document.querySelectorAll<HTMLButtonElement>('#weatherGroup .glyph-choice');
     for (const btn of weatherBtns) {
       btn.addEventListener('click', () => {
         const weather = btn.dataset.weather as WeatherMode | undefined;
@@ -126,19 +132,53 @@ export class HudController {
       });
     }
 
-    const sliders: [string, string, VolumeChannel][] = [
-      ['volMaster', 'volMasterVal', 'master'],
-      ['volWater', 'volWaterVal', 'water'],
-      ['volNature', 'volNatureVal', 'nature'],
-      ['volMusic', 'volMusicVal', 'music'],
-    ];
-    for (const [inputId, labelId, channel] of sliders) {
-      const input = document.getElementById(inputId) as HTMLInputElement | null;
-      const label = document.getElementById(labelId);
-      input?.addEventListener('input', () => {
-        const v = Number(input.value);
-        if (label) label.textContent = `${v}%`;
-        this.cb.onChangeVolume(channel, v / 100);
+    // Wire custom dot-and-ripple ink volume tracks (pointer drag + keyboard arrows)
+    const rows = document.querySelectorAll<HTMLElement>('.ink-track-row');
+    for (const row of rows) {
+      const channel = row.dataset.channel as VolumeChannel | undefined;
+      const track = row.querySelector<HTMLElement>('.ink-track');
+      const fill = row.querySelector<HTMLElement>('.ink-track-fill');
+      const dot = row.querySelector<HTMLElement>('.ink-track-dot');
+      const valEl = row.querySelector<HTMLElement>('.track-val');
+      if (!channel || !track || !fill || !dot || !valEl) continue;
+
+      const applyVal = (pct: number): void => {
+        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        row.dataset.value = String(clamped);
+        track.setAttribute('aria-valuenow', String(clamped));
+        fill.style.width = `${clamped}%`;
+        dot.style.left = `${clamped}%`;
+        valEl.textContent = String(clamped);
+        this.cb.onChangeVolume(channel, clamped / 100);
+      };
+
+      const updateFromPointer = (clientX: number): void => {
+        const rect = track.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        applyVal(((clientX - rect.left) / rect.width) * 100);
+      };
+
+      let dragging = false;
+      track.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        track.setPointerCapture(e.pointerId);
+        updateFromPointer(e.clientX);
+      });
+      track.addEventListener('pointermove', (e) => {
+        if (dragging) updateFromPointer(e.clientX);
+      });
+      track.addEventListener('pointerup', () => {
+        dragging = false;
+      });
+      track.addEventListener('keydown', (e) => {
+        const cur = Number(row.dataset.value ?? 50);
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          applyVal(cur + 5);
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          applyVal(cur - 5);
+        }
       });
     }
   }
@@ -155,7 +195,7 @@ export class HudController {
   }
 
   public setTimeButton(time: TimeOfDay): void {
-    const timeBtns = document.querySelectorAll<HTMLButtonElement>('#timeGroup .seg-btn');
+    const timeBtns = document.querySelectorAll<HTMLButtonElement>('#timeGroup .glyph-choice');
     for (const b of timeBtns) {
       b.classList.toggle('active', b.dataset.time === time);
     }

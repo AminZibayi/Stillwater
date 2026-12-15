@@ -4,20 +4,25 @@ import type { WeatherMode } from './theme';
 export type VolumeChannel = 'master' | 'water' | 'nature' | 'music';
 
 const PENTATONIC_NOTES = ['D4', 'E4', 'F#4', 'A4', 'B4', 'D5', 'E5', 'F#5', 'A5'];
-const MAX_SPATIAL_VOICES = 14;
+
+interface SpatialVoice<T> {
+  panner: Tone.Panner3D;
+  synth: T;
+  filter?: Tone.Filter;
+}
 
 /**
- * 100% procedural pooled 3D HRTF spatial audio engine built on Tone.js.
- * Features parallel dry/wet reverb routing, continuous velocity-scaled hull water loop,
- * and full 3D wildlife/interaction soundscape with strict voice pooling.
+ * Zero-GC pooled 3D HRTF organic soundscape built on Tone.js.
+ * All spatial voices are pre-allocated once at startup (zero per-event create/dispose churn),
+ * with multi-stage rowing foley, living pond ambience (breeze, nocturnal hum, sparse chimes),
+ * parallel dry/wet reverb, and seamless first-interaction auto-unlock.
  */
 export class PondAudioEngine {
   public enabled = false;
+  public userMuted = false;
   private initialized = false;
-  private activeVoices = 0;
 
   private masterGain!: Tone.Gain;
-  private reverbSend!: Tone.Reverb;
   private waterBus!: Tone.Gain;
   private natureBus!: Tone.Gain;
   private musicBus!: Tone.Gain;
@@ -25,8 +30,29 @@ export class PondAudioEngine {
   private hullFilter!: Tone.Filter;
   private hullGain!: Tone.Gain;
   private rainGain!: Tone.Gain;
+  private breezeGain!: Tone.Gain;
+  private breezeLfoPhase = 0;
+
   private padSynth!: Tone.PolySynth;
-  private padTimer = 0;
+  private padTimer = 1.5;
+
+  // Pre-allocated reusable spatial voice pools (zero runtime GC!)
+  private catchPool: SpatialVoice<Tone.NoiseSynth>[] = [];
+  private dripPool: SpatialVoice<Tone.Synth>[] = [];
+  private chimePool: SpatialVoice<Tone.PolySynth>[] = [];
+  private frogPool: SpatialVoice<Tone.FMSynth>[] = [];
+  private splashPool: SpatialVoice<Tone.NoiseSynth>[] = [];
+  private plinkPool: SpatialVoice<Tone.Synth>[] = [];
+  private reedPool: SpatialVoice<Tone.NoiseSynth>[] = [];
+  private bumpVoice!: SpatialVoice<Tone.MembraneSynth>;
+
+  private catchIdx = 0;
+  private dripIdx = 0;
+  private chimeIdx = 0;
+  private frogIdx = 0;
+  private splashIdx = 0;
+  private plinkIdx = 0;
+  private reedIdx = 0;
 
   private readonly volumes: Record<VolumeChannel, number> = {
     master: 0.8,
@@ -35,8 +61,21 @@ export class PondAudioEngine {
     music: 0.55,
   };
 
+  /** Gently unlocks audio on the player's first click/key unless explicitly muted. */
+  public async unlockOnFirstGesture(): Promise<boolean> {
+    if (this.initialized || this.userMuted) return this.enabled;
+    await Tone.start();
+    this.setupGraph();
+    this.initialized = true;
+    this.enabled = true;
+    this.masterGain.gain.setValueAtTime(0, Tone.now());
+    this.masterGain.gain.rampTo(this.volumes.master, 0.85, Tone.now());
+    return true;
+  }
+
   public async toggle(): Promise<boolean> {
     if (!this.initialized) {
+      this.userMuted = false;
       await Tone.start();
       this.setupGraph();
       this.initialized = true;
@@ -45,17 +84,32 @@ export class PondAudioEngine {
       return true;
     }
     this.enabled = !this.enabled;
+    this.userMuted = !this.enabled;
     this.applyMix();
     return this.enabled;
+  }
+
+  private createPanner(target: Tone.ToneAudioNode): Tone.Panner3D {
+    return new Tone.Panner3D({
+      panningModel: 'HRTF',
+      distanceModel: 'inverse',
+      refDistance: 1.8,
+      rolloffFactor: 1.15,
+    }).connect(target);
+  }
+
+  private positionPanner(panner: Tone.Panner3D, wx: number, wz: number): void {
+    panner.positionX.value = wx / 95;
+    panner.positionY.value = 0;
+    panner.positionZ.value = wz / 95;
   }
 
   private setupGraph(): void {
     this.masterGain = new Tone.Gain(this.volumes.master).toDestination();
 
-    // Parallel dry + reverb wet send so transients stay crisp and airy
-    this.reverbSend = new Tone.Reverb({ decay: 4.2, wet: 1.0 }).connect(this.masterGain);
-    this.reverbSend.wet.value = 1;
-    const wetGain = new Tone.Gain(0.32).connect(this.reverbSend);
+    // Parallel dry + airy reverb wet send
+    const reverb = new Tone.Reverb({ decay: 4.5, wet: 1.0 }).connect(this.masterGain);
+    const wetGain = new Tone.Gain(0.3).connect(reverb);
 
     this.waterBus = new Tone.Gain(this.volumes.water);
     this.waterBus.connect(this.masterGain);
@@ -69,26 +123,120 @@ export class PondAudioEngine {
     this.musicBus.connect(this.masterGain);
     this.musicBus.connect(wetGain);
 
-    // Continuous velocity-scaled hull water glide loop
+    // Continuous velocity-scaled bow-lap & hull glide water loop
     this.hullGain = new Tone.Gain(0).connect(this.waterBus);
-    this.hullFilter = new Tone.Filter({ type: 'bandpass', frequency: 340, Q: 0.9 }).connect(
+    this.hullFilter = new Tone.Filter({ type: 'bandpass', frequency: 320, Q: 0.95 }).connect(
       this.hullGain,
     );
     new Tone.Noise('pink').connect(this.hullFilter).start();
 
+    // Living pond ambience: gentle filtered breeze through reeds
+    this.breezeGain = new Tone.Gain(0.025).connect(this.natureBus);
+    const breezeFilter = new Tone.Filter({ type: 'bandpass', frequency: 680, Q: 1.4 }).connect(
+      this.breezeGain,
+    );
+    new Tone.Noise('brown').connect(breezeFilter).start();
+
     // Soft rain bed routed cleanly through natureBus
     this.rainGain = new Tone.Gain(0).connect(this.natureBus);
-    const rainFilter = new Tone.Filter({ type: 'bandpass', frequency: 1180, Q: 0.65 }).connect(
+    const rainFilter = new Tone.Filter({ type: 'bandpass', frequency: 1120, Q: 0.65 }).connect(
       this.rainGain,
     );
     new Tone.Noise('pink').connect(rainFilter).start();
 
-    // Warm procedural ambient pad
+    // Evolving airy ambient pad
     this.padSynth = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'sine' },
-      envelope: { attack: 2.8, decay: 1.5, sustain: 0.55, release: 4.2 },
+      envelope: { attack: 3.4, decay: 1.8, sustain: 0.5, release: 5.0 },
     }).connect(this.musicBus);
-    this.padSynth.volume.value = -16;
+    this.padSynth.volume.value = -19;
+
+    // Pre-allocate voice pools
+    for (let i = 0; i < 3; i++) {
+      const p = this.createPanner(this.waterBus);
+      const f = new Tone.Filter({ type: 'bandpass', frequency: 360, Q: 1.25 }).connect(p);
+      const s = new Tone.NoiseSynth({
+        noise: { type: 'brown' },
+        envelope: { attack: 0.03, decay: 0.28, sustain: 0.04, release: 0.16 },
+      }).connect(f);
+      s.volume.value = -11;
+      this.catchPool.push({ panner: p, filter: f, synth: s });
+    }
+
+    for (let i = 0; i < 4; i++) {
+      const p = this.createPanner(this.waterBus);
+      const s = new Tone.Synth({
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.006, decay: 0.09, sustain: 0, release: 0.05 },
+      }).connect(p);
+      s.volume.value = -21;
+      this.dripPool.push({ panner: p, synth: s });
+    }
+
+    for (let i = 0; i < 4; i++) {
+      const p = this.createPanner(this.natureBus);
+      const s = new Tone.PolySynth(Tone.Synth, {
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.012, decay: 2.2, sustain: 0.04, release: 1.6 },
+      }).connect(p);
+      s.volume.value = -14;
+      this.chimePool.push({ panner: p, synth: s });
+    }
+
+    for (let i = 0; i < 3; i++) {
+      const p = this.createPanner(this.natureBus);
+      const f = new Tone.Filter({ type: 'bandpass', frequency: 520, Q: 2.6 }).connect(p);
+      const s = new Tone.FMSynth({
+        harmonicity: 2.2,
+        modulationIndex: 6.5,
+        oscillator: { type: 'sawtooth' },
+        envelope: { attack: 0.02, decay: 0.11, sustain: 0.04, release: 0.08 },
+      }).connect(f);
+      s.volume.value = -20;
+      this.frogPool.push({ panner: p, filter: f, synth: s });
+    }
+
+    for (let i = 0; i < 4; i++) {
+      const p = this.createPanner(this.natureBus);
+      const f = new Tone.Filter({ type: 'bandpass', frequency: 740, Q: 1.5 }).connect(p);
+      const s = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.008, decay: 0.18, sustain: 0, release: 0.09 },
+      }).connect(f);
+      s.volume.value = -17;
+      this.splashPool.push({ panner: p, filter: f, synth: s });
+    }
+
+    for (let i = 0; i < 4; i++) {
+      const p = this.createPanner(this.natureBus);
+      const s = new Tone.Synth({
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.004, decay: 0.065, sustain: 0, release: 0.04 },
+      }).connect(p);
+      s.volume.value = -26;
+      this.plinkPool.push({ panner: p, synth: s });
+    }
+
+    for (let i = 0; i < 2; i++) {
+      const p = this.createPanner(this.natureBus);
+      const f = new Tone.Filter({ type: 'highpass', frequency: 1900 }).connect(p);
+      const s = new Tone.NoiseSynth({
+        noise: { type: 'pink' },
+        envelope: { attack: 0.08, decay: 0.28, sustain: 0, release: 0.14 },
+      }).connect(f);
+      s.volume.value = -22;
+      this.reedPool.push({ panner: p, filter: f, synth: s });
+    }
+
+    const bp = this.createPanner(this.waterBus);
+    const bs = new Tone.MembraneSynth({
+      pitchDecay: 0.06,
+      octaves: 3,
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.005, decay: 0.18, sustain: 0, release: 0.08 },
+    }).connect(bp);
+    bs.volume.value = -14;
+    this.bumpVoice = { panner: bp, synth: bs };
   }
 
   public setVolume(channel: VolumeChannel, normalized: number): void {
@@ -99,7 +247,7 @@ export class PondAudioEngine {
   private applyMix(): void {
     if (!this.initialized) return;
     const now = Tone.now();
-    this.masterGain.gain.rampTo(this.enabled ? this.volumes.master : 0, 0.12, now);
+    this.masterGain.gain.rampTo(this.enabled ? this.volumes.master : 0, 0.14, now);
     this.waterBus.gain.rampTo(this.volumes.water, 0.1, now);
     this.natureBus.gain.rampTo(this.volumes.nature, 0.1, now);
     this.musicBus.gain.rampTo(this.volumes.music, 0.1, now);
@@ -119,169 +267,100 @@ export class PondAudioEngine {
     listener.positionY.value = 0.5;
     listener.positionZ.value = listenerZ / 95;
 
-    // Velocity-scaled hull water glide
+    // Velocity-scaled bow-lap & hull glide loop
     const normSpeed = Math.min(1, boatSpeed / 120);
-    this.hullGain.gain.rampTo(normSpeed * 0.12, 0.15);
-    this.hullFilter.frequency.rampTo(240 + normSpeed * 580, 0.15);
+    this.hullGain.gain.rampTo(normSpeed * 0.11, 0.15);
+    this.hullFilter.frequency.rampTo(240 + normSpeed * 540, 0.15);
+
+    // Living undulating reed breeze
+    this.breezeLfoPhase += dt * 0.28;
+    const breezeLevel = 0.018 + (0.5 + 0.5 * Math.sin(this.breezeLfoPhase)) * 0.022;
+    this.breezeGain.gain.rampTo(breezeLevel, 0.4);
 
     // Crossfade soft rain bed
     this.rainGain.gain.rampTo(weather === 'rain' ? 0.14 : 0, 0.6);
 
-    // Gentle periodic ambient chord swells
+    // Sparse, evolving airy ambient harmonic swells
     this.padTimer -= dt;
     if (this.padTimer <= 0) {
-      const chords = [
-        ['D3', 'A3', 'F#4'],
+      const voicings = [
+        ['D3', 'A3', 'E4'],
         ['B2', 'F#3', 'D4'],
-        ['G2', 'D3', 'B3'],
-        ['A2', 'E3', 'A3'],
+        ['G2', 'D3', 'A3'],
+        ['A2', 'E3', 'B3'],
+        ['F#3', 'A3', 'E4'],
       ];
-      const chord = chords[Math.floor(Math.random() * chords.length)];
-      this.padSynth.triggerAttackRelease(chord, 5.5);
-      this.padTimer = 8.5 + Math.random() * 4;
+      const chord = voicings[Math.floor(Math.random() * voicings.length)];
+      this.padSynth.triggerAttackRelease(chord, 6.2);
+      this.padTimer = 10.5 + Math.random() * 5.5;
     }
-  }
-
-  private tryAcquireVoice(): boolean {
-    if (!this.initialized || !this.enabled || this.activeVoices >= MAX_SPATIAL_VOICES) {
-      return false;
-    }
-    this.activeVoices++;
-    return true;
-  }
-
-  private releaseAfter(nodes: Tone.ToneAudioNode[], ms: number): void {
-    setTimeout(() => {
-      for (const n of nodes) n.dispose();
-      this.activeVoices = Math.max(0, this.activeVoices - 1);
-    }, ms);
-  }
-
-  private makeSpatialPanner(wx: number, wz: number, target: Tone.ToneAudioNode): Tone.Panner3D {
-    return new Tone.Panner3D({
-      panningModel: 'HRTF',
-      distanceModel: 'inverse',
-      refDistance: 1.8,
-      rolloffFactor: 1.15,
-      positionX: wx / 95,
-      positionY: 0,
-      positionZ: wz / 95,
-    }).connect(target);
   }
 
   public playOarCatch(wx: number, wz: number): void {
-    if (!this.tryAcquireVoice()) return;
-    const panner = this.makeSpatialPanner(wx, wz, this.waterBus);
-    const filter = new Tone.Filter({ type: 'bandpass', frequency: 380, Q: 1.3 }).connect(panner);
-    filter.frequency.rampTo(620, 0.18);
-    const synth = new Tone.NoiseSynth({
-      noise: { type: 'brown' },
-      envelope: { attack: 0.025, decay: 0.24, sustain: 0, release: 0.12 },
-    }).connect(filter);
-    synth.volume.value = -11;
-    synth.triggerAttackRelease('8n');
-    this.releaseAfter([synth, filter, panner], 850);
+    if (!this.initialized || !this.enabled) return;
+    const v = this.catchPool[this.catchIdx++ % this.catchPool.length];
+    this.positionPanner(v.panner, wx, wz);
+    const now = Tone.now();
+    v.filter?.frequency.setValueAtTime(320, now);
+    v.filter?.frequency.rampTo(620, 0.22, now);
+    v.synth.triggerAttackRelease('8n', now);
   }
 
   public playOarExit(wx: number, wz: number): void {
-    if (!this.tryAcquireVoice()) return;
-    const panner = this.makeSpatialPanner(wx, wz, this.waterBus);
-    const drip = new Tone.Synth({
-      oscillator: { type: 'sine' },
-      envelope: { attack: 0.006, decay: 0.09, sustain: 0, release: 0.05 },
-    }).connect(panner);
-    drip.volume.value = -20;
+    if (!this.initialized || !this.enabled) return;
+    const v = this.dripPool[this.dripIdx++ % this.dripPool.length];
+    this.positionPanner(v.panner, wx, wz);
     const now = Tone.now();
-    drip.triggerAttackRelease(520 + Math.random() * 160, 0.07, now);
-    drip.frequency.exponentialRampTo(940 + Math.random() * 180, 0.07, now);
-    this.releaseAfter([drip, panner], 450);
+    v.synth.triggerAttackRelease(520 + Math.random() * 140, 0.07, now);
+    v.synth.frequency.exponentialRampTo(940 + Math.random() * 160, 0.07, now);
   }
 
   public playWoodBump(wx: number, wz: number, intensity = 0.7): void {
-    if (!this.tryAcquireVoice()) return;
-    const panner = this.makeSpatialPanner(wx, wz, this.waterBus);
-    const thud = new Tone.MembraneSynth({
-      pitchDecay: 0.06,
-      octaves: 3,
-      oscillator: { type: 'triangle' },
-      envelope: { attack: 0.005, decay: 0.18, sustain: 0, release: 0.08 },
-    }).connect(panner);
-    thud.volume.value = -16 + Math.min(8, intensity * 8);
-    thud.triggerAttackRelease('G2', '16n');
-    this.releaseAfter([thud, panner], 550);
+    if (!this.initialized || !this.enabled) return;
+    this.positionPanner(this.bumpVoice.panner, wx, wz);
+    this.bumpVoice.synth.volume.value = -17 + Math.min(7, intensity * 7);
+    this.bumpVoice.synth.triggerAttackRelease('G2', '16n');
   }
 
   public playFrogCroak(wx: number, wz: number): void {
-    if (!this.tryAcquireVoice()) return;
-    const panner = this.makeSpatialPanner(wx, wz, this.natureBus);
-    const filter = new Tone.Filter({ type: 'bandpass', frequency: 520, Q: 2.8 }).connect(panner);
-    const synth = new Tone.FMSynth({
-      harmonicity: 2.2,
-      modulationIndex: 7,
-      oscillator: { type: 'sawtooth' },
-      envelope: { attack: 0.02, decay: 0.12, sustain: 0.05, release: 0.08 },
-    }).connect(filter);
-    synth.volume.value = -19;
+    if (!this.initialized || !this.enabled) return;
+    const v = this.frogPool[this.frogIdx++ % this.frogPool.length];
+    this.positionPanner(v.panner, wx, wz);
     const now = Tone.now();
-    synth.triggerAttackRelease(138 + Math.random() * 26, 0.11, now);
-    synth.triggerAttackRelease(154 + Math.random() * 26, 0.13, now + 0.16);
-    this.releaseAfter([synth, filter, panner], 750);
+    v.synth.triggerAttackRelease(138 + Math.random() * 24, 0.11, now);
+    v.synth.triggerAttackRelease(154 + Math.random() * 24, 0.12, now + 0.16);
   }
 
   public playReedRustle(wx: number, wz: number): void {
-    if (!this.tryAcquireVoice()) return;
-    const panner = this.makeSpatialPanner(wx, wz, this.natureBus);
-    const filter = new Tone.Filter({ type: 'highpass', frequency: 1950 }).connect(panner);
-    const synth = new Tone.NoiseSynth({
-      noise: { type: 'pink' },
-      envelope: { attack: 0.08, decay: 0.28, sustain: 0, release: 0.14 },
-    }).connect(filter);
-    synth.volume.value = -21;
-    synth.triggerAttackRelease('8n');
-    this.releaseAfter([synth, filter, panner], 800);
+    if (!this.initialized || !this.enabled) return;
+    const v = this.reedPool[this.reedIdx++ % this.reedPool.length];
+    this.positionPanner(v.panner, wx, wz);
+    v.synth.triggerAttackRelease('8n');
   }
 
   public playRaindropPlink(wx: number, wz: number): void {
-    if (!this.tryAcquireVoice()) return;
-    const panner = this.makeSpatialPanner(wx, wz, this.natureBus);
-    const synth = new Tone.Synth({
-      oscillator: { type: 'sine' },
-      envelope: { attack: 0.004, decay: 0.07, sustain: 0, release: 0.04 },
-    }).connect(panner);
-    synth.volume.value = -25;
-    const freq = 1150 + Math.random() * 900;
-    synth.triggerAttackRelease(freq, 0.05);
-    this.releaseAfter([synth, panner], 350);
+    if (!this.initialized || !this.enabled) return;
+    const v = this.plinkPool[this.plinkIdx++ % this.plinkPool.length];
+    this.positionPanner(v.panner, wx, wz);
+    v.synth.triggerAttackRelease(1120 + Math.random() * 880, 0.05);
   }
 
   public playChime(wx: number, wz: number, pitchIdx?: number): void {
-    if (!this.tryAcquireVoice()) return;
+    if (!this.initialized || !this.enabled) return;
+    const v = this.chimePool[this.chimeIdx++ % this.chimePool.length];
+    this.positionPanner(v.panner, wx, wz);
     const idx =
       pitchIdx !== undefined
         ? Math.abs(pitchIdx) % PENTATONIC_NOTES.length
         : Math.floor(Math.random() * PENTATONIC_NOTES.length);
     const baseFreq = Tone.Frequency(PENTATONIC_NOTES[idx]).toFrequency();
-    const panner = this.makeSpatialPanner(wx, wz, this.natureBus);
-    const synth = new Tone.PolySynth(Tone.Synth, {
-      oscillator: { type: 'triangle' },
-      envelope: { attack: 0.01, decay: 2.1, sustain: 0.05, release: 1.4 },
-    }).connect(panner);
-    synth.volume.value = -13;
-    // 3-harmonic bell shimmer
-    synth.triggerAttackRelease([baseFreq, baseFreq * 2, baseFreq * 3.01], 2.2);
-    this.releaseAfter([synth, panner], 4000);
+    v.synth.triggerAttackRelease([baseFreq, baseFreq * 2, baseFreq * 3.01], 2.2);
   }
 
   public playSplash(wx: number, wz: number): void {
-    if (!this.tryAcquireVoice()) return;
-    const panner = this.makeSpatialPanner(wx, wz, this.natureBus);
-    const filter = new Tone.Filter({ type: 'bandpass', frequency: 760, Q: 1.5 }).connect(panner);
-    const noise = new Tone.NoiseSynth({
-      noise: { type: 'white' },
-      envelope: { attack: 0.008, decay: 0.19, sustain: 0, release: 0.09 },
-    }).connect(filter);
-    noise.volume.value = -16;
-    noise.triggerAttackRelease('16n');
-    this.releaseAfter([noise, filter, panner], 700);
+    if (!this.initialized || !this.enabled) return;
+    const v = this.splashPool[this.splashIdx++ % this.splashPool.length];
+    this.positionPanner(v.panner, wx, wz);
+    v.synth.triggerAttackRelease('16n');
   }
 }

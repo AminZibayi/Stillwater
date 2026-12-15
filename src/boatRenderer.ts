@@ -10,26 +10,22 @@ import {
 } from './rowing';
 import { type PondPalette, rgbToHex, worldToIso } from './theme';
 
-const INK = 0x0d1216;
-const HULL_TERRACOTTA = 0xcf7450;
-const HULL_SHADE = 0xa95638;
-const HULL_INTERIOR = 0x7e4a2e;
-const HULL_INTERIOR_DEEP = 0x5c341f;
-const HULL_RIM = 0xefb89c;
-const BENCH_WOOD = 0xaa6d47;
-const OAR_WOOD = 0xd79e68;
-const OAR_SHADE = 0xb17b49;
-const SWEATER = 0x4c78a8;
-const SWEATER_HI = 0x6794c4;
-const SWEATER_SHADE = 0x385c84;
-const CREAM = 0xf0ede4;
-const CREAM_SHADE = 0xd7d2c6;
+const INK = 0x10161b;
+const HULL_TERRACOTTA = 0xc97250;
+const HULL_INTERIOR = 0x895639;
+const HULL_RIM = 0xe8b59a;
+const BENCH_WOOD = 0xa26b48;
+const OAR_WOOD = 0xcf9a66;
+const SWEATER = 0x4f769d;
+const SWEATER_FAR = 0x416385;
+const CREAM = 0xeeece2;
+const CREAM_FAR = 0xd9d6ca;
 
 /**
- * Strict Z=0..5 PixiJS v8 vector renderer for the welded manifold boat hull,
- * articulated leaning/twisting anatomical doodle rower, oarlock sockets,
- * above-water paddle shadow, underwater blade silhouette, waterline meniscus,
- * active-drive foam flecks, and warm lantern reflection glint.
+ * Quiet, hand-inked editorial boat & rower renderer matching the reference video:
+ * clean curved terracotta skiff, solid muted-blue rounded rower silhouette, smooth
+ * cream head (no busy visor/stripes), articulated 2-bone IK arms, delicate oar with
+ * translucent submerged blade, and choreographed held/kindling/lowering wish lantern.
  */
 export class BoatRenderer {
   public readonly container = new Container();
@@ -57,11 +53,11 @@ export class BoatRenderer {
     lanternWarmth = 0,
   ): void {
     const iso = worldToIso(boat.x, boat.z);
-    const waveBob = Math.sin(boat.bobPhase) * 1.55 + Math.sin(boat.bobPhase * 0.61 + 1.2) * 0.65;
+    const waveBob = Math.sin(boat.bobPhase) * 1.45 + Math.sin(boat.bobPhase * 0.61 + 1.2) * 0.55;
 
     this.container.position.set(iso.x, iso.y + waveBob + boat.heave * 0.42);
     this.container.scale.set(boat.facingVisual, 1);
-    this.container.rotation = boat.pitch + boat.yawOffset * 0.14;
+    this.container.rotation = boat.pitch + boat.yawOffset * 0.13;
     this.container.zIndex = Math.round(boat.z);
 
     const gUnder = this.gUnder;
@@ -74,108 +70,79 @@ export class BoatRenderer {
     gOver.clear();
 
     const rig = boat.rig;
+    const choreo = boat.lanternChoreo;
+    const holdingLantern = choreo.stage !== 'idle';
     const roll = boat.roll;
-    const midRollY = roll * 42;
-    const sternX = -42;
+    const midRollY = roll * 40;
+    const sternX = -41;
     const sternY = -11.5;
-    const bowX = 44;
+    const bowX = 43;
     const bowY = -10.5;
-    const farMidY = -19.2 - midRollY;
-    const nearMidY = -2.2 + midRollY;
+    const farMidY = -18.8 - midRollY;
+    const nearMidY = -2.4 + midRollY;
     const wakeHex = rgbToHex(palette.wake);
     const lanHex = rgbToHex(palette.lanternGlow);
+    const totalWarmth = clamp(lanternWarmth + choreo.warmth * 0.65, 0, 1);
 
-    // [Z=0] Hull water shadow, subtle terracotta/lantern reflection glint, & waterline sheen
-    gUnder.ellipse(1, 13.5, 40, 6.8).fill({ color: 0x060b10, alpha: 0.36 });
-    const glintColor = lanternWarmth > 0.08 ? lanHex : HULL_TERRACOTTA;
-    const glintAlpha = 0.09 + lanternWarmth * 0.24 + Math.sin(nowSec * 3.1) * 0.025;
-    gUnder.ellipse(2, 16.2, 31, 4.2).fill({ color: glintColor, alpha: clamp(glintAlpha, 0, 0.38) });
-
-    gUnder
-      .moveTo(-37, 11.5 + midRollY * 0.15)
-      .quadraticCurveTo(0, 17.4 + midRollY * 0.2, 39, 10.5 + midRollY * 0.15)
-      .stroke({ width: 1.4, color: wakeHex, alpha: 0.56 });
-
-    // Above-water paddle shadow projected onto pond surface
-    if (!rig.inWater) {
-      const pBladeShadow = projBoat3D({ x: rig.blade.x, y: rig.blade.y, z: -2 }, roll);
-      const pLockShadow = projBoat3D({ x: rig.fulcrum.x, y: rig.fulcrum.y, z: -2 }, roll);
-      const shadowAlpha = clamp(0.24 - rig.blade.z * 0.006, 0.07, 0.24);
-      gUnder
-        .moveTo(pLockShadow.x, pLockShadow.y + 4)
-        .lineTo(pBladeShadow.x, pBladeShadow.y + 4)
-        .stroke({ width: 3.0, color: 0x060b10, alpha: shadowAlpha, cap: 'round' });
-      gUnder
-        .ellipse(pBladeShadow.x, pBladeShadow.y + 4, 10.2, lerp(4.6, 1.8, rig.feather))
-        .fill({ color: 0x060b10, alpha: shadowAlpha });
+    // [Z=0] Soft hull water shadow & subtle waterline sheen
+    gUnder.ellipse(1, 13, 39, 6.2).fill({ color: 0x070c11, alpha: 0.3 });
+    if (totalWarmth > 0.08) {
+      gUnder.ellipse(2, 15.8, 30, 4.2).fill({
+        color: lanHex,
+        alpha: clamp(totalWarmth * 0.22 + Math.sin(nowSec * 3) * 0.02, 0, 0.3),
+      });
     }
+    gUnder
+      .moveTo(-36, 11.4 + midRollY * 0.14)
+      .quadraticCurveTo(0, 16.8 + midRollY * 0.18, 38, 10.6 + midRollY * 0.14)
+      .stroke({ width: 1.15, color: wakeHex, alpha: 0.44 });
 
-    if (rig.inWater) this.drawPaddleUnderwater(gUnder, rig, roll);
-    if (rig.activeSide < 0) this.drawPaddleAboveWater(gUnder, rig, roll);
+    // Subtle underwater blade silhouette & far-side paddle
+    if (!holdingLantern && rig.inWater) this.drawPaddleUnderwater(gUnder, rig, roll);
+    if (!holdingLantern && rig.activeSide < 0) this.drawPaddleAboveWater(gUnder, rig, roll);
 
-    // [Z=1] Welded manifold boat interior with inner shadow depth, wooden ribs, bench & far oarlock
+    // [Z=1] Clean welded manifold boat interior, subtle wood ribs & bench
     gUnder
       .moveTo(sternX, sternY)
       .quadraticCurveTo(0, farMidY, bowX, bowY)
-      .quadraticCurveTo(0, nearMidY + 6, sternX, sternY)
+      .quadraticCurveTo(0, nearMidY + 5, sternX, sternY)
       .closePath()
       .fill(HULL_INTERIOR)
-      .stroke({ width: 2.0, color: INK });
+      .stroke({ width: 1.5, color: INK });
 
-    // Inner depth shadow band along far interior curve
-    gUnder
-      .moveTo(sternX + 4, sternY - 0.5)
-      .quadraticCurveTo(0, farMidY + 3.5, bowX - 4, bowY - 0.5)
-      .quadraticCurveTo(0, farMidY + 11.5, sternX + 4, sternY - 0.5)
-      .closePath()
-      .fill({ color: HULL_INTERIOR_DEEP, alpha: 0.58 });
-
-    // Curved interior hull ribs
-    for (const rx of [-24, -12, 0, 12, 24]) {
-      const topY = lerp(farMidY + 2, sternY, (Math.abs(rx) / 42) ** 1.6);
-      const botY = lerp(nearMidY + 2, sternY + 2, (Math.abs(rx) / 42) ** 1.6);
-      gUnder
-        .moveTo(rx, topY)
-        .quadraticCurveTo(rx - 1.5, (topY + botY) * 0.5, rx, botY)
-        .stroke({ width: 1.35, color: 0x522d1a, alpha: 0.72 });
+    // Subtle inner wooden ribs (quiet editorial linework)
+    for (const rx of [-22, -10, 4, 18]) {
+      const topY = lerp(farMidY + 2, sternY, (Math.abs(rx) / 41) ** 1.6);
+      const botY = lerp(nearMidY + 2, sternY + 2, (Math.abs(rx) / 41) ** 1.6);
+      gUnder.moveTo(rx, topY).lineTo(rx, botY).stroke({ width: 1.0, color: 0x5c3722, alpha: 0.48 });
     }
 
-    // Far gunwale thick bevel rim
-    gUnder
-      .moveTo(sternX + 1.5, sternY - 0.2)
-      .quadraticCurveTo(0, farMidY + 0.4, bowX - 1.5, bowY - 0.2)
-      .stroke({ width: 2.5, color: HULL_RIM, alpha: 0.78, cap: 'round' });
+    // Warm interior bounce glow when kindling a wish lantern
+    if (choreo.warmth > 0.05) {
+      gUnder.ellipse(4, -5, 22, 7).fill({ color: lanHex, alpha: choreo.warmth * 0.2 });
+    }
 
-    // Inner wooden rowing bench
     gUnder
-      .roundRect(-13, -8.8 + midRollY * 0.15, 17, 9.8, 2.2)
+      .roundRect(-12, -8.5 + midRollY * 0.14, 16, 9.2, 2)
       .fill(BENCH_WOOD)
-      .stroke({ width: 1.5, color: INK });
-    gUnder
-      .moveTo(-11.5, -7.2 + midRollY * 0.15)
-      .lineTo(2.5, -7.2 + midRollY * 0.15)
-      .stroke({ width: 1.1, color: 0xc98c63, alpha: 0.65 });
+      .stroke({ width: 1.2, color: INK });
 
-    // Far oarlock socket
-    const pFarLock = projBoat3D({ x: 3, y: -11.2, z: 9.2 }, roll);
-    gUnder.circle(pFarLock.x, pFarLock.y, 2.6).fill(0x3c2519).stroke({ width: 1.25, color: INK });
-
-    // [Z=2] Character seated legs & far arm (behind torso)
+    // [Z=2] Seated legs & far arm
     const hip = { x: -4, y: 0, z: 4.5 };
     const pHip = projBoat3D(hip, roll);
     gUnder
-      .ellipse(pHip.x + 7.5, pHip.y + 1.8, 11, 5.0)
-      .fill(0x2a4058)
-      .stroke({ width: 1.65, color: INK });
+      .ellipse(pHip.x + 7, pHip.y + 1.5, 10.5, 4.6)
+      .fill(0x2f4863)
+      .stroke({ width: 1.3, color: INK });
 
     const lean = boat.torsoLean;
     const twist = boat.torsoTwist;
     const chest = {
-      x: hip.x + Math.sin(lean) * 21.5,
-      y: hip.y + Math.sin(twist) * 3.4,
-      z: hip.z + Math.cos(lean) * 21.5 - boat.shoulderDrop,
+      x: hip.x + Math.sin(lean) * 21,
+      y: hip.y + Math.sin(twist) * 3.2,
+      z: hip.z + Math.cos(lean) * 21 - boat.shoulderDrop,
     };
-    const shHalf = 7.4;
+    const shHalf = 7.0;
     const pNearSh = projBoat3D(
       { x: chest.x - Math.sin(twist) * shHalf, y: chest.y + Math.cos(twist) * shHalf, z: chest.z },
       roll,
@@ -184,133 +151,105 @@ export class BoatRenderer {
       { x: chest.x + Math.sin(twist) * shHalf, y: chest.y - Math.cos(twist) * shHalf, z: chest.z },
       roll,
     );
-    const pH1 = projBoat3D(rig.h1, roll);
-    const pH2 = projBoat3D(rig.h2, roll);
-    const nearHand = rig.activeSide >= 0 ? pH1 : pH2;
-    const farHand = rig.activeSide >= 0 ? pH2 : pH1;
+
+    const pLantern = projBoat3D(choreo.localPos, roll);
+    const pH1 = holdingLantern
+      ? { x: pLantern.x - 4, y: pLantern.y + 2 }
+      : projBoat3D(rig.h1, roll);
+    const pH2 = holdingLantern
+      ? { x: pLantern.x + 4, y: pLantern.y + 1 }
+      : projBoat3D(rig.h2, roll);
+    const nearHand = holdingLantern || rig.activeSide >= 0 ? pH1 : pH2;
+    const farHand = holdingLantern || rig.activeSide >= 0 ? pH2 : pH1;
 
     const farElbow = solveTwoBoneIK(pFarSh, farHand, 14.2, 13.8, 1);
     this.drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false);
 
-    // Articulated leaning torso container pivoting cleanly from pelvis
+    // Clean, minimal rounded slate-blue rower torso pivoting smoothly from pelvis
     this.torsoGroup.position.set(pHip.x, pHip.y);
-    this.torsoGroup.rotation = lean * 0.88;
+    this.torsoGroup.rotation = lean * 0.86;
 
-    const torsoW = 10.6 - Math.abs(Math.sin(twist)) * 1.4;
-    const dropOffset = boat.shoulderDrop * 0.65;
-    // Tapered bezier sweater silhouette
+    const torsoW = 10.2 - Math.abs(Math.sin(twist)) * 1.2;
+    const dropOffset = boat.shoulderDrop * 0.6;
     gTorso
-      .moveTo(-torsoW * 0.92, 2)
-      .quadraticCurveTo(-torsoW * 1.12, -13 + dropOffset * 0.4, -torsoW * 0.72, -24 + dropOffset)
-      .quadraticCurveTo(0, -27.5 + dropOffset, torsoW * 0.78, -24 + dropOffset)
-      .quadraticCurveTo(torsoW * 1.14, -13 + dropOffset * 0.4, torsoW * 0.88, 2)
+      .moveTo(-torsoW * 0.88, 2)
+      .quadraticCurveTo(-torsoW * 1.08, -12 + dropOffset * 0.4, -torsoW * 0.68, -23.5 + dropOffset)
+      .quadraticCurveTo(0, -27 + dropOffset, torsoW * 0.74, -23.5 + dropOffset)
+      .quadraticCurveTo(torsoW * 1.08, -12 + dropOffset * 0.4, torsoW * 0.84, 2)
       .closePath()
       .fill(SWEATER)
-      .stroke({ width: 2.0, color: INK });
+      .stroke({ width: 1.55, color: INK });
 
-    // Dynamic sweater side highlight & shadow fold
-    gTorso
-      .moveTo(torsoW * 0.25, -23 + dropOffset)
-      .quadraticCurveTo(torsoW * 0.82, -13 + dropOffset * 0.4, torsoW * 0.56, -2)
-      .stroke({ width: 2.4, color: SWEATER_HI, alpha: 0.65, cap: 'round' });
-    gTorso
-      .moveTo(-torsoW * 0.52, -21 + dropOffset)
-      .quadraticCurveTo(-torsoW * 0.75, -11, -torsoW * 0.48, -1)
-      .stroke({ width: 2.2, color: SWEATER_SHADE, alpha: 0.55, cap: 'round' });
+    // Gentle amber rim tint on rower when kindling a wish lantern
+    if (choreo.warmth > 0.08) {
+      gTorso
+        .moveTo(torsoW * 0.42, -22 + dropOffset)
+        .quadraticCurveTo(torsoW * 0.92, -12 + dropOffset * 0.4, torsoW * 0.64, -1)
+        .stroke({ width: 2.0, color: lanHex, alpha: choreo.warmth * 0.45, cap: 'round' });
+    }
 
-    // Ribbed collar / neck block
-    gTorso
-      .roundRect(-4.2, -28 + dropOffset, 8.8, 5.2, 2.2)
-      .fill(CREAM_SHADE)
-      .stroke({ width: 1.5, color: INK });
+    // Smooth cream round head (faithful to the minimal editorial reference video!)
+    this.headGroup.position.set(1.4 + boat.headGaze * 3.4, -32.2 + dropOffset + boat.headBob * 0.4);
+    this.headGroup.rotation = -lean * 0.28 + boat.headGaze * 0.36;
+    gHead.circle(0, 0, 8.3).fill(CREAM).stroke({ width: 1.55, color: INK });
 
-    // Articulated head pivoting at neck with independent gaze tilt & visor
-    this.headGroup.position.set(
-      1.5 + boat.headGaze * 3.8,
-      -33.5 + dropOffset + boat.headBob * 0.42,
-    );
-    this.headGroup.rotation = -lean * 0.32 + boat.headGaze * 0.42;
-
-    gHead.circle(0, 0, 8.7).fill(CREAM).stroke({ width: 1.95, color: INK });
-    // Subtle cheek/brim shadow
-    gHead.arc(0, 0, 7.6, Math.PI * 0.65, Math.PI * 1.3).stroke({
-      width: 1.8,
-      color: CREAM_SHADE,
-      alpha: 0.75,
-    });
-    // Hand-inked cap crown + visor
-    gHead
-      .moveTo(-6.8, -4.4)
-      .quadraticCurveTo(0, -10.8, 7.2, -3.4)
-      .stroke({ width: 1.7, color: INK, cap: 'round' });
-    const visorLen = 12.2 - Math.abs(boat.headGaze) * 5.2;
-    gHead
-      .moveTo(5.6, -1.5)
-      .quadraticCurveTo(8.8, -1.2, visorLen, 0.7 + boat.headGaze * 4.2)
-      .stroke({ width: 2.5, color: INK, cap: 'round' });
-
-    // [Z=3] Welded outer terracotta hull, plank seam line, shaded belly, dark ink lip & thick highlight rim
+    // [Z=3] Clean curved terracotta outer skiff hull & warm rim
     gOver
       .moveTo(sternX, sternY)
       .quadraticCurveTo(0, nearMidY, bowX, bowY)
-      .quadraticCurveTo(38, 9.6 + midRollY * 0.25, 14, 12.6 + midRollY * 0.2)
-      .lineTo(-18, 12.6 + midRollY * 0.2)
-      .quadraticCurveTo(-38, 8.6 + midRollY * 0.25, sternX, sternY)
+      .quadraticCurveTo(37, 9.2 + midRollY * 0.24, 14, 12.2 + midRollY * 0.18)
+      .lineTo(-18, 12.2 + midRollY * 0.18)
+      .quadraticCurveTo(-37, 8.2 + midRollY * 0.24, sternX, sternY)
       .closePath()
       .fill(HULL_TERRACOTTA)
-      .stroke({ width: 2.15, color: INK });
+      .stroke({ width: 1.65, color: INK });
 
-    // Shaded lower hull curve
+    // Clean warm highlight gunwale rim
     gOver
-      .moveTo(-36, 4.2 + midRollY * 0.2)
-      .quadraticCurveTo(0, 10.8 + midRollY * 0.24, 37, 4.4 + midRollY * 0.2)
-      .quadraticCurveTo(33, 10.2 + midRollY * 0.24, 14, 12.2 + midRollY * 0.2)
-      .lineTo(-18, 12.2 + midRollY * 0.2)
-      .quadraticCurveTo(-33, 9.2 + midRollY * 0.24, -36, 4.2 + midRollY * 0.2)
-      .closePath()
-      .fill({ color: HULL_SHADE, alpha: 0.62 });
+      .moveTo(sternX + 1.4, sternY + 0.5)
+      .quadraticCurveTo(0, nearMidY + 0.5, bowX - 1.4, bowY + 0.5)
+      .stroke({ width: 2.4, color: HULL_RIM, cap: 'round' });
 
-    // Hand-drawn horizontal plank seam line
-    gOver
-      .moveTo(-36.5, -2.5 + midRollY * 0.5)
-      .quadraticCurveTo(0, 5.2 + midRollY * 0.55, 38.5, -2.0 + midRollY * 0.5)
-      .stroke({ width: 1.25, color: 0x6c331e, alpha: 0.65 });
+    // [Z=4] Near-side paddle (or resting oar during lantern ritual) + IK near arm
+    if (holdingLantern) {
+      // Rest oar gently along gunwale during wish-lantern ritual
+      gOver.moveTo(-18, -8).lineTo(26, -3).stroke({ width: 3.6, color: INK, cap: 'round' });
+      gOver.moveTo(-18, -8).lineTo(26, -3).stroke({ width: 2.0, color: OAR_WOOD, cap: 'round' });
+    } else if (rig.activeSide >= 0) {
+      this.drawPaddleAboveWater(gOver, rig, roll);
+    }
 
-    // Dark ink lip under the thick highlight gunwale rim
-    gOver
-      .moveTo(sternX + 1.5, sternY + 2.4)
-      .quadraticCurveTo(0, nearMidY + 2.5, bowX - 1.5, bowY + 2.4)
-      .stroke({ width: 1.45, color: INK, alpha: 0.72, cap: 'round' });
-
-    // Thick warm highlight gunwale rim
-    gOver
-      .moveTo(sternX + 1.2, sternY + 0.5)
-      .quadraticCurveTo(0, nearMidY + 0.6, bowX - 1.2, bowY + 0.5)
-      .stroke({ width: 3.1, color: HULL_RIM, cap: 'round' });
-
-    // Near oarlock socket
-    const pNearLock = projBoat3D({ x: 3, y: 11.2, z: 9.2 }, roll);
-    gOver.circle(pNearLock.x, pNearLock.y, 2.9).fill(0x5c3824).stroke({ width: 1.4, color: INK });
-
-    // [Z=4] Near-side above-water paddle shaft, near shoulder cap, 2-bone IK arm & mitt
-    if (rig.activeSide >= 0) this.drawPaddleAboveWater(gOver, rig, roll);
-
-    gOver.circle(pNearSh.x, pNearSh.y, 3.8).fill(SWEATER_HI).stroke({ width: 1.65, color: INK });
     const nearElbow = solveTwoBoneIK(pNearSh, nearHand, 14.2, 13.8, 1);
     this.drawArmAndHand(gOver, pNearSh, nearElbow, nearHand, true);
 
-    // [Z=5] Crisp waterline meniscus & active-drive micro-foam flecks
-    if (rig.inWater && rig.waterHit) {
-      const pw = projBoat3D(rig.waterHit, roll);
-      gOver.ellipse(pw.x, pw.y, 7.4, 3.1).stroke({ width: 1.6, color: wakeHex, alpha: 0.9 });
-      if (rig.phase === 'drive') {
-        for (let i = 0; i < 4; i++) {
-          const ang = nowSec * 5 + i * 1.7;
-          const fx = pw.x + Math.cos(ang) * (5.5 + i * 1.4);
-          const fy = pw.y + Math.sin(ang) * 2.4;
-          gOver.circle(fx, fy, 1.3).fill({ color: 0xeaf4fa, alpha: 0.75 });
-        }
+    // Choreographed held / kindling / lowering wish lantern
+    if (holdingLantern) {
+      const flicker = 0.92 + Math.sin(nowSec * 8) * 0.08;
+      if (choreo.warmth > 0.05) {
+        gOver.circle(pLantern.x, pLantern.y - 4, 16 * choreo.warmth).fill({
+          color: lanHex,
+          alpha: choreo.warmth * 0.22 * flicker,
+        });
       }
+      gOver
+        .ellipse(pLantern.x, pLantern.y + 1.5, 6.8, 3.0)
+        .fill(0x8a5b3b)
+        .stroke({ width: 1.1, color: INK });
+      gOver
+        .roundRect(pLantern.x - 4.8, pLantern.y - 9.5, 9.6, 10.5, 2.2)
+        .fill({ color: lanHex, alpha: 0.45 + choreo.warmth * 0.55 })
+        .stroke({ width: 1.2, color: INK });
+      if (choreo.warmth > 0.15) {
+        gOver
+          .circle(pLantern.x, pLantern.y - 4.2, 2.5 * choreo.warmth * flicker)
+          .fill({ color: 0xfff8df, alpha: choreo.warmth * 0.95 });
+      }
+    }
+
+    // [Z=5] Crisp waterline meniscus at oar entry
+    if (!holdingLantern && rig.inWater && rig.waterHit) {
+      const pw = projBoat3D(rig.waterHit, roll);
+      gOver.ellipse(pw.x, pw.y, 6.4, 2.6).stroke({ width: 1.2, color: wakeHex, alpha: 0.78 });
     }
   }
 
@@ -318,9 +257,9 @@ export class BoatRenderer {
     if (!rig.waterHit) return;
     const pw = projBoat3D(rig.waterHit, roll);
     const pb = projBoat3D(rig.blade, roll);
-    const bladeH = lerp(5.2, 1.6, rig.feather);
-    g.moveTo(pw.x, pw.y).lineTo(pb.x, pb.y).stroke({ width: 3.3, color: 0x537b92, alpha: 0.42 });
-    g.ellipse(pb.x, pb.y, 11.0, bladeH).fill({ color: 0x6c8777, alpha: 0.44 });
+    const bladeH = lerp(4.8, 1.5, rig.feather);
+    g.moveTo(pw.x, pw.y).lineTo(pb.x, pb.y).stroke({ width: 2.8, color: 0x5c849a, alpha: 0.36 });
+    g.ellipse(pb.x, pb.y, 10.2, bladeH).fill({ color: 0x6f8d9c, alpha: 0.36 });
   }
 
   private drawPaddleAboveWater(g: Graphics, rig: PaddleRig3D, roll: number): void {
@@ -329,27 +268,24 @@ export class BoatRenderer {
       rig.inWater && rig.waterHit ? projBoat3D(rig.waterHit, roll) : projBoat3D(rig.blade, roll);
     g.moveTo(pTop.x, pTop.y)
       .lineTo(pEnd.x, pEnd.y)
-      .stroke({ width: 5.0, color: INK, cap: 'round' });
+      .stroke({ width: 4.1, color: INK, cap: 'round' });
     g.moveTo(pTop.x, pTop.y)
       .lineTo(pEnd.x, pEnd.y)
-      .stroke({ width: 2.7, color: OAR_WOOD, cap: 'round' });
+      .stroke({ width: 2.2, color: OAR_WOOD, cap: 'round' });
 
     if (!rig.inWater) {
-      const bladeH = lerp(5.2, 1.6, rig.feather);
+      const bladeH = lerp(4.8, 1.5, rig.feather);
       const ang = Math.atan2(pEnd.y - pTop.y, pEnd.x - pTop.x);
       const ca = Math.cos(ang);
       const sa = Math.sin(ang);
       const pts: number[] = [];
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2;
-        const lx = Math.cos(a) * 11.2;
+        const lx = Math.cos(a) * 10.5;
         const ly = Math.sin(a) * bladeH;
         pts.push(pEnd.x + lx * ca - ly * sa, pEnd.y + lx * sa + ly * ca);
       }
-      g.poly(pts, true).fill(OAR_WOOD).stroke({ width: 1.55, color: INK });
-      g.moveTo(pEnd.x - ca * 7, pEnd.y - sa * 7)
-        .lineTo(pEnd.x + ca * 7, pEnd.y + sa * 7)
-        .stroke({ width: 1.1, color: OAR_SHADE, alpha: 0.7 });
+      g.poly(pts, true).fill(OAR_WOOD).stroke({ width: 1.3, color: INK });
     }
   }
 
@@ -357,19 +293,15 @@ export class BoatRenderer {
     g.moveTo(sh.x, sh.y)
       .lineTo(el.x, el.y)
       .lineTo(hand.x, hand.y)
-      .stroke({ width: isNear ? 6.1 : 5.2, color: INK, cap: 'round', join: 'round' });
+      .stroke({ width: isNear ? 5.0 : 4.3, color: INK, cap: 'round', join: 'round' });
     g.moveTo(sh.x, sh.y)
       .lineTo(el.x, el.y)
-      .stroke({
-        width: isNear ? 3.5 : 2.9,
-        color: isNear ? SWEATER_HI : SWEATER_SHADE,
-        cap: 'round',
-      });
+      .stroke({ width: isNear ? 2.8 : 2.3, color: isNear ? SWEATER : SWEATER_FAR, cap: 'round' });
     g.moveTo(el.x, el.y)
       .lineTo(hand.x, hand.y)
-      .stroke({ width: isNear ? 3.1 : 2.6, color: isNear ? CREAM : CREAM_SHADE, cap: 'round' });
-    g.ellipse(hand.x, hand.y, isNear ? 3.2 : 2.7, isNear ? 2.5 : 2.1)
-      .fill(isNear ? CREAM : CREAM_SHADE)
-      .stroke({ width: 1.4, color: INK });
+      .stroke({ width: isNear ? 2.5 : 2.1, color: isNear ? CREAM : CREAM_FAR, cap: 'round' });
+    g.circle(hand.x, hand.y, isNear ? 2.5 : 2.1)
+      .fill(isNear ? CREAM : CREAM_FAR)
+      .stroke({ width: 1.15, color: INK });
   }
 }

@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier2d-compat';
 import { Application, Container } from 'pixi.js';
 import { PondAudioEngine } from './audio';
 import { BoatRenderer } from './boatRenderer';
-import { BoatSimulation, computeSteerVector, lerp } from './rowing';
+import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
 import {
   THEMES,
   TIME_ORDER,
@@ -37,30 +37,34 @@ async function bootstrap(): Promise<void> {
   const physicsWorld = new RAPIER.World({ x: 0, y: 0 });
 
   // Core game systems
-  const world = new PondWorld(app.renderer);
+  const world = new PondWorld();
   const boat = new BoatSimulation();
   boat.attachRapierBody(RAPIER, physicsWorld);
 
   const boatRenderer = new BoatRenderer();
-  const vfx = new PondVfx(app.renderer);
+  const vfx = new PondVfx();
   const audio = new PondAudioEngine();
 
-  // Explicit 4-tier scene-graph layer contract
+  // Explicit 4-tier scene-graph layer contract + screen-space horizon & rain overlays
   const worldRoot = new Container();
   app.stage.addChild(worldRoot);
-  // 1. Water layer (animated caustic shimmer + cached depth clouds + parallax wave strokes)
+  // 1. Water layer (animated caustic shimmer + depth clouds + parallax wave strokes)
   worldRoot.addChild(vfx.shimmerLayer);
   worldRoot.addChild(world.waterLayer);
-  // 2. Surface layer (underwater fish, drifting leaves, Kelvin wake, eddies, ripples, click target)
+  // 2. Surface layer (underwater fish, drifting leaves, crescent wake, eddies, ripples, click target)
   worldRoot.addChild(world.surfaceLayer);
   worldRoot.addChild(vfx.underLayer);
   // 3. Entity layer (per-entity Z-sorted islands, pads, reeds, stone lanterns, breaching fish, boat)
   worldRoot.addChild(world.entityLayer);
   world.entityLayer.addChild(boatRenderer.container);
-  // 4. Air & additive light layer (parabolic droplets, rain, fireflies, dragonflies, lantern pools)
+  // 4. Air & additive light layer (parabolic droplets, world ripples, fireflies, dragonflies, lantern pools)
   worldRoot.addChild(world.lightLayer);
   worldRoot.addChild(vfx.overLayer);
   worldRoot.addChild(world.airLayer);
+
+  // Screen-space upper horizon shoreline silhouette & two-layer diagonal rain + overcast wash
+  app.stage.addChild(world.horizonLayer);
+  app.stage.addChild(vfx.screenRainLayer);
 
   let targetTime: TimeOfDay = 'midnight';
   let weather: WeatherMode = 'calm';
@@ -115,6 +119,11 @@ async function bootstrap(): Promise<void> {
       journal.dragonfliesPerched++;
       hud.updateJournal(journal);
     },
+    onWishLanternReclaim: (lx, lz) => {
+      if (boat.startLanternReclaim(lx, lz)) {
+        vfx.spawnRipple(lx, lz, 32, 1.1, 1.2, 0.65, rgbToHex(palette.lanternGlow));
+      }
+    },
   };
 
   const triggerChime = (): void => {
@@ -125,13 +134,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const releaseWishLantern = (): void => {
-    const lx = boat.x + boat.facing * 26;
-    const lz = boat.z + 14;
-    world.spawnWishLantern(lx, lz);
-    vfx.spawnRipple(lx, lz, 48, 1.8, 1.4, 0.75, rgbToHex(palette.lanternGlow));
-    audio.playChime(lx, lz, 5 + (journal.wishLanterns % 4));
-    journal.wishLanterns++;
-    hud.updateJournal(journal);
+    boat.startLanternRelease();
   };
 
   const disengageAutoDrift = (): void => {
@@ -163,6 +166,12 @@ async function bootstrap(): Promise<void> {
   });
   hud.updateSanctuaries(world.litSanctuaries.size);
 
+  const ensureAudioUnlocked = (): void => {
+    void audio.unlockOnFirstGesture().then((on) => {
+      if (on) hud.setAudioActive(true);
+    });
+  };
+
   // Keyboard & pointer controls
   const keys = new Set<string>();
 
@@ -176,6 +185,9 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     keys.add(k);
+    if (k !== 'm') {
+      ensureAudioUnlocked();
+    }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
       disengageAutoDrift();
       clickTarget = null;
@@ -202,29 +214,39 @@ async function bootstrap(): Promise<void> {
   });
 
   app.canvas.addEventListener('pointerdown', (e) => {
+    ensureAudioUnlocked();
     hud.closeDrawers();
     hud.dismissFirstHint();
     const w = screenToWorld(e.clientX, e.clientY);
 
-    // Direct entity clicking on lanterns, frogs, or fish first
-    if (world.tryInteractAt(w.x, w.z, worldCallbacks)) {
+    // Direct entity clicking on wish lanterns (reclaim), stone lanterns, frogs, or fish first
+    if (world.tryInteractAt(w.x, w.z, boat.x, boat.z, worldCallbacks)) {
       vfx.spawnRipple(w.x, w.z, 28, 0.95, 1.25, 0.72, rgbToHex(palette.lanternGlow));
       return;
     }
 
-    // Otherwise set persistent click-to-steer target and disengage auto-drift
+    // Smart shoreline click projection: never trap the boat aiming inside a rock/island
+    const safeTarget = projectTargetOutOfIslands(w.x, w.z, world.getActiveIslands());
     pointerDown = true;
     disengageAutoDrift();
-    clickTarget = { x: w.x, z: w.z };
-    vfx.spawnRipple(w.x, w.z, 40, 1.25, 1.45, 0.78, rgbToHex(palette.lanternGlow));
-    vfx.spawnRipple(w.x, w.z, 22, 0.85, 1.0, 0.52, rgbToHex(palette.lanternGlow));
+    clickTarget = safeTarget;
+    vfx.spawnRipple(
+      safeTarget.x,
+      safeTarget.z,
+      40,
+      1.25,
+      1.45,
+      0.78,
+      rgbToHex(palette.lanternGlow),
+    );
+    vfx.spawnRipple(safeTarget.x, safeTarget.z, 22, 0.85, 1.0, 0.52, rgbToHex(palette.lanternGlow));
   });
 
   window.addEventListener('pointermove', (e) => {
     const w = screenToWorld(e.clientX, e.clientY);
     hoverWorld = w;
     if (pointerDown) {
-      clickTarget = { x: w.x, z: w.z };
+      clickTarget = projectTargetOutOfIslands(w.x, w.z, world.getActiveIslands());
     }
   });
 
@@ -279,20 +301,40 @@ async function bootstrap(): Promise<void> {
       }
     }
 
-    // Step boat biomechanics + Rapier2D physics & wood bump contact feedback
-    boat.step(dt, elapsed, mx, mz, mag, {
-      onCatch: (wx, wz, _side, dirX, dirZ) => {
-        vfx.spawnBladeSplash(wx, wz, dirX, dirZ, 5, 0.88);
-        audio.playOarCatch(wx, wz);
+    const activeIslands = world.getActiveIslands();
+
+    // Step boat biomechanics + tangential island avoidance + Rapier2D physics & lantern ritual
+    boat.step(
+      dt,
+      elapsed,
+      mx,
+      mz,
+      mag,
+      {
+        onCatch: (wx, wz, _side, dirX, dirZ) => {
+          vfx.spawnBladeSplash(wx, wz, dirX, dirZ, 5, 0.88);
+          audio.playOarCatch(wx, wz);
+        },
+        onExit: (wx, wz, _side, dirX, dirZ) => {
+          vfx.spawnBladeSplash(wx, wz, dirX, dirZ, 7, 1.05);
+          audio.playOarExit(wx, wz);
+        },
+        onDriveEddy: (wx, wz, spin) => {
+          vfx.spawnDriveEddy(wx, wz, spin);
+        },
+        onLanternTouchWater: (wx, wz) => {
+          world.spawnWishLantern(wx, wz);
+          vfx.spawnRipple(wx, wz, 48, 1.8, 1.4, 0.78, rgbToHex(palette.lanternGlow));
+          audio.playChime(wx, wz, 5 + (journal.wishLanterns % 4));
+          journal.wishLanterns++;
+          hud.updateJournal(journal);
+        },
+        onLanternReclaimed: () => {
+          audio.playChime(boat.x, boat.z, 7);
+        },
       },
-      onExit: (wx, wz, _side, dirX, dirZ) => {
-        vfx.spawnBladeSplash(wx, wz, dirX, dirZ, 7, 1.05);
-        audio.playOarExit(wx, wz);
-      },
-      onDriveEddy: (wx, wz, spin) => {
-        vfx.spawnDriveEddy(wx, wz, spin);
-      },
-    });
+      activeIslands,
+    );
     physicsWorld.timestep = dt;
     physicsWorld.step();
 
@@ -310,7 +352,7 @@ async function bootstrap(): Promise<void> {
       bumpCooldown = 0.45;
     }
 
-    // Stream endless pond chunks & update per-entity Z-sorted world
+    // Stream endless pond chunks & update per-entity Z-sorted world + upper horizon bank
     world.ensureChunks(boat.x, boat.z, RAPIER, physicsWorld, (landmark) => {
       hud.showDiscovery(landmark);
     });
@@ -333,11 +375,11 @@ async function bootstrap(): Promise<void> {
       worldCallbacks,
     );
 
-    // Render strict Z=0..5 boat + anatomical doodle rower with lantern water glint
+    // Render editorial hand-inked skiff + rower + choreographed wish lantern
     const lanternWarmth = world.getNearestLanternWarmth(boat.x, boat.z);
     boatRenderer.render(boat, palette, elapsed, lanternWarmth);
 
-    // Update Kelvin wake, ripples, spiral eddies, droplets, rain streaks, fireflies
+    // Update crescent wake, ripples, spiral eddies, droplets, screen-space rain, fireflies
     vfx.updateAndRender(
       dt,
       elapsed,
@@ -349,6 +391,8 @@ async function bootstrap(): Promise<void> {
       boat.surge,
       camX,
       camZ,
+      app.screen.width,
+      app.screen.height,
       clickTarget,
       weather,
       palette,

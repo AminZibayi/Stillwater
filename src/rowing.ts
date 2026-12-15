@@ -1,6 +1,7 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 
 export type StrokePhase = 'rest' | 'catch' | 'drive' | 'release' | 'recovery' | 'switch';
+export type LanternChoreoStage = 'idle' | 'retrieve' | 'kindle' | 'lower' | 'reclaim';
 
 export interface Vec2 {
   x: number;
@@ -11,6 +12,24 @@ export interface Vec3 {
   x: number;
   y: number;
   z: number;
+}
+
+export interface IslandObstacle {
+  x: number;
+  z: number;
+  r: number;
+}
+
+export interface LanternChoreoState {
+  stage: LanternChoreoStage;
+  t: number;
+  /** 0..1 flame warmth intensity */
+  warmth: number;
+  /** Boat-local 3D position of held/lowering lantern */
+  localPos: Vec3;
+  /** World release/reclaim coordinate */
+  worldX: number;
+  worldZ: number;
 }
 
 export interface PaddleRig3D {
@@ -31,6 +50,8 @@ export interface BladeEventCallbacks {
   onCatch: (wx: number, wz: number, side: number, dirX: number, dirZ: number) => void;
   onExit: (wx: number, wz: number, side: number, dirX: number, dirZ: number) => void;
   onDriveEddy: (wx: number, wz: number, spin: number) => void;
+  onLanternTouchWater?: (wx: number, wz: number) => void;
+  onLanternReclaimed?: () => void;
 }
 
 export function clamp(v: number, lo: number, hi: number): number {
@@ -55,7 +76,7 @@ export function projBoat3D(p: Vec3, roll: number): Vec2 {
   return { x: p.x, y: ry * 0.52 - rz };
 }
 
-/** Analytical 2-bone IK keeping upper-arm + forearm locked to the oar handle. */
+/** Analytical 2-bone IK keeping upper-arm + forearm locked to the oar handle or held lantern. */
 export function solveTwoBoneIK(sh: Vec2, hand: Vec2, l1: number, l2: number, bendDir = 1): Vec2 {
   const dx = hand.x - sh.x;
   const dy = hand.y - sh.y;
@@ -64,6 +85,86 @@ export function solveTwoBoneIK(sh: Vec2, hand: Vec2, l1: number, l2: number, ben
   const cosA = clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1);
   const elbowAngle = baseAngle + bendDir * Math.acos(cosA);
   return { x: sh.x + Math.cos(elbowAngle) * l1, y: sh.y + Math.sin(elbowAngle) * l1 };
+}
+
+/** Projects a click target outside any island radius onto the nearest open-water shoreline edge. */
+export function projectTargetOutOfIslands(
+  tx: number,
+  tz: number,
+  islands: IslandObstacle[],
+  margin = 52,
+): { x: number; z: number } {
+  let x = tx;
+  let z = tz;
+  for (const isl of islands) {
+    const dx = x - isl.x;
+    const dz = z - isl.z;
+    const dist = Math.hypot(dx, dz);
+    const minDist = isl.r + margin;
+    if (dist < minDist) {
+      const nx = dist > 0.01 ? dx / dist : 1;
+      const nz = dist > 0.01 ? dz / dist : 0;
+      x = isl.x + nx * minDist;
+      z = isl.z + nz * minDist;
+    }
+  }
+  return { x, z };
+}
+
+/**
+ * Computes tangential obstacle-avoidant steering vector so both Auto-Drift and
+ * Click-to-Steer glide smoothly around mossy islands instead of pinning head-on.
+ */
+export function applyIslandAvoidance(
+  boatX: number,
+  boatZ: number,
+  desiredX: number,
+  desiredZ: number,
+  islands: IslandObstacle[],
+  lookAhead = 155,
+  boatClearance = 56,
+): { mx: number; mz: number } {
+  const len = Math.hypot(desiredX, desiredZ);
+  if (len < 0.001) return { mx: 0, mz: 0 };
+  const ux = desiredX / len;
+  const uz = desiredZ / len;
+
+  let steerX = ux;
+  let steerZ = uz;
+
+  for (const isl of islands) {
+    const toX = isl.x - boatX;
+    const toZ = isl.z - boatZ;
+    const dist = Math.hypot(toX, toZ);
+    const safeR = isl.r + boatClearance;
+    if (dist > safeR + lookAhead || dist < 0.01) continue;
+
+    // Project island center onto desired heading ray
+    const ahead = toX * ux + toZ * uz;
+    if (ahead < -safeR * 0.4) continue;
+
+    const perp = toX * -uz + toZ * ux;
+    if (Math.abs(perp) < safeR * 1.15) {
+      // Choose smooth tangent away from island center
+      const side = perp >= 0 ? -1 : 1;
+      const tangX = -uz * side;
+      const tangZ = ux * side;
+      const proximity = clamp(1 - (dist - safeR) / lookAhead, 0, 1);
+      const urgency = proximity * proximity * 2.2;
+      steerX += tangX * urgency;
+      steerZ += tangZ * urgency;
+
+      // Also add radial pushback if very close to shore
+      if (dist < safeR * 1.12) {
+        const push = clamp(1 - dist / (safeR * 1.12), 0, 1) * 1.6;
+        steerX -= (toX / dist) * push;
+        steerZ -= (toZ / dist) * push;
+      }
+    }
+  }
+
+  const outLen = Math.hypot(steerX, steerZ) || 1;
+  return { mx: steerX / outLen, mz: steerZ / outLen };
 }
 
 /** Pure helper for click-to-steer arrival & chime interaction radii. */
@@ -91,7 +192,7 @@ export function computeSteerVector(
 export class BoatSimulation {
   public x = 0;
   public z = 0;
-  public vx = 44;
+  public vx = 42;
   public vz = 0;
   public heading = 0;
   public facing = 1;
@@ -110,8 +211,8 @@ export class BoatSimulation {
   public headBob = 0;
   public headVel = 0;
 
-  public roll = 0.045;
-  public pitch = -0.025;
+  public roll = 0.04;
+  public pitch = -0.02;
   public yawOffset = 0;
   public yawVel = 0;
   public heave = 0;
@@ -119,8 +220,19 @@ export class BoatSimulation {
   public surge = 0.65;
   public bobPhase = 0;
 
+  public lanternChoreo: LanternChoreoState = {
+    stage: 'idle',
+    t: 0,
+    warmth: 0,
+    localPos: { x: 8, y: 4, z: 16 },
+    worldX: 0,
+    worldZ: 0,
+  };
+
   private eddyTimer = 0;
-  private prevStepVx = 44;
+  private stuckTimer = 0;
+  private driftBiasAngle = 0;
+  private prevStepVx = 42;
   private prevStepVz = 0;
   public body: RAPIER.RigidBody | null = null;
   public rig: PaddleRig3D;
@@ -137,6 +249,24 @@ export class BoatSimulation {
     this.body = world.createRigidBody(desc);
     const col = rapier.ColliderDesc.ball(34).setRestitution(0.42);
     world.createCollider(col, this.body);
+  }
+
+  public startLanternRelease(): boolean {
+    if (this.lanternChoreo.stage !== 'idle') return false;
+    this.lanternChoreo.stage = 'retrieve';
+    this.lanternChoreo.t = 0;
+    this.lanternChoreo.warmth = 0.08;
+    return true;
+  }
+
+  public startLanternReclaim(wx: number, wz: number): boolean {
+    if (this.lanternChoreo.stage !== 'idle') return false;
+    this.lanternChoreo.stage = 'reclaim';
+    this.lanternChoreo.t = 0;
+    this.lanternChoreo.warmth = 1;
+    this.lanternChoreo.worldX = wx;
+    this.lanternChoreo.worldZ = wz;
+    return true;
   }
 
   /** Returns velocity impulse delta detected after Rapier2D physics step (for wood bump feedback). */
@@ -260,15 +390,90 @@ export class BoatSimulation {
     moveZ: number,
     desiredMag: number,
     callbacks: BladeEventCallbacks,
+    islands: IslandObstacle[] = [],
   ): void {
+    // Advance choreographed wish-lantern ritual if active
+    const choreo = this.lanternChoreo;
+    const inLanternRitual = choreo.stage !== 'idle';
+    if (inLanternRitual) {
+      choreo.t += dt;
+      if (choreo.stage === 'retrieve') {
+        const p = easeInOutCubic(choreo.t / 0.45);
+        choreo.localPos = { x: lerp(2, 11, p), y: lerp(3, 8, p), z: lerp(12, 18, p) };
+        choreo.warmth = lerp(0.08, 0.28, p);
+        if (choreo.t >= 0.45) {
+          choreo.stage = 'kindle';
+          choreo.t = 0;
+        }
+      } else if (choreo.stage === 'kindle') {
+        const p = easeInOutCubic(choreo.t / 0.55);
+        choreo.localPos = { x: 11, y: 8.5, z: 18 + Math.sin(p * Math.PI) * 1.4 };
+        choreo.warmth = lerp(0.28, 1.0, p);
+        if (choreo.t >= 0.55) {
+          choreo.stage = 'lower';
+          choreo.t = 0;
+        }
+      } else if (choreo.stage === 'lower') {
+        const p = easeInOutCubic(choreo.t / 0.65);
+        choreo.localPos = {
+          x: lerp(11, 20, p),
+          y: lerp(8.5, 22, p),
+          z: lerp(18, 1.5, p),
+        };
+        choreo.warmth = 1.0;
+        if (choreo.t >= 0.65) {
+          const wx = this.x + choreo.localPos.x * this.facingVisual;
+          const wz = this.z + choreo.localPos.y * 0.9;
+          choreo.stage = 'idle';
+          choreo.t = 0;
+          choreo.warmth = 0;
+          callbacks.onLanternTouchWater?.(wx, wz);
+        }
+      } else if (choreo.stage === 'reclaim') {
+        const p = easeInOutCubic(choreo.t / 0.65);
+        choreo.localPos = {
+          x: lerp(20, 4, p),
+          y: lerp(22, 4, p),
+          z: lerp(1.5, 16, p),
+        };
+        choreo.warmth = lerp(1.0, 0.1, p);
+        if (choreo.t >= 0.65) {
+          choreo.stage = 'idle';
+          choreo.t = 0;
+          choreo.warmth = 0;
+          callbacks.onLanternReclaimed?.();
+        }
+      }
+    }
+
     let dirX = moveX;
     let dirZ = moveZ;
-    let mag = desiredMag;
-    if (mag < 0.08 && this.autoDrift) {
-      const wander = Math.sin(nowSec * 0.18) * 0.34;
+    let mag = inLanternRitual ? 0 : desiredMag;
+
+    if (!inLanternRitual && mag < 0.08 && this.autoDrift) {
+      const wander = this.driftBiasAngle + Math.sin(nowSec * 0.16) * 0.36;
       dirX = Math.cos(wander);
       dirZ = Math.sin(wander);
-      mag = 0.72;
+      mag = 0.68;
+
+      // Gentle stuck-recovery safeguard if auto-drift stalls near an island
+      const spd = Math.hypot(this.vx, this.vz);
+      if (spd < 10) {
+        this.stuckTimer += dt;
+        if (this.stuckTimer > 1.2) {
+          this.driftBiasAngle += 1.05;
+          this.stuckTimer = 0;
+        }
+      } else {
+        this.stuckTimer = Math.max(0, this.stuckTimer - dt);
+      }
+    }
+
+    // Apply smooth tangential island avoidance whenever steering is active
+    if (mag > 0.08 && islands.length > 0) {
+      const avoided = applyIslandAvoidance(this.x, this.z, dirX, dirZ, islands);
+      dirX = avoided.mx;
+      dirZ = avoided.mz;
     }
 
     const isRowing = mag > 0.08;
@@ -281,13 +486,13 @@ export class BoatSimulation {
       if (Math.abs(dirX) > 0.12) this.facing = dirX >= 0 ? 1 : -1;
 
       this.strokeWeight = lerp(this.strokeWeight, 1, Math.min(1, dt * 5));
-      this.strokeT += dt * (0.44 + mag * 0.18);
+      this.strokeT += dt * (0.42 + mag * 0.16);
       if (this.strokeT >= 1) {
         this.strokeT -= 1;
         this.strokeSide *= -1;
       }
     } else {
-      this.strokeWeight = lerp(this.strokeWeight, 0, Math.min(1, dt * 2.5));
+      this.strokeWeight = lerp(this.strokeWeight, 0, Math.min(1, dt * 3.8));
       this.surge = lerp(this.surge, 0, Math.min(1, dt * 5));
     }
     this.facingVisual = lerp(this.facingVisual, this.facing, Math.min(1, dt * 6.5));
@@ -296,7 +501,7 @@ export class BoatSimulation {
     this.rig = rig;
 
     if (rig.inWater && !this.bladeWasInWater) {
-      this.heaveVel += 12;
+      this.heaveVel += 11;
       callbacks.onCatch(
         rig.worldBladeX,
         rig.worldBladeZ,
@@ -317,8 +522,8 @@ export class BoatSimulation {
       const power = Math.sin(driveP * Math.PI) ** 1.25;
       this.surge = power;
 
-      const accel = (265 + mag * 185) * power;
-      this.yawVel += -this.strokeSide * 0.62 * power * dt;
+      const accel = (255 + mag * 175) * power;
+      this.yawVel += -this.strokeSide * 0.58 * power * dt;
       const effH = this.heading + this.yawOffset;
       this.vx += Math.cos(effH) * accel * dt;
       this.vz += Math.sin(effH) * accel * dt;
@@ -364,53 +569,63 @@ export class BoatSimulation {
     let tGaze = 0;
     let tRoll = 0;
     let tPitch = 0;
-    if (isRowing) {
+
+    if (inLanternRitual) {
+      // Lean gracefully forward over the near gunwale during lantern release/reclaim
+      const reaching = choreo.stage === 'lower' || choreo.stage === 'reclaim';
+      tLean = reaching ? 0.42 : 0.24;
+      tTwist = reaching ? 0.48 : 0.22;
+      tDrop = reaching ? 3.2 : 1.2;
+      tGaze = 0.14;
+      tRoll = reaching ? 0.055 : 0.025;
+      tPitch = 0.015;
+    } else if (isRowing) {
       if (rig.phase === 'catch') {
         const p = easeInOutCubic(this.strokeT / 0.13);
-        tLean = 0.36;
-        tTwist = this.strokeSide * 0.38;
-        tDrop = 2.8 * p;
-        tGaze = this.strokeSide * 0.14 * p;
-        tRoll = this.strokeSide * 0.032 * p;
-        tPitch = 0.022 * p;
+        tLean = 0.34;
+        tTwist = this.strokeSide * 0.36;
+        tDrop = 2.6 * p;
+        tGaze = this.strokeSide * 0.13 * p;
+        tRoll = this.strokeSide * 0.03 * p;
+        tPitch = 0.02 * p;
       } else if (rig.phase === 'drive') {
         const p = easeInOutCubic((this.strokeT - 0.13) / 0.39);
         const bell = Math.sin(p * Math.PI);
-        tLean = lerp(0.36, -0.26, p);
-        tTwist = this.strokeSide * lerp(0.38, 0.66, p);
-        tDrop = lerp(2.8, -0.8, p);
-        tGaze = this.strokeSide * lerp(0.14, 0.04, p);
-        tRoll = this.strokeSide * 0.068 * bell;
-        tPitch = -0.052 * bell;
+        tLean = lerp(0.34, -0.24, p);
+        tTwist = this.strokeSide * lerp(0.36, 0.62, p);
+        tDrop = lerp(2.6, -0.7, p);
+        tGaze = this.strokeSide * lerp(0.13, 0.04, p);
+        tRoll = this.strokeSide * 0.062 * bell;
+        tPitch = -0.046 * bell;
       } else if (rig.phase === 'release') {
         const p = easeInOutCubic((this.strokeT - 0.52) / 0.12);
-        tLean = lerp(-0.26, -0.1, p);
-        tTwist = this.strokeSide * lerp(0.66, 0.22, p);
+        tLean = lerp(-0.24, -0.1, p);
+        tTwist = this.strokeSide * lerp(0.62, 0.2, p);
         tGaze = this.strokeSide * lerp(0.04, 0, p);
       } else if (rig.phase === 'recovery') {
         const p = easeInOutCubic((this.strokeT - 0.64) / 0.24);
-        tLean = lerp(-0.1, 0.32, p);
-        tTwist = this.strokeSide * lerp(0.22, 0.1, p);
-        tDrop = lerp(0, 2.2, p);
-        tPitch = 0.012 * Math.sin(p * Math.PI);
+        tLean = lerp(-0.1, 0.3, p);
+        tTwist = this.strokeSide * lerp(0.2, 0.1, p);
+        tDrop = lerp(0, 2.0, p);
+        tPitch = 0.01 * Math.sin(p * Math.PI);
       } else {
         const p = easeInOutCubic((this.strokeT - 0.88) / 0.12);
-        tLean = lerp(0.32, 0.36, p);
-        tTwist = lerp(this.strokeSide * 0.1, -this.strokeSide * 0.38, p);
-        tDrop = 2.4;
-        tGaze = lerp(0, -this.strokeSide * 0.12, p);
+        tLean = lerp(0.3, 0.34, p);
+        tTwist = lerp(this.strokeSide * 0.1, -this.strokeSide * 0.36, p);
+        tDrop = 2.2;
+        tGaze = lerp(0, -this.strokeSide * 0.11, p);
       }
     }
 
-    const sw = this.strokeWeight;
-    this.torsoLean = lerp(this.torsoLean, tLean * sw, Math.min(1, dt * 8.5));
-    this.torsoTwist = lerp(this.torsoTwist, tTwist * sw, Math.min(1, dt * 8.5));
-    this.shoulderDrop = lerp(this.shoulderDrop, tDrop * sw, Math.min(1, dt * 8.5));
-    this.headGaze = lerp(this.headGaze, tGaze * sw, Math.min(1, dt * 7.5));
-    this.roll = lerp(this.roll, tRoll * sw, Math.min(1, dt * 7.5));
-    this.pitch = lerp(this.pitch, tPitch * sw, Math.min(1, dt * 7.0));
+    const weight = inLanternRitual ? 1 : this.strokeWeight;
+    this.torsoLean = lerp(this.torsoLean, tLean * weight, Math.min(1, dt * 8.5));
+    this.torsoTwist = lerp(this.torsoTwist, tTwist * weight, Math.min(1, dt * 8.5));
+    this.shoulderDrop = lerp(this.shoulderDrop, tDrop * weight, Math.min(1, dt * 8.5));
+    this.headGaze = lerp(this.headGaze, tGaze * weight, Math.min(1, dt * 7.5));
+    this.roll = lerp(this.roll, tRoll * weight, Math.min(1, dt * 7.5));
+    this.pitch = lerp(this.pitch, tPitch * weight, Math.min(1, dt * 7.0));
 
-    this.headVel += ((-this.torsoLean * 6 - this.headBob) * 34 - this.headVel * 6.2) * dt;
+    this.headVel += ((-this.torsoLean * 5.5 - this.headBob) * 34 - this.headVel * 6.2) * dt;
     this.headBob += this.headVel * dt;
     this.heaveVel += (-this.heave * 28 - this.heaveVel * 5) * dt;
     this.heave += this.heaveVel * dt;

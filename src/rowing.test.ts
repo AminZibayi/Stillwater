@@ -2,9 +2,12 @@ import alea from 'alea';
 import { describe, expect, it } from 'vitest';
 import {
   BoatSimulation,
+  type IslandObstacle,
+  applyIslandAvoidance,
   computeSteerVector,
   easeInOutCubic,
   projBoat3D,
+  projectTargetOutOfIslands,
   solveTwoBoneIK,
 } from './rowing';
 import { isoToWorld, worldToIso } from './theme';
@@ -15,7 +18,7 @@ const noopCallbacks = {
   onDriveEddy: () => {},
 };
 
-describe('Stillwater Rowing Kinematics, Projection & Interactivity', () => {
+describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => {
   it('easeInOutCubic respects boundaries and symmetry', () => {
     expect(easeInOutCubic(0)).toBe(0);
     expect(easeInOutCubic(0.5)).toBeCloseTo(0.5, 5);
@@ -114,5 +117,64 @@ describe('Stillwater Rowing Kinematics, Projection & Interactivity', () => {
     boat.strokeT = 0.98;
     boat.step(0.05, 1.0, 1, 0, 1, noopCallbacks);
     expect(boat.strokeSide).toBe(-initialSide);
+  });
+
+  it('projects click targets out of islands onto safe nearby water', () => {
+    const islands: IslandObstacle[] = [{ x: 200, z: 100, r: 55 }];
+    const projected = projectTargetOutOfIslands(210, 105, islands, 52);
+    expect(Math.hypot(projected.x - 200, projected.z - 100)).toBeGreaterThanOrEqual(55 + 52 - 0.1);
+
+    const openWater = projectTargetOutOfIslands(500, 500, islands, 52);
+    expect(openWater).toEqual({ x: 500, z: 500 });
+  });
+
+  it('smoothly deflects steering tangentially around approaching islands', () => {
+    const islands: IslandObstacle[] = [{ x: 100, z: 0, r: 50 }];
+    // Boat heading straight east toward the island center with slight +z offset
+    const steered = applyIslandAvoidance(10, 6, 1, 0, islands);
+    expect(Math.hypot(steered.mx, steered.mz)).toBeCloseTo(1, 3);
+    // Should deflect laterally (+z) around the obstacle instead of ramming straight into it
+    expect(steered.mz).toBeGreaterThan(0.15);
+  });
+
+  it('executes choreographed wish lantern retrieve -> kindle -> lower -> water release and reclaim', () => {
+    const boat = new BoatSimulation();
+    let releasedAt: { x: number; z: number } | null = null;
+    let reclaimed = false;
+
+    expect(boat.startLanternRelease()).toBe(true);
+    expect(boat.lanternChoreo.stage).toBe('retrieve');
+
+    // Step through retrieve -> kindle -> lower -> idle
+    for (let i = 0; i < 90; i++) {
+      boat.step(0.02, i * 0.02, 0, 0, 0, {
+        ...noopCallbacks,
+        onLanternTouchWater: (wx, wz) => {
+          releasedAt = { x: wx, z: wz };
+        },
+        onLanternReclaimed: () => {
+          reclaimed = true;
+        },
+      });
+    }
+
+    expect(releasedAt).not.toBeNull();
+    expect(boat.lanternChoreo.stage).toBe('idle');
+
+    // Now test reclaim choreography
+    expect(boat.startLanternReclaim(30, 10)).toBe(true);
+    expect(boat.lanternChoreo.stage).toBe('reclaim');
+
+    for (let i = 0; i < 50; i++) {
+      boat.step(0.02, 2 + i * 0.02, 0, 0, 0, {
+        ...noopCallbacks,
+        onLanternReclaimed: () => {
+          reclaimed = true;
+        },
+      });
+    }
+
+    expect(reclaimed).toBe(true);
+    expect(boat.lanternChoreo.stage).toBe('idle');
   });
 });
