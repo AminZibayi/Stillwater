@@ -87,9 +87,11 @@ export interface StoneLantern {
   id: string;
   x: number;
   z: number;
+  r: number;
   lit: boolean;
   glowBoost: number;
   pitchIdx: number;
+  body?: RAPIER.RigidBody;
   container: Container;
   gfx: Graphics;
   bulbGfx: Graphics;
@@ -225,6 +227,8 @@ export class PondWorld {
       for (const isl of ch.islands) {
         out.push({ x: isl.x, z: isl.z, r: isl.r });
       }
+      // Stone lanterns are solid objects — include them in steering/target avoidance
+      out.push({ x: ch.lantern.x, z: ch.lantern.z, r: ch.lantern.r });
     }
     return out;
   }
@@ -375,6 +379,9 @@ export class PondWorld {
     for (const f of ch.fish) f.container.destroy({ children: true });
     ch.lantern.container.destroy({ children: true });
     ch.lantern.lightPool.destroy();
+    if (physicsWorld && ch.lantern.body) {
+      physicsWorld.removeRigidBody(ch.lantern.body);
+    }
   }
 
   private generateChunk(
@@ -557,6 +564,20 @@ export class PondWorld {
     lanContainer.zIndex = Math.round(lanZ + 8);
     this.entityLayer.addChild(lanContainer);
 
+    const lanR = 16;
+    let lanBody: RAPIER.RigidBody | undefined;
+    if (rapier && physicsWorld) {
+      const insideIsland = islands.some(
+        (isl) => Math.hypot(lanX - isl.x, lanZ - isl.z) < isl.r * 0.8,
+      );
+      if (!insideIsland) {
+        lanBody = physicsWorld.createRigidBody(
+          rapier.RigidBodyDesc.fixed().setTranslation(lanX, lanZ),
+        );
+        physicsWorld.createCollider(rapier.ColliderDesc.ball(lanR), lanBody);
+      }
+    }
+
     const lightPool = new Sprite(this.glowPoolTex);
     lightPool.anchor.set(0.5);
     lightPool.blendMode = 'add';
@@ -660,9 +681,11 @@ export class PondWorld {
         id: lanId,
         x: lanX,
         z: lanZ,
+        r: lanR,
         lit: this.litSanctuaries.has(lanId),
         glowBoost: isOrigin ? 0.5 : 0,
         pitchIdx: Math.abs(cx * 3 + cz * 5) % 9,
+        body: lanBody,
         container: lanContainer,
         gfx: lanGfx,
         bulbGfx: lanBulbGfx,
@@ -1369,11 +1392,89 @@ export class PondWorld {
       }
     }
 
-    // 3. Floating Paper Wish Lanterns with smooth radial glow
-    for (const wl of this.wishLanterns) {
+    // 3. Floating Paper Wish Lanterns with fluid boat sweep/push & solid collision separation
+    const solids = this.getActiveIslands();
+    for (let i = 0; i < this.wishLanterns.length; i++) {
+      const wl = this.wishLanterns[i];
       wl.age += dt;
-      wl.x += (wl.vx + Math.sin(nowSec * 0.65 + wl.phase) * 3.0) * dt;
-      wl.z += (wl.vz + Math.cos(nowSec * 0.55 + wl.phase) * 2.2) * dt;
+
+      // Soft ambient current + gentle decay of boat-imparted sweep velocity
+      const baseVx = 4.5 + Math.sin(nowSec * 0.65 + wl.phase) * 2.5;
+      const baseVz = -2.0 + Math.cos(nowSec * 0.55 + wl.phase) * 2.0;
+      wl.vx = lerp(wl.vx, baseVx, Math.min(1, dt * 1.4));
+      wl.vz = lerp(wl.vz, baseVz, Math.min(1, dt * 1.4));
+
+      // Boat wake gently nudges nearby wish lanterns
+      if (Math.hypot(boatX - wl.x, boatZ - wl.z) < 220) {
+        for (let wi = 0; wi < wake.length; wi += 3) {
+          const wk = wake[wi];
+          const spread = 10 + wk.age * (24 + wk.speed * 0.22);
+          const wd = Math.hypot(wl.x - wk.x, wl.z - wk.z);
+          if (Math.abs(wd - spread) < 22 && wd > 1) {
+            const push = (1 - wk.age / wk.maxAge) * clamp(wk.speed / 55, 0.2, 1.2) * 26;
+            wl.vx += ((wl.x - wk.x) / wd) * push * dt;
+            wl.vz += ((wl.z - wk.z) / wd) * push * dt;
+            break;
+          }
+        }
+      }
+
+      wl.x += wl.vx * dt;
+      wl.z += wl.vz * dt;
+
+      // Prevent boat from passing through wish lanterns: smoothly sweep/push them aside
+      const bdx = wl.x - boatX;
+      const bdz = wl.z - boatZ;
+      const bDist = Math.hypot(bdx, bdz);
+      const boatMinDist = 42;
+      if (bDist < boatMinDist) {
+        const nx = bDist > 0.01 ? bdx / bDist : boatFacing;
+        const nz = bDist > 0.01 ? bdz / bDist : 1;
+        const pen = boatMinDist - bDist;
+        wl.x += nx * pen;
+        wl.z += nz * pen;
+        // Impart smooth sweeping momentum from the hull
+        wl.vx += nx * (36 + pen * 3.5) + boatVx * 0.35;
+        wl.vz += nz * (36 + pen * 3.5) + boatVz * 0.35;
+      }
+
+      // Slide wish lanterns cleanly around islands & stone lanterns (never overlap!)
+      for (const s of solids) {
+        const sdx = wl.x - s.x;
+        const sdz = wl.z - s.z;
+        const sDist = Math.hypot(sdx, sdz);
+        const sMin = s.r + 12;
+        if (sDist < sMin && sDist > 0.01) {
+          const nx = sdx / sDist;
+          const nz = sdz / sDist;
+          wl.x = s.x + nx * sMin;
+          wl.z = s.z + nz * sMin;
+          const vn = wl.vx * nx + wl.vz * nz;
+          if (vn < 0) {
+            wl.vx -= nx * vn * 1.15;
+            wl.vz -= nz * vn * 1.15;
+          }
+        }
+      }
+
+      // Separate wish lanterns from each other so they never stack
+      for (let j = i + 1; j < this.wishLanterns.length; j++) {
+        const other = this.wishLanterns[j];
+        const odx = other.x - wl.x;
+        const odz = other.z - wl.z;
+        const oDist = Math.hypot(odx, odz);
+        const oMin = 22;
+        if (oDist < oMin && oDist > 0.01) {
+          const nx = odx / oDist;
+          const nz = odz / oDist;
+          const push = (oMin - oDist) * 0.5;
+          wl.x -= nx * push;
+          wl.z -= nz * push;
+          other.x += nx * push;
+          other.z += nz * push;
+        }
+      }
+
       const iso = worldToIso(wl.x, wl.z);
       const bob = Math.sin(nowSec * 2.2 + wl.phase) * 1.5;
       wl.container.position.set(iso.x, iso.y + bob);
