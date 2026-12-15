@@ -1,0 +1,32 @@
+{
+  "name": "stillwater-pixi",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stillwater — Illustrated 2.5D open-world ambient rowing game built with PixiJS v8, Rapier2D, Tone.js HRTF 3D audio, GSAP, and TypeScript.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome format --write ."
+  },
+  "dependencies": {
+    "@dimforge/rapier2d-compat": "^0.19.0",
+    "alea": "^1.0.1",
+    "gsap": "^3.12.7",
+    "pixi-filters": "^6.1.5",
+    "pixi.js": "^8.23.0",
+    "simplex-noise": "^4.0.3",
+    "tone": "^15.0.4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6",
+    "vitest": "^3.0.0"
+  }
+}
