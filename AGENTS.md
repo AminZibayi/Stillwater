@@ -1,0 +1,24 @@
+# Stillwater (PixiJS v8) — Workspace Rules
+
+## Tooling & Windows Environment
+- Use `pnpm` instead of `npm` for all package operations and scripts.
+- With pnpm v10 in PowerShell, pass flags directly or via `pnpm exec <bin> <flags>` rather than after `--` (which pnpm can forward literally).
+- Keep Vite bound to `127.0.0.1` (`server.host: '127.0.0.1'`) so Chromium/Brave on Windows do not hit IPv6-only `::1` `ERR_CONNECTION_REFUSED`.
+- If a command outside the sandbox fails TLS verification to npmjs or GitHub because of host-injected `npm_config_cafile` or `GIT_SSL_CAINFO`, clear that variable for that single command only — do not modify global config.
+- After dependency or config changes, restart Vite with `--force` if the browser logs `504 (Outdated Optimize Dep)`.
+
+## PixiJS v8 WebGPU Filter & Shader Rules
+- In WGSL shaders used by PixiJS v8 `Filter`, the `@group(1) @binding(0) var<uniform> <name>` variable name **must match** the resource key in `super({ resources: { <name>: new UniformGroup(...) } })`. A mismatch silently causes `No bind group set at group index 1` / `[Invalid CommandBuffer]` and a black screen.
+- Keep `uTexture` and `uSampler` referenced in fragment shaders (even if multiplied by `0.0`) so bind group 0 stays aligned across WebGPU/WebGL2.
+- Prefer `vec4<f32>` uniform fields in WGSL structs for cross-driver 16-byte alignment.
+- Apply `GlowFilter` only to the glowing element (e.g., lantern `bulbGfx`), never to unlit stone/metal frames or roofs.
+
+## Visual, Creature & Physics Invariants
+- Keep water shaders calm, broad, and watercolor-soft (no sharp crisscrossing wireframe/caustic grids).
+- Use true Canvas2D `createRadialGradient` textures (`src/textures.ts`) for glows and mist — never stacked hard-edged circles.
+- Ambient creatures (dragonflies, fish, frogs) live in chunk world space with calm, independent behavior (never tethered to follow the player); dragonflies may not spawn or perch on pads occupied by a frog.
+- Solid props (islands, stone lanterns) need both Rapier2D colliders and inclusion in `getActiveIslands()` steering avoidance; light floating props (wish lanterns) should be smoothly swept/pushed by the hull and wake without allowing the boat to pass through them.
+
+## Verification
+- After changing shaders, visual rendering, lighting, or creature visuals, visually verify in Playwright (`browser_navigate` + `browser_console_messages` + `browser_take_screenshot`) before claiming the fix works — `typecheck`, `vitest`, and `vite build` alone cannot catch WebGPU bind-group black screens or visual regressions.
+- Run `pnpm exec biome check src` (not `.`) if any temporary worktree or scratch directory exists in the repo root.
