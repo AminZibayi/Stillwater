@@ -117,6 +117,12 @@ export class BoatRenderer {
       gUnder.moveTo(rx, topY).lineTo(rx, botY).stroke({ width: 1.0, color: 0x5c3722, alpha: 0.48 });
     }
 
+    // Far gunwale thick bevel rim
+    gUnder
+      .moveTo(sternX + 1.5, sternY - 0.2)
+      .quadraticCurveTo(0, farMidY + 0.4, bowX - 1.5, bowY - 0.2)
+      .stroke({ width: 2.3, color: HULL_RIM, alpha: 0.78, cap: 'round' });
+
     // Warm interior bounce glow when kindling a wish lantern
     if (choreo.warmth > 0.05) {
       gUnder.ellipse(4, -5, 22, 7).fill({ color: lanHex, alpha: choreo.warmth * 0.2 });
@@ -193,7 +199,7 @@ export class BoatRenderer {
     this.headGroup.rotation = -lean * 0.28 + boat.headGaze * 0.36;
     gHead.circle(0, 0, 8.3).fill(CREAM).stroke({ width: 1.55, color: INK });
 
-    // [Z=3] Clean curved terracotta outer skiff hull & warm rim
+    // [Z=3] Clean curved terracotta outer skiff hull, horizontal plank seam & warm rim
     gOver
       .moveTo(sternX, sternY)
       .quadraticCurveTo(0, nearMidY, bowX, bowY)
@@ -203,6 +209,12 @@ export class BoatRenderer {
       .closePath()
       .fill(HULL_TERRACOTTA)
       .stroke({ width: 1.65, color: INK });
+
+    // Hand-drawn horizontal plank seam line
+    gOver
+      .moveTo(-36.5, -2.5 + midRollY * 0.5)
+      .quadraticCurveTo(0, 5.2 + midRollY * 0.55, 38.5, -2.0 + midRollY * 0.5)
+      .stroke({ width: 1.2, color: 0x6c331e, alpha: 0.65 });
 
     // Clean warm highlight gunwale rim
     gOver

@@ -1,6 +1,6 @@
 import gsap from 'gsap';
 import type { VolumeChannel } from './audio';
-import { THEMES, type TimeOfDay, type WeatherMode } from './theme';
+import { type RGB, THEMES, type TimeOfDay, type WeatherMode } from './theme';
 
 export interface HudCallbacks {
   onToggleAutoDrift: () => boolean;
@@ -200,6 +200,15 @@ export class HudController {
       b.classList.toggle('active', b.dataset.time === time);
     }
     this.biomeLabel.textContent = THEMES[time].name;
+  }
+
+  public updateVignette(rgb: RGB, strength: number): void {
+    const root = document.documentElement.style;
+    root.setProperty(
+      '--vignette-rgb',
+      `${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}`,
+    );
+    root.setProperty('--vignette-alpha', strength.toFixed(3));
   }
 
   public pulseChimeButton(): void {

@@ -1,5 +1,5 @@
 import * as Tone from 'tone';
-import type { WeatherMode } from './theme';
+import type { TimeOfDay, WeatherMode } from './theme';
 
 export type VolumeChannel = 'master' | 'water' | 'nature' | 'music';
 
@@ -31,7 +31,9 @@ export class PondAudioEngine {
   private hullGain!: Tone.Gain;
   private rainGain!: Tone.Gain;
   private breezeGain!: Tone.Gain;
+  private breezeFilter!: Tone.Filter;
   private breezeLfoPhase = 0;
+  private themeMood: TimeOfDay = 'midnight';
 
   private padSynth!: Tone.PolySynth;
   private padTimer = 1.5;
@@ -132,10 +134,10 @@ export class PondAudioEngine {
 
     // Living pond ambience: gentle filtered breeze through reeds
     this.breezeGain = new Tone.Gain(0.025).connect(this.natureBus);
-    const breezeFilter = new Tone.Filter({ type: 'bandpass', frequency: 680, Q: 1.4 }).connect(
+    this.breezeFilter = new Tone.Filter({ type: 'bandpass', frequency: 640, Q: 1.4 }).connect(
       this.breezeGain,
     );
-    new Tone.Noise('brown').connect(breezeFilter).start();
+    new Tone.Noise('brown').connect(this.breezeFilter).start();
 
     // Soft rain bed routed cleanly through natureBus
     this.rainGain = new Tone.Gain(0).connect(this.natureBus);
@@ -253,6 +255,14 @@ export class PondAudioEngine {
     this.musicBus.gain.rampTo(this.volumes.music, 0.1, now);
   }
 
+  /** Gently shifts reed breeze brightness & harmonic pad voicings to match the active theme. */
+  public setThemeMood(theme: TimeOfDay, breezeFreq: number): void {
+    this.themeMood = theme;
+    if (this.initialized && this.breezeFilter) {
+      this.breezeFilter.frequency.rampTo(breezeFreq, 1.2);
+    }
+  }
+
   public update(
     dt: number,
     listenerX: number,
@@ -280,16 +290,36 @@ export class PondAudioEngine {
     // Crossfade soft rain bed
     this.rainGain.gain.rampTo(weather === 'rain' ? 0.14 : 0, 0.6);
 
-    // Sparse, evolving airy ambient harmonic swells
+    // Sparse, evolving airy ambient harmonic swells tinted by theme mood
     this.padTimer -= dt;
     if (this.padTimer <= 0) {
-      const voicings = [
-        ['D3', 'A3', 'E4'],
-        ['B2', 'F#3', 'D4'],
-        ['G2', 'D3', 'A3'],
-        ['A2', 'E3', 'B3'],
-        ['F#3', 'A3', 'E4'],
-      ];
+      const moodVoicings: Record<TimeOfDay, string[][]> = {
+        midnight: [
+          ['D3', 'A3', 'E4'],
+          ['B2', 'F#3', 'D4'],
+          ['G2', 'D3', 'A3'],
+          ['A2', 'E3', 'B3'],
+        ],
+        dawn: [
+          ['D3', 'F#3', 'A3', 'E4'],
+          ['G3', 'B3', 'D4', 'F#4'],
+          ['A3', 'E4', 'F#4'],
+          ['B3', 'D4', 'A4'],
+        ],
+        jade: [
+          ['D3', 'A3', 'G4'],
+          ['E3', 'B3', 'F#4'],
+          ['G2', 'D3', 'A3'],
+          ['A2', 'E3', 'D4'],
+        ],
+        dusk: [
+          ['D2', 'A2', 'F#3'],
+          ['B2', 'F#3', 'D4'],
+          ['G2', 'B2', 'E3'],
+          ['A2', 'E3', 'C#4'],
+        ],
+      };
+      const voicings = moodVoicings[this.themeMood];
       const chord = voicings[Math.floor(Math.random() * voicings.length)];
       this.padSynth.triggerAttackRelease(chord, 6.2);
       this.padTimer = 10.5 + Math.random() * 5.5;

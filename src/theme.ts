@@ -1,7 +1,7 @@
 export const ISO_SQUASH = 0.58;
 export const CHUNK_SIZE = 940;
 
-export type TimeOfDay = 'midnight' | 'dawn' | 'dusk' | 'jade';
+export type TimeOfDay = 'midnight' | 'dawn' | 'jade' | 'dusk';
 export type WeatherMode = 'calm' | 'rain' | 'fireflies';
 export type RGB = [number, number, number];
 
@@ -36,6 +36,32 @@ export interface PondPalette {
   bank: RGB;
   bankMoss: RGB;
   bankRim: RGB;
+}
+
+export interface WaterShaderParams {
+  waveSpeed: number;
+  waveScale: number;
+  causticStrength: number;
+  sheenIntensity: number;
+  sheenColor: RGB;
+  horizonBandY: number;
+}
+
+export interface AtmosphereParams {
+  mistAlpha: number;
+  starAlpha: number;
+  sporeAlpha: number;
+  petalAlpha: number;
+  lanternGlowMul: number;
+  vignetteStrength: number;
+  vignetteTint: RGB;
+  breezeFreq: number;
+}
+
+export interface ThemeSpec {
+  palette: PondPalette;
+  water: WaterShaderParams;
+  atmosphere: AtmosphereParams;
 }
 
 /**
@@ -103,36 +129,6 @@ export const THEMES: Record<TimeOfDay, PondPalette> = {
     bankMoss: [68, 92, 74],
     bankRim: [234, 230, 220],
   },
-  dusk: {
-    name: 'Amber Dusk',
-    water: [34, 33, 44],
-    horizonBank: [18, 17, 24],
-    horizonRim: [230, 216, 202],
-    patchLight: [45, 42, 56],
-    patchDark: [24, 23, 33],
-    waveStroke: [106, 88, 102],
-    ripple: [132, 108, 118],
-    wake: [186, 146, 136],
-    lily: [92, 112, 76],
-    lilyHi: [122, 138, 92],
-    lilyDark: [60, 74, 50],
-    lotus: [226, 156, 146],
-    lotusInner: [246, 208, 196],
-    frog: [118, 138, 84],
-    reedStem: [86, 104, 72],
-    reedHi: [122, 136, 94],
-    cattail: [156, 92, 56],
-    lanternGlow: [248, 188, 112],
-    lanternReflect: [232, 154, 88],
-    dragonfly: [228, 180, 144],
-    firefly: [248, 210, 130],
-    fishBody: [74, 66, 84],
-    fishBreach: [222, 152, 108],
-    leaf: [172, 98, 66],
-    bank: [28, 26, 34],
-    bankMoss: [60, 68, 52],
-    bankRim: [228, 214, 200],
-  },
   jade: {
     name: 'Jade Shallows',
     water: [20, 39, 41],
@@ -163,7 +159,187 @@ export const THEMES: Record<TimeOfDay, PondPalette> = {
     bankMoss: [50, 82, 62],
     bankRim: [220, 226, 214],
   },
+  dusk: {
+    name: 'Amber Dusk',
+    water: [34, 33, 44],
+    horizonBank: [18, 17, 24],
+    horizonRim: [230, 216, 202],
+    patchLight: [45, 42, 56],
+    patchDark: [24, 23, 33],
+    waveStroke: [106, 88, 102],
+    ripple: [132, 108, 118],
+    wake: [186, 146, 136],
+    lily: [92, 112, 76],
+    lilyHi: [122, 138, 92],
+    lilyDark: [60, 74, 50],
+    lotus: [226, 156, 146],
+    lotusInner: [246, 208, 196],
+    frog: [118, 138, 84],
+    reedStem: [86, 104, 72],
+    reedHi: [122, 136, 94],
+    cattail: [156, 92, 56],
+    lanternGlow: [248, 188, 112],
+    lanternReflect: [232, 154, 88],
+    dragonfly: [228, 180, 144],
+    firefly: [248, 210, 130],
+    fishBody: [74, 66, 84],
+    fishBreach: [222, 152, 108],
+    leaf: [172, 98, 66],
+    bank: [28, 26, 34],
+    bankMoss: [60, 68, 52],
+    bankRim: [228, 214, 200],
+  },
 };
+
+const BASE_WATER_PARAMS: Record<TimeOfDay, WaterShaderParams> = {
+  midnight: {
+    waveSpeed: 0.28,
+    waveScale: 1.0,
+    causticStrength: 0.08,
+    sheenIntensity: 0.14,
+    sheenColor: [172, 204, 224],
+    horizonBandY: 0.08,
+  },
+  dawn: {
+    waveSpeed: 0.42,
+    waveScale: 1.28,
+    causticStrength: 0.1,
+    sheenIntensity: 0.22,
+    sheenColor: [244, 204, 196],
+    horizonBandY: 0.11,
+  },
+  jade: {
+    waveSpeed: 0.34,
+    waveScale: 1.42,
+    causticStrength: 0.17,
+    sheenIntensity: 0.16,
+    sheenColor: [148, 226, 214],
+    horizonBandY: 0.1,
+  },
+  dusk: {
+    waveSpeed: 0.32,
+    waveScale: 0.92,
+    causticStrength: 0.09,
+    sheenIntensity: 0.24,
+    sheenColor: [242, 174, 118],
+    horizonBandY: 0.1,
+  },
+};
+
+const BASE_ATMOSPHERE: Record<TimeOfDay, AtmosphereParams> = {
+  midnight: {
+    mistAlpha: 0.04,
+    starAlpha: 0.9,
+    sporeAlpha: 0,
+    petalAlpha: 0,
+    lanternGlowMul: 1.0,
+    vignetteStrength: 0.42,
+    vignetteTint: [6, 10, 14],
+    breezeFreq: 640,
+  },
+  dawn: {
+    mistAlpha: 0.85,
+    starAlpha: 0,
+    sporeAlpha: 0.15,
+    petalAlpha: 0,
+    lanternGlowMul: 0.72,
+    vignetteStrength: 0.26,
+    vignetteTint: [18, 26, 34],
+    breezeFreq: 980,
+  },
+  jade: {
+    mistAlpha: 0.22,
+    starAlpha: 0.15,
+    sporeAlpha: 0.95,
+    petalAlpha: 0,
+    lanternGlowMul: 1.08,
+    vignetteStrength: 0.36,
+    vignetteTint: [6, 16, 16],
+    breezeFreq: 780,
+  },
+  dusk: {
+    mistAlpha: 0.18,
+    starAlpha: 0.25,
+    sporeAlpha: 0,
+    petalAlpha: 0.95,
+    lanternGlowMul: 1.28,
+    vignetteStrength: 0.38,
+    vignetteTint: [18, 10, 16],
+    breezeFreq: 520,
+  },
+};
+
+export function getThemeSpec(time: TimeOfDay): ThemeSpec {
+  const palette = THEMES[time];
+  const baseWater = BASE_WATER_PARAMS[time];
+  const baseAtmo = BASE_ATMOSPHERE[time];
+
+  return {
+    palette: clonePalette(palette),
+    water: {
+      waveSpeed: baseWater.waveSpeed,
+      waveScale: baseWater.waveScale,
+      causticStrength: baseWater.causticStrength,
+      sheenIntensity: baseWater.sheenIntensity,
+      sheenColor: [...baseWater.sheenColor],
+      horizonBandY: baseWater.horizonBandY,
+    },
+    atmosphere: {
+      mistAlpha: baseAtmo.mistAlpha,
+      starAlpha: baseAtmo.starAlpha,
+      sporeAlpha: baseAtmo.sporeAlpha,
+      petalAlpha: baseAtmo.petalAlpha,
+      lanternGlowMul: baseAtmo.lanternGlowMul,
+      vignetteStrength: baseAtmo.vignetteStrength,
+      vignetteTint: [...baseAtmo.vignetteTint],
+      breezeFreq: baseAtmo.breezeFreq,
+    },
+  };
+}
+
+export function cloneThemeSpec(spec: ThemeSpec): ThemeSpec {
+  return {
+    palette: clonePalette(spec.palette),
+    water: { ...spec.water, sheenColor: [...spec.water.sheenColor] },
+    atmosphere: { ...spec.atmosphere, vignetteTint: [...spec.atmosphere.vignetteTint] },
+  };
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function blendTheme(cur: ThemeSpec, target: ThemeSpec, t: number): void {
+  blendPalette(cur.palette, target.palette, t);
+
+  cur.water.waveSpeed = lerp(cur.water.waveSpeed, target.water.waveSpeed, t);
+  cur.water.waveScale = lerp(cur.water.waveScale, target.water.waveScale, t);
+  cur.water.causticStrength = lerp(cur.water.causticStrength, target.water.causticStrength, t);
+  cur.water.sheenIntensity = lerp(cur.water.sheenIntensity, target.water.sheenIntensity, t);
+  cur.water.sheenColor = lerpRgb(cur.water.sheenColor, target.water.sheenColor, t);
+  cur.water.horizonBandY = lerp(cur.water.horizonBandY, target.water.horizonBandY, t);
+
+  cur.atmosphere.mistAlpha = lerp(cur.atmosphere.mistAlpha, target.atmosphere.mistAlpha, t);
+  cur.atmosphere.starAlpha = lerp(cur.atmosphere.starAlpha, target.atmosphere.starAlpha, t);
+  cur.atmosphere.sporeAlpha = lerp(cur.atmosphere.sporeAlpha, target.atmosphere.sporeAlpha, t);
+  cur.atmosphere.petalAlpha = lerp(cur.atmosphere.petalAlpha, target.atmosphere.petalAlpha, t);
+  cur.atmosphere.lanternGlowMul = lerp(
+    cur.atmosphere.lanternGlowMul,
+    target.atmosphere.lanternGlowMul,
+    t,
+  );
+  cur.atmosphere.vignetteStrength = lerp(
+    cur.atmosphere.vignetteStrength,
+    target.atmosphere.vignetteStrength,
+    t,
+  );
+  cur.atmosphere.vignetteTint = lerpRgb(
+    cur.atmosphere.vignetteTint,
+    target.atmosphere.vignetteTint,
+    t,
+  );
+  cur.atmosphere.breezeFreq = lerp(cur.atmosphere.breezeFreq, target.atmosphere.breezeFreq, t);
+}
 
 export function rgbToHex([r, g, b]: RGB): number {
   return ((Math.round(r) & 255) << 16) | ((Math.round(g) & 255) << 8) | (Math.round(b) & 255);

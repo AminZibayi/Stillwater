@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier2d-compat';
-import { Application, Container } from 'pixi.js';
+import { Application, Container, Sprite, Texture } from 'pixi.js';
+import { PondAtmosphere } from './atmosphere';
 import { PondAudioEngine } from './audio';
 import { BoatRenderer } from './boatRenderer';
 import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
@@ -8,14 +9,16 @@ import {
   TIME_ORDER,
   type TimeOfDay,
   type WeatherMode,
-  blendPalette,
-  clonePalette,
+  blendTheme,
+  cloneThemeSpec,
+  getThemeSpec,
   isoToWorld,
   rgbToHex,
   worldToIso,
 } from './theme';
 import { HudController, type PondJournalStats } from './ui';
 import { PondVfx } from './vfx';
+import { WaterSurfaceFilter } from './waterShader';
 import { PondWorld, type WorldCallbacks } from './world';
 
 async function bootstrap(): Promise<void> {
@@ -43,12 +46,19 @@ async function bootstrap(): Promise<void> {
 
   const boatRenderer = new BoatRenderer();
   const vfx = new PondVfx();
+  const atmosphere = new PondAtmosphere();
+  const waterFilter = new WaterSurfaceFilter();
   const audio = new PondAudioEngine();
 
-  // Explicit 4-tier scene-graph layer contract + screen-space horizon & rain overlays
+  // Background GPU water shader pass (behind worldRoot so crisp ink strokes stay untouched)
+  const waterBackdrop = new Sprite(Texture.WHITE);
+  waterBackdrop.filters = [waterFilter];
+  app.stage.addChild(waterBackdrop);
+
+  // Explicit 4-tier scene-graph layer contract + screen-space atmosphere, horizon & rain overlays
   const worldRoot = new Container();
   app.stage.addChild(worldRoot);
-  // 1. Water layer (animated caustic shimmer + depth clouds + parallax wave strokes)
+  // 1. Water layer (cached organic depth clouds + parallax wave strokes)
   worldRoot.addChild(vfx.shimmerLayer);
   worldRoot.addChild(world.waterLayer);
   // 2. Surface layer (underwater fish, drifting leaves, crescent wake, eddies, ripples, click target)
@@ -62,15 +72,19 @@ async function bootstrap(): Promise<void> {
   worldRoot.addChild(vfx.overLayer);
   worldRoot.addChild(world.airLayer);
 
-  // Screen-space upper horizon shoreline silhouette & two-layer diagonal rain + overcast wash
+  // Screen-space theme mist ribbons, upper horizon shoreline, stars/spores/petals & diagonal rain
+  app.stage.addChild(atmosphere.bgLayer);
   app.stage.addChild(world.horizonLayer);
+  app.stage.addChild(atmosphere.airLayer);
   app.stage.addChild(vfx.screenRainLayer);
 
   let targetTime: TimeOfDay = 'midnight';
   let weather: WeatherMode = 'calm';
   let dayCycleEnabled = false;
   let dayCycleClock = 0;
-  const palette = clonePalette(THEMES.midnight);
+  let targetTheme = getThemeSpec(targetTime);
+  const currentTheme = cloneThemeSpec(targetTheme);
+  const palette = currentTheme.palette;
 
   const journal: PondJournalStats = {
     frogsLeaped: 0,
@@ -153,6 +167,8 @@ async function bootstrap(): Promise<void> {
     onToggleAudio: () => audio.toggle(),
     onChangeTime: (t) => {
       targetTime = t;
+      targetTheme = getThemeSpec(targetTime);
+      audio.setThemeMood(targetTime, targetTheme.atmosphere.breezeFreq);
     },
     onToggleDayCycle: (enabled) => {
       dayCycleEnabled = enabled;
@@ -269,13 +285,21 @@ async function bootstrap(): Promise<void> {
         dayCycleClock = 0;
         const nextIdx = (TIME_ORDER.indexOf(targetTime) + 1) % TIME_ORDER.length;
         targetTime = TIME_ORDER[nextIdx];
+        targetTheme = getThemeSpec(targetTime);
+        audio.setThemeMood(targetTime, targetTheme.atmosphere.breezeFreq);
         hud.setTimeButton(targetTime);
       }
     }
 
-    // Smooth atmospheric palette blend
-    blendPalette(palette, THEMES[targetTime], Math.min(1, dt * 2.2));
+    // Smooth atmospheric theme, water shader & vignette blend
+    blendTheme(currentTheme, targetTheme, Math.min(1, dt * 2.2));
     app.renderer.background.color = rgbToHex(palette.water);
+    waterBackdrop.width = app.screen.width;
+    waterBackdrop.height = app.screen.height;
+    hud.updateVignette(
+      currentTheme.atmosphere.vignetteTint,
+      currentTheme.atmosphere.vignetteStrength,
+    );
 
     // Gather player steering vector (WASD / Arrows > Persistent Click-to-Steer > Auto-Drift)
     let mx = 0;
@@ -373,11 +397,33 @@ async function bootstrap(): Promise<void> {
       vfx.wake,
       palette,
       worldCallbacks,
+      currentTheme.atmosphere.lanternGlowMul,
     );
 
     // Render editorial hand-inked skiff + rower + choreographed wish lantern
     const lanternWarmth = world.getNearestLanternWarmth(boat.x, boat.z);
     boatRenderer.render(boat, palette, elapsed, lanternWarmth);
+
+    // Update theme-specific atmospheric details & GPU water shader
+    atmosphere.update(
+      dt,
+      elapsed,
+      app.screen.width,
+      app.screen.height,
+      currentTheme.atmosphere,
+      palette,
+    );
+    const camIsoForShader = worldToIso(camX, camZ);
+    waterFilter.update(
+      elapsed,
+      camIsoForShader.x,
+      camIsoForShader.y,
+      app.screen.width,
+      app.screen.height,
+      palette.water,
+      palette.patchDark,
+      currentTheme.water,
+    );
 
     // Update crescent wake, ripples, spiral eddies, droplets, screen-space rain, fireflies
     vfx.updateAndRender(

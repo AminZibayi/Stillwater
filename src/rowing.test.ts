@@ -10,7 +10,7 @@ import {
   projectTargetOutOfIslands,
   solveTwoBoneIK,
 } from './rowing';
-import { isoToWorld, worldToIso } from './theme';
+import { TIME_ORDER, blendTheme, getThemeSpec, isoToWorld, worldToIso } from './theme';
 
 const noopCallbacks = {
   onCatch: () => {},
@@ -176,5 +176,18 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
 
     expect(reclaimed).toBe(true);
     expect(boat.lanternChoreo.stage).toBe('idle');
+  });
+
+  it('keeps all 4 themes and blends shader/atmosphere floats smoothly', () => {
+    expect(TIME_ORDER).toEqual(['midnight', 'dawn', 'jade', 'dusk']);
+
+    const midnight = getThemeSpec('midnight');
+    const dawn = getThemeSpec('dawn');
+
+    const blended = getThemeSpec('midnight');
+    blendTheme(blended, dawn, 0.5);
+    expect(blended.water.waveSpeed).toBeGreaterThan(midnight.water.waveSpeed);
+    expect(blended.atmosphere.mistAlpha).toBeGreaterThan(midnight.atmosphere.mistAlpha);
+    expect(blended.atmosphere.starAlpha).toBeLessThan(midnight.atmosphere.starAlpha);
   });
 });

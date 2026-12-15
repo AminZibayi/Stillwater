@@ -41,7 +41,11 @@ body,
   inset: 0;
   pointer-events: none;
   z-index: 2;
-  background: radial-gradient(circle at 50% 54%, transparent 66%, rgba(8, 12, 16, 0.36) 100%);
+  background: radial-gradient(
+    circle at 50% 54%,
+    transparent 64%,
+    rgba(var(--vignette-rgb, 6, 10, 14), var(--vignette-alpha, 0.42)) 100%
+  );
 }
 
 .hud-top {
@@ -550,10 +554,32 @@ body,
   font-family: "Newsreader", Georgia, serif;
   font-style: italic;
   font-size: 1.2rem;
+  letter-spacing: 0.03em;
   text-shadow: 0 2px 16px rgba(6, 10, 14, 0.92);
   opacity: 0;
   pointer-events: none;
   z-index: 15;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.discovery-banner::before,
+.discovery-banner::after {
+  content: "";
+  width: 34px;
+  height: 1px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 6px rgba(6, 10, 14, 0.7);
+}
+
+.discovery-banner::before {
+  background: linear-gradient(90deg, transparent, rgba(243, 239, 230, 0.85));
+}
+
+.discovery-banner::after {
+  background: linear-gradient(90deg, rgba(243, 239, 230, 0.85), transparent);
 }
 
 .first-hint {

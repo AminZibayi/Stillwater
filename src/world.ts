@@ -28,6 +28,13 @@ export interface FrogState {
   returnTimer: number;
   blinkTimer: number;
   croakTimer: number;
+  eatCooldown: number;
+  tongueActive: boolean;
+  tongueT: number;
+  tongueDur: number;
+  tongueTargetX: number;
+  tongueTargetZ: number;
+  tongueTargetH: number;
   leaping: boolean;
   leapT: number;
   leapDur: number;
@@ -85,6 +92,7 @@ export interface StoneLantern {
   pitchIdx: number;
   container: Container;
   gfx: Graphics;
+  bulbGfx: Graphics;
   glow: GlowFilter;
   lightPool: Sprite;
 }
@@ -102,6 +110,7 @@ export interface PondFish {
   breachT: number;
   breachDur: number;
   arcH: number;
+  nextJumpTimer: number;
   container: Container;
   gfx: Graphics;
 }
@@ -116,7 +125,7 @@ export interface DriftingLeaf {
   size: number;
 }
 
-type DragonflyBehavior = 'hover' | 'dart' | 'pause' | 'perched';
+type DragonflyBehavior = 'hover' | 'glide' | 'perched_pad' | 'perched';
 
 export interface Dragonfly {
   x: number;
@@ -124,10 +133,13 @@ export interface Dragonfly {
   h: number;
   vx: number;
   vz: number;
-  homeOffX: number;
-  homeOffZ: number;
+  angle: number;
+  homeX: number;
+  homeZ: number;
   targetX: number;
   targetZ: number;
+  padIndex: number;
+  landingPadIndex: number;
   orbitFreq: number;
   phase: number;
   wingPhase: number;
@@ -160,6 +172,7 @@ export interface PondChunk {
   lantern: StoneLantern;
   fish: PondFish[];
   leaves: DriftingLeaf[];
+  dragonflies: Dragonfly[];
 }
 
 export interface WorldCallbacks {
@@ -193,7 +206,6 @@ export class PondWorld {
   private readonly surfaceGfx = new Graphics();
   private readonly dragonflyGfx = new Graphics();
   private readonly glowPoolTex: Texture;
-  private readonly dragonflies: Dragonfly[] = [];
 
   constructor() {
     this.horizonLayer.addChild(this.horizonGfx);
@@ -205,35 +217,6 @@ export class PondWorld {
 
     // True continuous exponential-falloff radial gradient texture (zero banding!)
     this.glowPoolTex = createRadialGlowTexture(160);
-
-    // Seed 5 independent dragonflies with distinct home anchors & frequencies
-    const anchors = [
-      { x: -240, z: -150, f: 0.41 },
-      { x: 260, z: -120, f: 0.57 },
-      { x: -190, z: 185, f: 0.33 },
-      { x: 220, z: 160, f: 0.49 },
-      { x: 40, z: -230, f: 0.63 },
-    ];
-    for (let i = 0; i < anchors.length; i++) {
-      const a = anchors[i];
-      this.dragonflies.push({
-        x: a.x,
-        z: a.z,
-        h: 24 + i * 3,
-        vx: 0,
-        vz: 0,
-        homeOffX: a.x,
-        homeOffZ: a.z,
-        targetX: a.x,
-        targetZ: a.z,
-        orbitFreq: a.f,
-        phase: i * 1.9 + 0.7,
-        wingPhase: i * 2.4,
-        state: 'hover',
-        stateTimer: 1.4 + i * 0.6,
-        perchCooldown: 2 + i,
-      });
-    }
   }
 
   public getActiveIslands(): IslandObstacle[] {
@@ -516,6 +499,13 @@ export class PondWorld {
                 returnTimer: 0,
                 blinkTimer: 1.5 + rng() * 4,
                 croakTimer: 3.5 + rng() * 7,
+                eatCooldown: 6 + rng() * 8,
+                tongueActive: false,
+                tongueT: 0,
+                tongueDur: 0.24,
+                tongueTargetX: px,
+                tongueTargetZ: pz,
+                tongueTargetH: 14,
                 leaping: false,
                 leapT: 0,
                 leapDur: 0.72,
@@ -556,11 +546,14 @@ export class PondWorld {
     const lanX = isOrigin ? 340 : ox + 170 + rng() * (CHUNK_SIZE - 340);
     const lanZ = isOrigin ? -210 : oz + 170 + rng() * (CHUNK_SIZE - 340);
     const lanId = `lan:${key}`;
-    const glow = new GlowFilter({ distance: 16, outerStrength: 0, color: 0xf2c27c });
+    const glow = new GlowFilter({ distance: 14, outerStrength: 0, color: 0xf2c27c });
     const lanContainer = new Container();
     const lanGfx = new Graphics();
-    lanGfx.filters = [glow];
+    const lanBulbGfx = new Graphics();
+    // Apply glow filter strictly to the lantern bulb — stone/metal frame stays crisp & unlit
+    lanBulbGfx.filters = [glow];
     lanContainer.addChild(lanGfx);
+    lanContainer.addChild(lanBulbGfx);
     lanContainer.zIndex = Math.round(lanZ + 8);
     this.entityLayer.addChild(lanContainer);
 
@@ -594,6 +587,7 @@ export class PondWorld {
         breachT: 0,
         breachDur: 0.92,
         arcH: 24 + rng() * 14,
+        nextJumpTimer: 4 + rng() * 11,
         container: fc,
         gfx: fg,
       };
@@ -609,6 +603,47 @@ export class PondWorld {
       rotSpeed: (rng() - 0.5) * 0.5,
       size: 2.8 + rng() * 1.8,
     }));
+
+    // 8. Chunk-resident calm dragonflies (never perched on a pad occupied by a frog!)
+    const lotusIndices = pads
+      .map((p, idx) => (p.hasLotus && !p.frog?.present ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const freePadIndices = pads
+      .map((p, idx) => (!p.frog?.present ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const dfCount = 2 + Math.floor(rng() * 2);
+    const dragonflies: Dragonfly[] = Array.from({ length: dfCount }, (_, i) => {
+      const preferredPad =
+        lotusIndices.length > 0
+          ? lotusIndices[i % lotusIndices.length]
+          : freePadIndices.length > 0
+            ? freePadIndices[Math.floor(rng() * freePadIndices.length)]
+            : -1;
+      const startPad = preferredPad >= 0 ? pads[preferredPad] : null;
+      const dx = startPad ? startPad.x : ox + 120 + rng() * (CHUNK_SIZE - 240);
+      const dz = startPad ? startPad.z : oz + 120 + rng() * (CHUNK_SIZE - 240);
+      const a = -0.6 + (rng() - 0.5) * 2.2;
+      return {
+        x: dx,
+        z: dz,
+        h: startPad ? (startPad.hasLotus ? 8 : 5.5) : 18,
+        vx: 0,
+        vz: 0,
+        angle: a,
+        homeX: dx,
+        homeZ: dz,
+        targetX: dx,
+        targetZ: dz,
+        padIndex: preferredPad,
+        landingPadIndex: -1,
+        orbitFreq: 0.28 + rng() * 0.24,
+        phase: rng() * Math.PI * 2,
+        wingPhase: rng() * Math.PI * 2,
+        state: startPad ? 'perched_pad' : 'hover',
+        stateTimer: 2.5 + rng() * 4.5,
+        perchCooldown: 3 + rng() * 5,
+      };
+    });
 
     return {
       key,
@@ -630,11 +665,13 @@ export class PondWorld {
         pitchIdx: Math.abs(cx * 3 + cz * 5) % 9,
         container: lanContainer,
         gfx: lanGfx,
+        bulbGfx: lanBulbGfx,
         glow,
         lightPool,
       },
       fish,
       leaves,
+      dragonflies,
     };
   }
 
@@ -789,6 +826,7 @@ export class PondWorld {
     wake: WakeSample[],
     palette: PondPalette,
     cb: WorldCallbacks,
+    lanternGlowMul = 1.0,
   ): void {
     const cullX = viewW * 0.65 + 160;
     const cullZ = (viewH * 0.65) / ISO_SQUASH + 200;
@@ -947,6 +985,32 @@ export class PondWorld {
               cb.onFrogCroak(px, pz);
               fg.croakTimer = 5.5 + Math.random() * 8;
             }
+            fg.eatCooldown = Math.max(0, fg.eatCooldown - dt);
+            if (fg.tongueActive) {
+              fg.tongueT += dt;
+              if (fg.tongueT >= fg.tongueDur) {
+                fg.tongueActive = false;
+                fg.tongueT = 0;
+              }
+            } else if (fg.eatCooldown <= 0 && d < 480) {
+              // Occasionally catch a nearby airborne dragonfly with a quick tongue flick
+              for (let di = ch.dragonflies.length - 1; di >= 0; di--) {
+                const df = ch.dragonflies[di];
+                if (df.state === 'perched_pad' || df.state === 'perched') continue;
+                const dfDist = Math.hypot(df.x - px, df.z - pz);
+                if (dfDist < 68 && df.h < 28 && Math.random() < dt * 0.55) {
+                  fg.tongueActive = true;
+                  fg.tongueT = 0;
+                  fg.tongueTargetX = df.x;
+                  fg.tongueTargetZ = df.z;
+                  fg.tongueTargetH = df.h;
+                  fg.eatCooldown = 10 + Math.random() * 9;
+                  ch.dragonflies.splice(di, 1);
+                  cb.onFrogCroak(px, pz);
+                  break;
+                }
+              }
+            }
           }
         }
 
@@ -1048,6 +1112,18 @@ export class PondWorld {
               g.circle(fx + ex + 0.3, fy - h - 3.3, 0.6).fill(INK);
             }
           }
+          // Quick pink tongue flick when catching a nearby dragonfly
+          if (fg.tongueActive) {
+            const tp = clamp(fg.tongueT / fg.tongueDur, 0, 1);
+            const ext = Math.sin(tp * Math.PI);
+            const tgtIso = worldToIso(fg.tongueTargetX, fg.tongueTargetZ);
+            const tx = lerp(fx, tgtIso.x - iso.x, ext);
+            const ty = lerp(fy - h - 1.2, tgtIso.y - iso.y - fg.tongueTargetH, ext);
+            g.moveTo(fx, fy - h - 1.2)
+              .lineTo(tx, ty)
+              .stroke({ width: 1.8, color: 0xe38a96, cap: 'round' });
+            g.circle(tx, ty, 1.6 * ext).fill(0xf2a7b1);
+          }
         }
       }
 
@@ -1138,14 +1214,18 @@ export class PondWorld {
         lan.lightPool.position.set(iso.x, iso.y - 14);
         lan.lightPool.tint = lanHex;
         lan.lightPool.alpha = lan.lit
-          ? clamp((0.34 + lan.glowBoost * 0.22) * breath, 0, 0.65)
-          : beckon * 0.18;
+          ? clamp((0.34 + lan.glowBoost * 0.22) * breath * lanternGlowMul, 0, 0.78)
+          : beckon * 0.18 * lanternGlowMul;
 
         lan.glow.color = lanHex;
-        lan.glow.outerStrength = lan.lit ? (2.1 + lan.glowBoost * 1.2) * breath : beckon * 1.5;
+        lan.glow.outerStrength = lan.lit
+          ? (2.1 + lan.glowBoost * 1.2) * breath * lanternGlowMul
+          : beckon * 1.5 * lanternGlowMul;
 
         const g = lan.gfx;
+        const bg = lan.bulbGfx;
         g.clear();
+        bg.clear();
 
         if (lan.lit || beckon > 0.1) {
           const refA = lan.lit ? 0.28 * breath : beckon * 0.14;
@@ -1155,17 +1235,21 @@ export class PondWorld {
           });
         }
 
+        // Crisp unlit stone/metal frame & roof (no glow filter!)
         g.ellipse(0, 1.5, 11, 4.8).fill(0x3a444d).stroke({ width: 1.25, color: INK });
         g.roundRect(-4.6, -13.5, 9.2, 13.5, 1.5).fill(0x4b5660).stroke({ width: 1.25, color: INK });
         g.roundRect(-8, -16.5, 16, 3.4, 1.2).fill(0x5b6772).stroke({ width: 1.2, color: INK });
 
-        const chamberColor = lan.lit ? lanHex : beckon > 0.1 ? lanHex : 0x525d66;
-        const chamberAlpha = lan.lit ? 0.95 : beckon > 0.1 ? 0.35 + beckon * 0.45 : 1;
-        g.rect(-6, -27.5, 12, 11)
-          .fill({ color: chamberColor, alpha: chamberAlpha })
-          .stroke({ width: 1.25, color: INK });
-        if (lan.lit) {
-          g.ellipse(0, -22, 2.9 * breath, 3.8 * breath).fill({ color: 0xfff8df, alpha: 0.92 });
+        // Dark chamber casing backing (unlit)
+        g.rect(-6, -27.5, 12, 11).fill(0x2a333b).stroke({ width: 1.25, color: INK });
+
+        // Glowing inner bulb ONLY (filtered with GlowFilter!)
+        if (lan.lit || beckon > 0.1) {
+          const bulbAlpha = lan.lit ? 0.92 : beckon * 0.5;
+          bg.roundRect(-4.2, -26.2, 8.4, 8.4, 2.2).fill({ color: lanHex, alpha: bulbAlpha });
+          if (lan.lit) {
+            bg.ellipse(0, -22, 2.6 * breath, 3.4 * breath).fill({ color: 0xfff8df, alpha: 0.95 });
+          }
         }
 
         g.moveTo(-12, -26.8)
@@ -1218,15 +1302,22 @@ export class PondWorld {
           const dx = f.x - boatX;
           const dz = f.z - boatZ;
           const dist = Math.hypot(dx, dz);
+          f.nextJumpTimer -= dt;
           if (dist < 135 && dist > 1) {
             f.vx += (dx / dist) * 115 * dt;
             f.vz += (dz / dist) * 85 * dt;
             if (dist < 82 && Math.random() < dt * 1.8) {
+              f.nextJumpTimer = 7 + Math.random() * 13;
               this.triggerFishBreach(f, cb);
             }
           } else {
             f.vx += ((f.homeX - f.x) * 0.14 + Math.cos(nowSec * 0.55 + f.phase * 0.1) * 14) * dt;
             f.vz += ((f.homeZ - f.z) * 0.14 + Math.sin(nowSec * 0.48 + f.phase * 0.1) * 10) * dt;
+            // Occasional autonomous flip-flop breach while visible on the pond
+            if (f.nextJumpTimer <= 0 && isVisible(f.x, f.z) && dist < 520) {
+              f.nextJumpTimer = 7 + Math.random() * 13;
+              this.triggerFishBreach(f, cb);
+            }
           }
           const spd = Math.hypot(f.vx, f.vz);
           if (spd > 56) {
@@ -1355,88 +1446,244 @@ export class PondWorld {
     const bowX = boatX + boatFacing * 40;
     const bowZ = boatZ - 2;
 
-    let anyPerched = this.dragonflies.some((d) => d.state === 'perched');
+    let anyPerched = false;
+    for (const ch of this.chunks.values()) {
+      if (ch.dragonflies.some((d) => d.state === 'perched')) {
+        anyPerched = true;
+        break;
+      }
+    }
 
-    for (const df of this.dragonflies) {
-      df.wingPhase += dt * 22;
-      df.perchCooldown = Math.max(0, df.perchCooldown - dt);
-      df.stateTimer -= dt;
+    const lerpAngle = (a: number, b: number, t: number): number => {
+      let diff = b - a;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      return a + diff * t;
+    };
 
-      if (df.state === 'perched') {
-        df.x = lerp(df.x, bowX, Math.min(1, dt * 12));
-        df.z = lerp(df.z, bowZ, Math.min(1, dt * 12));
-        df.h = lerp(df.h, 13.5, Math.min(1, dt * 10));
-        if (boatSpeed > 40) {
-          df.state = 'dart';
-          df.stateTimer = 1.1;
-          df.perchCooldown = 8;
-          anyPerched = false;
-          df.targetX = boatX + df.homeOffX;
-          df.targetZ = boatZ + df.homeOffZ;
-          df.vx = boatFacing * 56 + (Math.random() - 0.5) * 40;
-          df.vz = -38 + (Math.random() - 0.5) * 35;
+    const pickNextPad = (ch: PondChunk, currentPad: number): number => {
+      if (ch.pads.length === 0) return -1;
+      // Favor unoccupied lotus flowers gently — never land on a pad with a frog!
+      const candidates: number[] = [];
+      for (let i = 0; i < ch.pads.length; i++) {
+        if (i === currentPad) continue;
+        const p = ch.pads[i];
+        if (p.frog?.present || p.frog?.leaping) continue;
+        const homeDist = Math.hypot(
+          p.x - ch.pads[Math.max(0, currentPad)].x,
+          p.z - ch.pads[Math.max(0, currentPad)].z,
+        );
+        if (homeDist < 340) {
+          candidates.push(i);
+          if (p.hasLotus) candidates.push(i);
         }
-      } else {
-        // Single-perch guard: only allow ONE dragonfly to land on the bow when boat slows
-        const distBow = Math.hypot(bowX - df.x, bowZ - df.z);
-        if (!anyPerched && boatSpeed < 20 && df.perchCooldown <= 0 && distBow < 130) {
-          df.vx += ((bowX - df.x) / (distBow || 1)) * 105 * dt;
-          df.vz += ((bowZ - df.z) / (distBow || 1)) * 105 * dt;
-          if (distBow < 15) {
-            df.state = 'perched';
-            anyPerched = true;
-            cb.onDragonflyPerch();
+      }
+      if (candidates.length === 0) {
+        const anyFree = ch.pads
+          .map((p, idx) => (!p.frog?.present && !p.frog?.leaping && idx !== currentPad ? idx : -1))
+          .filter((idx) => idx >= 0);
+        return anyFree.length > 0 ? anyFree[Math.floor(Math.random() * anyFree.length)] : -1;
+      }
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    };
+
+    const cullX = 880;
+    const cullZ = 720;
+
+    for (const ch of this.chunks.values()) {
+      for (const df of ch.dragonflies) {
+        const resting = df.state === 'perched_pad' || df.state === 'perched';
+        df.wingPhase += dt * (resting ? 0 : 28);
+        df.perchCooldown = Math.max(0, df.perchCooldown - dt);
+        df.stateTimer -= dt;
+
+        if (df.state === 'perched') {
+          df.x = lerp(df.x, bowX, Math.min(1, dt * 10));
+          df.z = lerp(df.z, bowZ, Math.min(1, dt * 10));
+          df.h = lerp(df.h, 13, Math.min(1, dt * 8));
+          if (boatSpeed > 32) {
+            df.state = 'glide';
+            df.landingPadIndex = pickNextPad(ch, df.padIndex);
+            const np = df.landingPadIndex >= 0 ? ch.pads[df.landingPadIndex] : null;
+            df.targetX = np ? np.x + np.ox : df.homeX + (Math.random() - 0.5) * 160;
+            df.targetZ = np ? np.z + np.oz : df.homeZ + (Math.random() - 0.5) * 120;
+            df.stateTimer = 3.2;
+            df.perchCooldown = 10;
+            anyPerched = false;
+          }
+        } else if (df.state === 'perched_pad') {
+          const pad = df.padIndex >= 0 ? ch.pads[df.padIndex] : null;
+          if (pad) {
+            df.x = pad.x + pad.ox;
+            df.z = pad.z + pad.oz;
+            df.h = lerp(df.h, pad.hasLotus ? 8 : 5.5, Math.min(1, dt * 8));
+          }
+          const distBoat = Math.hypot(boatX - df.x, boatZ - df.z);
+          const frogOnPad = Boolean(pad?.frog?.present);
+          if (df.stateTimer <= 0 || frogOnPad || (distBoat < 58 && boatSpeed > 18)) {
+            // Calm takeoff: lift off softly if timer expires, frog returns, or boat approaches
+            df.state = 'glide';
+            const nextIdx = pickNextPad(ch, df.padIndex);
+            const toPad = Math.random() < 0.72 && nextIdx >= 0;
+            df.landingPadIndex = toPad ? nextIdx : -1;
+            const np = toPad ? ch.pads[nextIdx] : null;
+            df.targetX = np ? np.x + np.ox : df.x + (Math.random() - 0.5) * 200;
+            df.targetZ = np ? np.z + np.oz : df.z + (Math.random() - 0.5) * 140;
+            df.stateTimer = 2.8 + Math.random() * 2.4;
           }
         } else {
-          // Independent erratic hover -> dart -> pause state machine around unique home anchor
-          if (df.stateTimer <= 0) {
-            if (df.state === 'hover' || df.state === 'pause') {
-              df.state = 'dart';
-              df.stateTimer = 0.85 + Math.random() * 0.9;
-              const ang = Math.random() * Math.PI * 2;
-              const rad = 75 + Math.random() * 145;
-              df.targetX = boatX + df.homeOffX + Math.cos(ang) * rad;
-              df.targetZ = boatZ + df.homeOffZ + Math.sin(ang) * rad * 0.78;
-            } else {
-              df.state = Math.random() < 0.55 ? 'hover' : 'pause';
-              df.stateTimer = 1.4 + Math.random() * 2.2;
+          const distBow = Math.hypot(bowX - df.x, bowZ - df.z);
+          if (!anyPerched && boatSpeed < 16 && df.perchCooldown <= 0 && distBow < 88) {
+            const dx = bowX - df.x;
+            const dz = bowZ - df.z;
+            df.vx += (dx / (distBow || 1)) * 42 * dt;
+            df.vz += (dz / (distBow || 1)) * 42 * dt;
+            if (distBow < 14) {
+              df.state = 'perched';
+              anyPerched = true;
+              cb.onDragonflyPerch();
+            }
+          } else if (df.state === 'hover') {
+            // Gentle stationary bobbing & flutter
+            df.vx += Math.sin(nowSec * df.orbitFreq * 2.6 + df.phase) * 8 * dt;
+            df.vz += Math.cos(nowSec * df.orbitFreq * 2.0 + df.phase) * 6 * dt;
+            df.h = lerp(df.h, 19 + Math.sin(nowSec * 1.9 + df.phase) * 3.2, Math.min(1, dt * 4));
+            if (df.stateTimer <= 0) {
+              df.state = 'glide';
+              const nextIdx = pickNextPad(ch, df.padIndex);
+              const toPad = nextIdx >= 0 && Math.random() < 0.78;
+              df.landingPadIndex = toPad ? nextIdx : -1;
+              const np = toPad ? ch.pads[nextIdx] : null;
+              df.targetX = np ? np.x + np.ox : df.homeX + (Math.random() - 0.5) * 220;
+              df.targetZ = np ? np.z + np.oz : df.homeZ + (Math.random() - 0.5) * 160;
+              df.stateTimer = 3.2 + Math.random() * 2.4;
+            }
+          } else {
+            // Calm, unhurried glide toward target pad or open-water point
+            const lp = df.landingPadIndex >= 0 ? ch.pads[df.landingPadIndex] : null;
+            if (lp) {
+              df.targetX = lp.x + lp.ox;
+              df.targetZ = lp.z + lp.oz;
+            }
+            const dx = df.targetX - df.x;
+            const dz = df.targetZ - df.z;
+            const dist = Math.hypot(dx, dz);
+            const cruiseSpeed = clamp(dist * 0.65, 16, 44);
+            if (dist > 6) {
+              const tvx = (dx / dist) * cruiseSpeed;
+              const tvz = (dz / dist) * cruiseSpeed;
+              df.vx = lerp(df.vx, tvx, Math.min(1, dt * 2.6));
+              df.vz = lerp(df.vz, tvz, Math.min(1, dt * 2.6));
+              df.h = lerp(
+                df.h,
+                dist < 42 && lp
+                  ? lp.hasLotus
+                    ? 8.5
+                    : 6
+                  : 20 + Math.sin(nowSec * 1.4 + df.phase) * 3.5,
+                Math.min(1, dt * 3.0),
+              );
+            }
+            if (dist < 10) {
+              if (lp && !lp.frog?.present && !lp.frog?.leaping) {
+                df.state = 'perched_pad';
+                df.padIndex = df.landingPadIndex;
+                df.landingPadIndex = -1;
+                df.vx = 0;
+                df.vz = 0;
+                df.stateTimer = 3.5 + Math.random() * 4.5;
+              } else {
+                df.landingPadIndex = -1;
+                df.state = 'hover';
+                df.stateTimer = 1.8 + Math.random() * 2.4;
+              }
+            } else if (df.stateTimer <= 0) {
+              df.state = 'hover';
+              df.stateTimer = 1.6 + Math.random() * 2.0;
             }
           }
 
-          if (df.state === 'dart') {
-            df.vx += (df.targetX - df.x) * 2.4 * dt;
-            df.vz += (df.targetZ - df.z) * 2.4 * dt;
-          } else {
-            // Subtle independent hover figure-eight
-            const hx = Math.sin(nowSec * df.orbitFreq * 2.4 + df.phase) * 12;
-            const hz = Math.cos(nowSec * df.orbitFreq * 1.8 + df.phase) * 8;
-            df.vx += hx * dt;
-            df.vz += hz * dt;
+          if (df.state === 'hover') {
+            df.vx *= Math.exp(-4.2 * dt);
+            df.vz *= Math.exp(-4.2 * dt);
+          }
+          df.x += df.vx * dt;
+          df.z += df.vz * dt;
+          const spd = Math.hypot(df.vx, df.vz);
+          if (spd > 3) {
+            const desiredAngle = Math.atan2(df.vz * ISO_SQUASH, df.vx);
+            df.angle = lerpAngle(df.angle, desiredAngle, Math.min(1, dt * 4.2));
           }
         }
 
-        const drag = df.state === 'dart' ? 2.4 : 4.8;
-        df.vx *= Math.exp(-drag * dt);
-        df.vz *= Math.exp(-drag * dt);
-        df.x += df.vx * dt;
-        df.z += df.vz * dt;
-        df.h = 24 + Math.sin(nowSec * (1.6 + df.orbitFreq) + df.phase) * 6;
-      }
+        if (Math.abs(df.x - boatX) > cullX || Math.abs(df.z - boatZ) > cullZ) continue;
 
-      const iso = worldToIso(df.x, df.z);
-      const wingFlap = df.state === 'perched' ? 0.25 : Math.sin(df.wingPhase) * 4.8;
-      g.ellipse(iso.x - 3.6, iso.y - df.h - wingFlap * 0.28, 5.4, 1.7).fill({
-        color: 0xe6f4fb,
-        alpha: 0.44,
-      });
-      g.ellipse(iso.x + 3.6, iso.y - df.h + wingFlap * 0.28, 5.4, 1.7).fill({
-        color: 0xe6f4fb,
-        alpha: 0.44,
-      });
-      g.moveTo(iso.x - 4.8, iso.y - df.h)
-        .lineTo(iso.x + 4.8, iso.y - df.h)
-        .stroke({ width: 1.65, color: dfHex, cap: 'round' });
-      g.circle(iso.x + 4.8, iso.y - df.h, 1.25).fill(INK);
+        // Reference-matched delicate dragonfly: segmented light-blue body + 4 sleek swept wings
+        const iso = worldToIso(df.x, df.z);
+        const cx = iso.x;
+        const cy = iso.y - df.h;
+        const a = df.state === 'perched' ? -0.45 : df.angle;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const flap = resting ? 0 : Math.sin(df.wingPhase) * 0.22;
+
+        // Draw two pairs of slender translucent teardrop wings swept back together
+        const drawWing = (
+          side: number,
+          spread: number,
+          len: number,
+          wid: number,
+          attach: number,
+        ): void => {
+          const wa = a + Math.PI + side * (spread + flap);
+          const wca = Math.cos(wa);
+          const wsa = Math.sin(wa);
+          const ox = cx + ca * attach;
+          const oy = cy + sa * attach;
+          const wx = ox + wca * (len * 0.92);
+          const wy = oy + wsa * (len * 0.92);
+          const pts: number[] = [];
+          for (let i = 0; i < 10; i++) {
+            const t = (i / 10) * Math.PI * 2;
+            const lx = Math.cos(t) * len;
+            const ly = Math.sin(t) * wid;
+            pts.push(wx + lx * wca - ly * wsa, wy + lx * wsa + ly * wca);
+          }
+          g.poly(pts, true)
+            .fill({ color: dfHex, alpha: 0.14 })
+            .stroke({ width: 0.95, color: dfHex, alpha: 0.85 });
+        };
+
+        // Fore-wings (longer, sleekly angled back) & hind-wings (slightly shorter & tucked)
+        drawWing(-1, resting ? 0.36 : 0.56, 5.4, 1.35, 1.8);
+        drawWing(1, resting ? 0.36 : 0.56, 5.4, 1.35, 1.8);
+        drawWing(-1, resting ? 0.18 : 0.32, 4.1, 1.05, 0.2);
+        drawWing(1, resting ? 0.18 : 0.32, 4.1, 1.05, 0.2);
+
+        // Dark hairline body contour for clean storybook readability against pink lotuses
+        g.moveTo(cx - ca * 5.8, cy - sa * 5.8)
+          .lineTo(cx + ca * 4.8, cy + sa * 4.8)
+          .stroke({ width: 2.7, color: INK, alpha: 0.65, cap: 'round' });
+
+        // Thin light-blue abdomen & thorax
+        g.moveTo(cx - ca * 5.8, cy - sa * 5.8)
+          .lineTo(cx + ca * 4.8, cy + sa * 4.8)
+          .stroke({ width: 1.55, color: dfHex, cap: 'round' });
+
+        // Delicate abdomen segment ticks
+        for (const seg of [-3.8, -1.8, 0.2]) {
+          const sx = cx + ca * seg;
+          const sy = cy + sa * seg;
+          g.moveTo(sx - sa * 0.9, sy + ca * 0.9)
+            .lineTo(sx + sa * 0.9, sy - ca * 0.9)
+            .stroke({ width: 0.65, color: INK, alpha: 0.55 });
+        }
+
+        // Tiny rounded head tip
+        g.circle(cx + ca * 5.1, cy + sa * 5.1, 1.35)
+          .fill(dfHex)
+          .stroke({ width: 0.75, color: INK, alpha: 0.75 });
+      }
     }
   }
 

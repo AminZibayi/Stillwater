@@ -242,18 +242,8 @@ export class PondVfx {
     const fireflyHex = rgbToHex(palette.firefly);
     const lanHex = rgbToHex(palette.lanternGlow);
 
-    // 1. Subtle atmospheric water shimmer
-    const shg = this.shimmerGfx;
-    shg.clear();
-    const camIso = worldToIso(camX, camZ);
-    for (let i = 0; i < 5; i++) {
-      const ox = camIso.x + Math.sin(nowSec * 0.24 + i * 2.1) * 300;
-      const oy = camIso.y + Math.cos(nowSec * 0.19 + i * 2.4) * 180;
-      shg.ellipse(ox, oy, 130 + (i % 3) * 40, 32 + (i % 2) * 16).fill({
-        color: wakeHex,
-        alpha: 0.018 + Math.sin(nowSec * 0.7 + i) * 0.007,
-      });
-    }
+    // 1. Animated water shimmer is now rendered by the GPU WaterSurfaceFilter behind worldRoot
+    this.shimmerGfx.clear();
 
     // 2. Whisper-quiet tapering curved crescent wake ripples (no heavy continuous rails)
     this.wakeTimer -= dt;
