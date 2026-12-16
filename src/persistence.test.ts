@@ -1,0 +1,237 @@
+import { describe, expect, it } from 'vitest';
+import {
+  SAVE_STORAGE_KEY,
+  type StillwaterSaveV1,
+  addUnique,
+  createDefaultSave,
+  loadSave,
+  resetSave,
+  saveState,
+} from './persistence';
+
+function createMockStorage(initial: Record<string, string> = {}): Storage {
+  const store = new Map<string, string>(Object.entries(initial));
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+}
+
+describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
+  it('createDefaultSave returns strict Run-1 defaults with no alternate unlocks', () => {
+    const save = createDefaultSave();
+    expect(save.version).toBe(1);
+    expect(typeof save.timestamp).toBe('number');
+    expect(save.litSanctuaries).toEqual(['lan:0,0']);
+    expect(save.discoveredBiomes).toEqual(['Lantern Cove']);
+    expect(save.discoveredChunks).toEqual(['0,0']);
+    expect(save.completedRituals).toEqual([]);
+    expect(save.bottlesFound).toEqual([]);
+    expect(save.bottlesCompleted).toEqual([]);
+    expect(save.activeBottleId).toBeNull();
+    expect(save.journalStamps).toEqual([]);
+    expect(save.journalSightings).toEqual([]);
+    expect(save.unlockedCostumes).toEqual(['classic_rower']);
+    expect(save.equippedCostume).toBe('classic_rower');
+    expect(save.unlockedBoatSkins).toEqual(['terracotta_skiff']);
+    expect(save.equippedBoatSkin).toBe('terracotta_skiff');
+    expect(save.boathouseRestored).toBe(false);
+    expect(save.quietLaunchUnlocked).toBe(false);
+    expect(save.activeCraft).toBe('skiff');
+    expect(save.unlockedChimes).toEqual(['default_bell']);
+    expect(save.equippedChime).toBe('default_bell');
+    expect(save.stats).toEqual({
+      totalDistanceM: 0,
+      totalStillnessSec: 0,
+      wishLanternsReleased: 0,
+      frogsLeaped: 0,
+      fishBreached: 0,
+      dragonfliesPerched: 0,
+      rainRowingSec: 0,
+      rainFishBreached: 0,
+      silverBendDistanceM: 0,
+    });
+
+    // Mutating one instance must not affect subsequent defaults.
+    save.unlockedCostumes.push('rain_cloak');
+    expect(createDefaultSave().unlockedCostumes).toEqual(['classic_rower']);
+  });
+
+  it('round-trips full save state through mock Storage and updates timestamp', () => {
+    const storage = createMockStorage();
+    const save: StillwaterSaveV1 = {
+      ...createDefaultSave(),
+      timestamp: 1000,
+      litSanctuaries: ['lan:0,0', 'lan:1,0'],
+      discoveredBiomes: ['Lantern Cove', 'Lotus Basin'],
+      discoveredChunks: ['0,0', '1,0'],
+      completedRituals: ['harmonic_chain_0'],
+      bottlesFound: ['bottle_01'],
+      bottlesCompleted: ['bottle_01'],
+      activeBottleId: 'bottle_02',
+      journalStamps: ['tied_reed_flute'],
+      journalSightings: ['azure_dragonfly'],
+      unlockedCostumes: ['classic_rower', 'marsh_poncho'],
+      equippedCostume: 'marsh_poncho',
+      unlockedBoatSkins: ['terracotta_skiff', 'cedar_varnish'],
+      equippedBoatSkin: 'cedar_varnish',
+      boathouseRestored: true,
+      quietLaunchUnlocked: true,
+      activeCraft: 'quiet_launch',
+      unlockedChimes: ['default_bell', 'bamboo_chime'],
+      equippedChime: 'bamboo_chime',
+      stats: {
+        totalDistanceM: 1240.5,
+        totalStillnessSec: 45,
+        wishLanternsReleased: 3,
+        frogsLeaped: 2,
+        fishBreached: 4,
+        dragonfliesPerched: 1,
+        rainRowingSec: 18.5,
+        rainFishBreached: 2,
+        silverBendDistanceM: 310,
+      },
+    };
+
+    const ok = saveState(save, storage);
+    expect(ok).toBe(true);
+    expect(save.timestamp).toBeGreaterThan(1000);
+
+    const loaded = loadSave(storage);
+    expect(loaded).toEqual(save);
+  });
+
+  it('handles missing window/storage and throwing storage safely', () => {
+    const fallback = loadSave();
+    expect(fallback.version).toBe(1);
+    expect(fallback.equippedCostume).toBe('classic_rower');
+
+    expect(saveState(createDefaultSave())).toBe(false);
+
+    const throwingStorage: Storage = {
+      length: 0,
+      clear: () => {},
+      key: () => null,
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    };
+
+    expect(loadSave(throwingStorage).equippedBoatSkin).toBe('terracotta_skiff');
+    expect(saveState(createDefaultSave(), throwingStorage)).toBe(false);
+    expect(resetSave(throwingStorage).activeCraft).toBe('skiff');
+  });
+
+  it('falls back to defaults on corrupt JSON or wrong version', () => {
+    const corrupt = createMockStorage({ [SAVE_STORAGE_KEY]: '{not-valid-json' });
+    expect(loadSave(corrupt).discoveredBiomes).toEqual(['Lantern Cove']);
+
+    const primitive = createMockStorage({ [SAVE_STORAGE_KEY]: '"hello"' });
+    expect(loadSave(primitive).litSanctuaries).toEqual(['lan:0,0']);
+
+    const wrongVersion = createMockStorage({
+      [SAVE_STORAGE_KEY]: JSON.stringify({ version: 2, equippedCostume: 'marsh_poncho' }),
+    });
+    const loaded = loadSave(wrongVersion);
+    expect(loaded.version).toBe(1);
+    expect(loaded.equippedCostume).toBe('classic_rower');
+  });
+
+  it('hydrates partial objects and resets invalid or locked equipped selections', () => {
+    const partial = createMockStorage({
+      [SAVE_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        boathouseRestored: true,
+        quietLaunchUnlocked: false,
+        activeCraft: 'quiet_launch',
+        unlockedCostumes: ['marsh_poncho'],
+        equippedCostume: 'locked_costume',
+        unlockedBoatSkins: [],
+        equippedBoatSkin: 'cedar_varnish',
+        unlockedChimes: ['bamboo_chime'],
+        equippedChime: 'singing_bowl',
+        stats: {
+          totalDistanceM: 420,
+          rainRowingSec: -5,
+          fishBreached: Number.NaN,
+        },
+      }),
+    });
+
+    const loaded = loadSave(partial);
+    expect(loaded.boathouseRestored).toBe(true);
+    expect(loaded.litSanctuaries).toEqual(['lan:0,0']);
+    expect(loaded.discoveredBiomes).toEqual(['Lantern Cove']);
+    expect(loaded.discoveredChunks).toEqual(['0,0']);
+    expect(loaded.unlockedCostumes).toEqual(['classic_rower', 'marsh_poncho']);
+    expect(loaded.equippedCostume).toBe('classic_rower');
+    expect(loaded.unlockedBoatSkins).toEqual(['terracotta_skiff']);
+    expect(loaded.equippedBoatSkin).toBe('terracotta_skiff');
+    expect(loaded.unlockedChimes).toEqual(['default_bell', 'bamboo_chime']);
+    expect(loaded.equippedChime).toBe('default_bell');
+    expect(loaded.quietLaunchUnlocked).toBe(false);
+    expect(loaded.activeCraft).toBe('skiff');
+    expect(loaded.stats.totalDistanceM).toBe(420);
+    expect(loaded.stats.rainRowingSec).toBe(0);
+    expect(loaded.stats.fishBreached).toBe(0);
+    expect(loaded.stats.silverBendDistanceM).toBe(0);
+  });
+
+  it('deduplicates string arrays on load and addUnique appends only new values', () => {
+    const dupStorage = createMockStorage({
+      [SAVE_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        litSanctuaries: ['lan:0,0', 'lan:1,0', 'lan:0,0', 42, null],
+        discoveredBiomes: ['Lantern Cove', 'Lantern Cove', 'Silver Bend'],
+        unlockedCostumes: ['classic_rower', 'classic_rower', 'rain_cloak', 'rain_cloak'],
+      }),
+    });
+
+    const loaded = loadSave(dupStorage);
+    expect(loaded.litSanctuaries).toEqual(['lan:0,0', 'lan:1,0']);
+    expect(loaded.discoveredBiomes).toEqual(['Lantern Cove', 'Silver Bend']);
+    expect(loaded.unlockedCostumes).toEqual(['classic_rower', 'rain_cloak']);
+
+    const list = ['a', 'b'];
+    expect(addUnique(list, 'b')).toBe(false);
+    expect(addUnique(list, 'c')).toBe(true);
+    expect(list).toEqual(['a', 'b', 'c']);
+  });
+
+  it('resetSave removes the stored key and returns fresh Run-1 defaults', () => {
+    const storage = createMockStorage();
+    const custom = createDefaultSave();
+    custom.boathouseRestored = true;
+    custom.stats.totalDistanceM = 999;
+    saveState(custom, storage);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).not.toBeNull();
+
+    const reset = resetSave(storage);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBeNull();
+    expect(reset.boathouseRestored).toBe(false);
+    expect(reset.stats.totalDistanceM).toBe(0);
+    expect(reset.equippedCostume).toBe('classic_rower');
+  });
+});
