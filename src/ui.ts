@@ -1,5 +1,6 @@
 import gsap from 'gsap';
 import type { ChimeTimbre as AudioChimeTimbre, VolumeChannel } from './audio';
+import type { BiomeId } from './biomes';
 import {
   BOAT_SKINS,
   COSTUMES,
@@ -49,6 +50,11 @@ export interface PondJournalStats {
   fishBreached: number;
   dragonfliesPerched: number;
   wishLanterns: number;
+}
+
+export interface MooringPierStatus {
+  kind: 'boathouse' | 'outpost';
+  biomeId: BiomeId;
 }
 
 interface GuideEntry {
@@ -179,7 +185,7 @@ export class HudController {
   private dayCycleActive = false;
   private bannerTween: gsap.core.Tween | null = null;
   private latestSave: StillwaterSaveV1 | null = null;
-  private mooredPierName: string | null = null;
+  private mooredPier: MooringPierStatus | null = null;
   private selectedBottleIdx = 0;
   private chartParchmentMode = false;
   private audioOn = true;
@@ -232,11 +238,18 @@ export class HudController {
     this.syncMuteTipText();
   }
 
+  private formatMooringPierName(pier: MooringPierStatus): string {
+    return pier.kind === 'boathouse'
+      ? m.hud_pier_origin_boathouse()
+      : m.hud_pier_outpost({ biomeName: getBiomeName(pier.biomeId) });
+  }
+
   private syncMooringPillText(): void {
-    if (!this.mooredPierName) return;
+    if (!this.mooredPier) return;
+    const pierName = this.formatMooringPierName(this.mooredPier);
     this.mooringPill.textContent = this.isTouchDevice
-      ? m.hud_mooring_pill_touch({ pierName: this.mooredPierName })
-      : m.hud_mooring_pill_desktop({ pierName: this.mooredPierName });
+      ? m.hud_mooring_pill_touch({ pierName })
+      : m.hud_mooring_pill_desktop({ pierName });
   }
 
   private syncMuteTipText(): void {
@@ -295,7 +308,7 @@ export class HudController {
     window.addEventListener('resize', () => this.syncHudTopInset());
 
     this.mooringPill.addEventListener('click', () => {
-      if (this.mooredPierName) {
+      if (this.mooredPier) {
         this.toggleWardrobe();
       }
     });
@@ -486,9 +499,9 @@ export class HudController {
     this.syncHudTopInset();
   }
 
-  public setMooringStatus(pierName: string | null): void {
-    this.mooredPierName = pierName;
-    if (pierName) {
+  public setMooringStatus(pier: MooringPierStatus | null): void {
+    this.mooredPier = pier;
+    if (pier) {
       this.syncMooringPillText();
       this.mooringPill.classList.remove('hidden');
     } else {
@@ -548,7 +561,7 @@ export class HudController {
   }
 
   public toggleWardrobe(force?: boolean): void {
-    if (!this.mooredPierName) {
+    if (!this.mooredPier) {
       this.closeWardrobe();
       return;
     }
@@ -559,7 +572,7 @@ export class HudController {
     }
     this.closeDrawers();
     this.syncHudTopInset();
-    this.wardrobePierName.textContent = this.mooredPierName;
+    this.wardrobePierName.textContent = this.formatMooringPierName(this.mooredPier);
     if (this.latestSave) this.renderWardrobe(this.latestSave);
     this.wardrobeDrawer.classList.add('open');
     this.mooringPill.setAttribute('aria-expanded', 'true');

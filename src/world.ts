@@ -15,7 +15,6 @@ import {
   wrapChunkX,
   wrapChunkZ,
 } from './biomes';
-import { getBiomeName, m } from './i18n';
 import {
   type DriftBottlePlacement,
   type NearbySanctuaryInfo,
@@ -301,7 +300,7 @@ export interface BiomeSignatureProp {
 export interface MooringPier {
   id: string;
   kind: 'boathouse' | 'outpost';
-  name: string;
+  biomeId: BiomeId;
   x: number;
   z: number;
   slipX: number;
@@ -327,7 +326,7 @@ export interface MooringPier {
 export interface MooringPierInfo {
   id: string;
   kind: 'boathouse' | 'outpost';
-  name: string;
+  biomeId: BiomeId;
   x: number;
   z: number;
   slipX: number;
@@ -353,7 +352,7 @@ export interface PondChunk {
   canonicalCx: number;
   canonicalCz: number;
   canonKey: string;
-  landmark: string;
+  biomeId: BiomeId;
   biome: BiomeDefinition;
   depthContainer: Container;
   islands: Island[];
@@ -697,7 +696,7 @@ export class PondWorld {
         best = {
           id: pier.id,
           kind: pier.kind,
-          name: pier.name,
+          biomeId: pier.biomeId,
           x: pier.x,
           z: pier.z,
           slipX: pier.slipX,
@@ -812,7 +811,7 @@ export class PondWorld {
     boatZ: number,
     rapier: typeof RAPIER | null,
     physicsWorld: RAPIER.World | null,
-    onDiscoverArea: (name: string) => void,
+    onDiscoverArea: (biomeId: BiomeId) => void,
   ): void {
     const pcx = Math.floor(boatX / CHUNK_SIZE);
     const pcz = Math.floor(boatZ / CHUNK_SIZE);
@@ -829,7 +828,7 @@ export class PondWorld {
         if (dx === 0 && dz === 0 && !this.discovered.has(topo.canonKey)) {
           this.discovered.add(topo.canonKey);
           const ch = this.chunks.get(topo.renderKey);
-          if (ch) onDiscoverArea(ch.landmark);
+          if (ch) onDiscoverArea(ch.biomeId);
         }
       }
     }
@@ -1297,7 +1296,7 @@ export class PondWorld {
       canonicalCx,
       canonicalCz,
       canonKey,
-      landmark: getBiomeName(biome.id),
+      biomeId: biome.id,
       biome,
       depthContainer,
       islands,
@@ -2702,7 +2701,7 @@ export class PondWorld {
     return {
       id: 'pier:boathouse',
       kind: 'boathouse',
-      name: m.hud_pier_origin_boathouse(),
+      biomeId: 'lantern_cove',
       x: BOATHOUSE_LAYOUT.pierX,
       z: BOATHOUSE_LAYOUT.pierZ,
       slipX: BOATHOUSE_LAYOUT.slipX,
@@ -2788,7 +2787,7 @@ export class PondWorld {
     return {
       id: `pier:${key}`,
       kind: 'outpost',
-      name: m.hud_pier_outpost({ biomeName: getBiomeName(biomeId) }),
+      biomeId,
       x: px,
       z: pz,
       slipX: px + 56,

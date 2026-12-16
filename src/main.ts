@@ -671,7 +671,7 @@ async function bootstrap(): Promise<void> {
     const moored = Boolean(nearestPier?.inSlip && mag < 0.08 && !boat.autoDrift && preSpeed < 42);
 
     if (moored && !wasMoored && nearestPier) {
-      hud.setMooringStatus(nearestPier.name);
+      hud.setMooringStatus(nearestPier);
       persistNow();
     } else if (!moored && wasMoored) {
       hud.setMooringStatus(null);
