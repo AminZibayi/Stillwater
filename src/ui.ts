@@ -1,8 +1,14 @@
 import gsap from 'gsap';
 import type { ChimeTimbre as AudioChimeTimbre, VolumeChannel } from './audio';
-import { BOAT_SKINS, COSTUMES, DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES } from './cosmetics';
+import {
+  BOAT_SKINS,
+  COSTUMES,
+  DRIFT_BOTTLE_CATALOG,
+  JOURNAL_NOTES,
+  QUIET_LAUNCH_MILESTONES,
+} from './cosmetics';
 import { CHIME_TIMBRES } from './missions';
-import type { StillwaterSaveV1 } from './persistence';
+import type { CraftType, StillwaterSaveV1 } from './persistence';
 import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
 import type { DiurnalPace } from './scenarios';
 import type { RGB, TimeOfDay, WeatherMode } from './theme';
@@ -24,6 +30,8 @@ export interface HudCallbacks {
   onClearPreviewCosmetics?: () => void;
   onEquipCostume?: (costumeId: string) => void;
   onEquipBoatSkin?: (skinId: string) => void;
+  onPreviewCraft?: (craft: CraftType | null) => void;
+  onSelectCraft?: (craft: CraftType) => void;
 }
 
 export interface PondJournalStats {
@@ -56,6 +64,10 @@ export class HudController {
     'wardrobeCostumeList',
   ) as HTMLElement;
   private readonly wardrobeSkinList = document.getElementById('wardrobeSkinList') as HTMLElement;
+  private readonly wardrobeSkinNote = document.getElementById('wardrobeSkinNote') as HTMLElement;
+  private readonly wardrobeLaunchCard = document.getElementById(
+    'wardrobeLaunchCard',
+  ) as HTMLElement;
   private readonly journalDrawer = document.getElementById('journalDrawer') as HTMLElement;
   private readonly journalNotesGrid = document.getElementById('journalNotesGrid') as HTMLElement;
   private readonly journalTallyBar = document.getElementById('journalTallyBar') as HTMLElement;
@@ -450,6 +462,83 @@ export class HudController {
       (id) => this.cb.onPreviewCosmetics?.(null, id),
       (id) => this.cb.onEquipBoatSkin?.(id),
     );
+
+    const launchActive = save.quietLaunchUnlocked && save.activeCraft === 'quiet_launch';
+    this.wardrobeSkinList.classList.toggle('wardrobe-dimmed', launchActive);
+    this.wardrobeSkinNote.textContent = launchActive
+      ? 'Skiff finishes apply only to the Rowboat Skiff — all 7 Costumes fit the Quiet Launch.'
+      : '';
+
+    this.renderWardrobeLaunchCard(save);
+  }
+
+  private renderWardrobeLaunchCard(save: StillwaterSaveV1): void {
+    const card = this.wardrobeLaunchCard;
+    if (!card) return;
+    card.replaceChildren();
+    card.classList.toggle('locked', !save.quietLaunchUnlocked);
+
+    const title = document.createElement('div');
+    title.className = 'wardrobe-launch-title';
+
+    if (!save.quietLaunchUnlocked) {
+      title.textContent = 'The Quiet Launch';
+      const progress = document.createElement('div');
+      progress.className = 'wardrobe-launch-progress';
+      const litCount = Math.min(save.litSanctuaries.length, QUIET_LAUNCH_MILESTONES.sanctuaries);
+      const bottleCount = Math.min(
+        save.bottlesCompleted.length,
+        QUIET_LAUNCH_MILESTONES.completedBottles,
+      );
+      progress.textContent = `${litCount} / ${QUIET_LAUNCH_MILESTONES.sanctuaries} Sanctuaries · ${bottleCount} / ${QUIET_LAUNCH_MILESTONES.completedBottles} Drift-Bottle Stories`;
+
+      const clue = document.createElement('div');
+      clue.className = 'wardrobe-clue';
+      clue.textContent = 'Restore the Origin Boathouse to moor a vintage electric launch.';
+
+      card.append(title, progress, clue);
+      return;
+    }
+
+    title.textContent = 'Boathouse Vessel Switcher';
+    const grid = document.createElement('div');
+    grid.className = 'wardrobe-craft-grid';
+    grid.onmouseleave = () => this.cb.onPreviewCraft?.(null);
+
+    const options: { id: CraftType; label: string; sub: string }[] = [
+      { id: 'skiff', label: 'Rowboat Skiff', sub: 'Oar-powered · silent stillness' },
+      { id: 'quiet_launch', label: 'Quiet Launch', sub: 'Mahogany & brass · electric cruise' },
+    ];
+
+    for (const opt of options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wardrobe-craft-btn';
+      const isActive = save.activeCraft === opt.id;
+      if (isActive) btn.classList.add('active');
+
+      const nameRow = document.createElement('div');
+      nameRow.className = 'wardrobe-item-title';
+      nameRow.textContent = opt.label;
+      if (isActive) {
+        const badge = document.createElement('span');
+        badge.className = 'wardrobe-badge';
+        badge.textContent = 'Active';
+        nameRow.appendChild(badge);
+      }
+
+      const sub = document.createElement('div');
+      sub.className = 'wardrobe-craft-sub';
+      sub.textContent = opt.sub;
+
+      btn.append(nameRow, sub);
+      btn.addEventListener('mouseenter', () => this.cb.onPreviewCraft?.(opt.id));
+      btn.addEventListener('focus', () => this.cb.onPreviewCraft?.(opt.id));
+      btn.addEventListener('click', () => this.cb.onSelectCraft?.(opt.id));
+      grid.appendChild(btn);
+    }
+
+    card.append(title, grid);
   }
 
   private renderWardrobeGroup(
@@ -922,7 +1011,13 @@ export class HudController {
     this.statLanterns.textContent = String(stats.wishLanterns);
   }
 
-  public updateTelemetry(x: number, z: number, heading: number, speed: number): void {
+  public updateTelemetry(
+    x: number,
+    z: number,
+    heading: number,
+    speed: number,
+    motorActive = false,
+  ): void {
     const deg = (heading * 180) / Math.PI + 90;
     this.compassNeedle.style.transform = `rotate(${deg.toFixed(1)}deg)`;
 
@@ -931,7 +1026,13 @@ export class HudController {
     this.coordsText.textContent = `${ns} · ${ew}`;
 
     const kt = (speed / 28).toFixed(1);
-    const verb = speed > 58 ? 'Rowing' : speed > 14 ? 'Gliding' : 'Resting';
+    const verb = motorActive
+      ? 'Cruising'
+      : speed > 58
+        ? 'Rowing'
+        : speed > 14
+          ? 'Gliding'
+          : 'Resting';
     this.speedText.textContent = `${verb} · ${kt} kt`;
   }
 }

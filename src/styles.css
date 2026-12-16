@@ -917,10 +917,30 @@ body,
   line-height: 1.3;
 }
 
+.wardrobe-skin-note {
+  font-size: 0.68rem;
+  font-style: italic;
+  color: var(--text-muted);
+  margin: -2px 0 6px;
+  line-height: 1.3;
+}
+
+.wardrobe-skin-note:empty {
+  display: none;
+}
+
+.wardrobe-list.wardrobe-dimmed {
+  opacity: 0.54;
+  transition: opacity 0.2s ease;
+}
+
 .wardrobe-launch-card {
   border-top: 1px solid var(--hairline);
   padding-top: 10px;
-  opacity: 0.72;
+}
+
+.wardrobe-launch-card.locked {
+  opacity: 0.78;
 }
 
 .wardrobe-launch-title {
@@ -928,6 +948,51 @@ body,
   font-style: italic;
   font-size: 0.84rem;
   color: var(--text-soft);
+  margin-bottom: 4px;
+}
+
+.wardrobe-launch-progress {
+  font-size: 0.69rem;
+  color: var(--lantern);
+  margin-bottom: 3px;
+}
+
+.wardrobe-craft-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.wardrobe-craft-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 8px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(226, 221, 208, 0.14);
+  border-radius: 3px;
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.wardrobe-craft-btn:hover {
+  border-color: rgba(242, 194, 124, 0.55);
+  background: rgba(242, 194, 124, 0.06);
+}
+
+.wardrobe-craft-btn.active {
+  border-color: var(--lantern);
+  background: rgba(242, 194, 124, 0.11);
+}
+
+.wardrobe-craft-sub {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  line-height: 1.25;
 }
 
 /* Read-Only 3-Tab Illustrated Field Journal */

@@ -14,7 +14,12 @@ import {
   toroidalDeltaZ,
 } from './biomes';
 import { BoatRenderer } from './boatRenderer';
-import { DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES, evaluateCosmeticUnlocks } from './cosmetics';
+import {
+  DRIFT_BOTTLE_CATALOG,
+  JOURNAL_NOTES,
+  evaluateCosmeticUnlocks,
+  evaluateQuietLaunchUnlock,
+} from './cosmetics';
 import {
   MissionController,
   type MissionEventResult,
@@ -70,9 +75,11 @@ async function bootstrap(): Promise<void> {
   world.setCollectedBottles([...save.bottlesFound, ...save.bottlesCompleted]);
   const boat = new BoatSimulation();
   boat.attachRapierBody(RAPIER, physicsWorld);
+  boat.activeCraft = save.quietLaunchUnlocked ? save.activeCraft : 'skiff';
 
   const boatRenderer = new BoatRenderer();
   boatRenderer.setCosmetics(save.equippedCostume, save.equippedBoatSkin);
+  boatRenderer.setCraft(boat.activeCraft);
   const vfx = new PondVfx();
   const atmosphere = new PondAtmosphere();
   const waterFilter = new WaterSurfaceFilter();
@@ -134,9 +141,17 @@ async function bootstrap(): Promise<void> {
 
   const checkUnlocks = (): void => {
     const { newCostumes, newSkins } = evaluateCosmeticUnlocks(save);
-    if (newCostumes.length > 0 || newSkins.length > 0) {
+    const launchNewlyUnlocked = evaluateQuietLaunchUnlock(save);
+    if (launchNewlyUnlocked) {
+      world.setBoathouseRestored(true);
+      audio.playChordSwell(boat.x, boat.z);
+      vfx.spawnGoldenPetals(boat.x, boat.z);
+      hud.showDiscovery('Origin Boathouse Restored · The Quiet Launch Awaits');
+    } else if (newCostumes.length > 0 || newSkins.length > 0) {
       const names = [...newCostumes.map((c) => c.name), ...newSkins.map((s) => s.name)];
       hud.showDiscovery(`Unlocked · ${names[0]}`);
+    }
+    if (launchNewlyUnlocked || newCostumes.length > 0 || newSkins.length > 0) {
       hud.syncSaveView(save);
       saveState(save);
     }
@@ -148,6 +163,9 @@ async function bootstrap(): Promise<void> {
     save.stats.dragonfliesPerched = journal.dragonfliesPerched;
     save.stats.wishLanternsReleased = journal.wishLanterns;
     evaluateCosmeticUnlocks(save);
+    if (evaluateQuietLaunchUnlock(save)) {
+      world.setBoathouseRestored(true);
+    }
     evaluateChimeUnlocks(save);
     saveState(save);
     if (hud.isOverlayOpen()) {
@@ -395,6 +413,18 @@ async function bootstrap(): Promise<void> {
       hud.syncSaveView(save);
       persistNow();
     },
+    onPreviewCraft: (craft) => {
+      boatRenderer.setPreviewCraft(craft);
+    },
+    onSelectCraft: (craft) => {
+      if (craft === 'quiet_launch' && !save.quietLaunchUnlocked) return;
+      save.activeCraft = craft;
+      boat.activeCraft = craft;
+      boatRenderer.clearPreviewCosmetics();
+      boatRenderer.setCraft(craft);
+      hud.syncSaveView(save);
+      persistNow();
+    },
   });
   hud.updateSanctuaries(world.litSanctuaries.size);
   hud.updateJournal(journal);
@@ -604,6 +634,9 @@ async function bootstrap(): Promise<void> {
         onDriveEddy: (wx, wz, spin) => {
           vfx.spawnDriveEddy(wx, wz, spin);
         },
+        onPropWash: (wx, wz, dirX, dirZ, throttle) => {
+          vfx.spawnPropBubbles(wx, wz, dirX, dirZ, throttle);
+        },
         onLanternTouchWater: (wx, wz) => {
           world.spawnWishLantern(wx, wz);
           vfx.spawnRipple(wx, wz, 48, 1.8, 1.4, 0.78, rgbToHex(palette.lanternGlow));
@@ -705,13 +738,15 @@ async function bootstrap(): Promise<void> {
       unwrappedCamX,
       lens.fishVisibilityMul,
       lens.fishBreachFreqMul,
+      boat.motorActive,
     );
 
-    // Render editorial hand-inked skiff + rower + choreographed wish lantern
-    const lanternWarmth = Math.max(
-      world.getNearestLanternWarmth(boat.x, boat.z),
-      boatRenderer.getActiveBoatSkin().ambientWarmth ?? 0,
-    );
+    // Render editorial hand-inked skiff / Quiet Launch + rower + choreographed wish lantern
+    const skinWarmth =
+      boatRenderer.getActiveCraft() === 'skiff'
+        ? (boatRenderer.getActiveBoatSkin().ambientWarmth ?? 0)
+        : 0;
+    const lanternWarmth = Math.max(world.getNearestLanternWarmth(boat.x, boat.z), skinWarmth);
     boatRenderer.render(boat, palette, elapsed, lanternWarmth);
 
     // Update theme-specific atmospheric details & GPU water shader (using continuous unwrapped camera)
@@ -773,17 +808,18 @@ async function bootstrap(): Promise<void> {
       Math.round(app.screen.height * 0.5 - camIso.y),
     );
 
-    // Update 3D spatial audio listener + hull glide + HUD telemetry + Phase 3 living world
+    // Update 3D spatial audio listener + hull glide + electric motor + HUD telemetry + living world
     const speed = Math.hypot(boat.vx, boat.vz);
     audio.update(dt, boat.x, boat.z, speed, weather);
-    hud.updateTelemetry(boat.x, boat.z, boat.heading, speed);
+    audio.updateMotor(boat.motorThrottle, boat.activeCraft === 'quiet_launch');
+    hud.updateTelemetry(boat.x, boat.z, boat.heading, speed, boat.motorActive);
 
     scenarioDirector.tick(dt, {
       time: targetTime,
       weather,
       biomeId: biome.id,
       speed,
-      motorActive: false,
+      motorActive: boat.motorActive,
       steeringActive: mag > 0.08,
     });
 
@@ -794,7 +830,7 @@ async function bootstrap(): Promise<void> {
         boatX: boat.x,
         boatZ: boat.z,
         speed,
-        motorActive: false,
+        motorActive: boat.motorActive,
         biomeId: biome.id,
         totalFrogsLeaped: journal.frogsLeaped,
         nearbyProps,
@@ -837,7 +873,7 @@ async function bootstrap(): Promise<void> {
     if (biome.id === 'silver_bend') {
       save.stats.silverBendDistanceM += stepDistM;
     }
-    if (speed < 10) {
+    if (speed < 10 && !boat.motorActive) {
       save.stats.totalStillnessSec += dt;
     }
     if (weather === 'rain') {

@@ -496,6 +496,15 @@ export class PondWorld {
     }
   }
 
+  public setBoathouseRestored(restored: boolean): void {
+    this.boathouseRestored = restored;
+    for (const ch of this.chunks.values()) {
+      if (ch.pier?.kind === 'boathouse') {
+        ch.pier.restored = restored;
+      }
+    }
+  }
+
   public shiftForWrap(shiftX: number, shiftZ: number): void {
     for (const wl of this.wishLanterns) {
       wl.x += shiftX;
@@ -1503,7 +1512,9 @@ export class PondWorld {
     horizonCamX = camX,
     fishVisibilityMul = 1.0,
     fishBreachFreqMul = 1.0,
+    motorActive = false,
   ): void {
+    const alertMul = motorActive ? 2.2 : 1.0;
     const cullX = viewW * 0.65 + 160;
     const cullZ = (viewH * 0.65) / ISO_SQUASH + 200;
     const isVisible = (wx: number, wz: number): boolean =>
@@ -1617,7 +1628,7 @@ export class PondWorld {
           const f = (pushR - d) * 3.8;
           pad.vx += ((px - boatX) / d) * f * dt;
           pad.vz += ((pz - boatZ) / d) * f * dt;
-          if (pad.frog?.present && !pad.frog.leaping && d < pad.r + 52) {
+          if (pad.frog?.present && !pad.frog.leaping && d < (pad.r + 52) * alertMul) {
             this.triggerFrogLeap(pad, px - boatX, pz - boatZ, cb);
           }
         }
@@ -1980,10 +1991,10 @@ export class PondWorld {
           const dz = f.z - boatZ;
           const dist = Math.hypot(dx, dz);
           f.nextJumpTimer -= dt;
-          if (dist < 135 && dist > 1) {
+          if (dist < 135 * alertMul && dist > 1) {
             f.vx += (dx / dist) * 115 * dt;
             f.vz += (dz / dist) * 85 * dt;
-            if (dist < 82 && Math.random() < dt * 1.8) {
+            if (dist < 82 * alertMul && Math.random() < dt * 1.8) {
               f.nextJumpTimer = 7 + Math.random() * 13;
               this.triggerFishBreach(f, cb);
             }
@@ -2064,6 +2075,7 @@ export class PondWorld {
           isVisible(ch.signatureProp.x, ch.signatureProp.z),
           palette,
           lanternGlowMul,
+          motorActive,
         );
       }
 
@@ -2293,7 +2305,18 @@ export class PondWorld {
     }
 
     // 4. Independent non-clumping dragonflies with hover-dart-pause & single bow-perch guard
-    this.updateDragonflies(dt, nowSec, boatX, boatZ, boatVx, boatVz, boatFacing, palette, cb);
+    this.updateDragonflies(
+      dt,
+      nowSec,
+      boatX,
+      boatZ,
+      boatVx,
+      boatVz,
+      boatFacing,
+      palette,
+      cb,
+      motorActive,
+    );
   }
 
   private renderWaterStrokes(
@@ -2340,6 +2363,7 @@ export class PondWorld {
     boatFacing: number,
     palette: PondPalette,
     cb: WorldCallbacks,
+    motorActive = false,
   ): void {
     const g = this.dragonflyGfx;
     g.clear();
@@ -2403,7 +2427,7 @@ export class PondWorld {
           df.x = lerp(df.x, bowX, Math.min(1, dt * 10));
           df.z = lerp(df.z, bowZ, Math.min(1, dt * 10));
           df.h = lerp(df.h, 13, Math.min(1, dt * 8));
-          if (boatSpeed > 32) {
+          if (boatSpeed > 32 || motorActive) {
             df.state = 'glide';
             df.landingPadIndex = pickNextPad(ch, df.padIndex);
             const np = df.landingPadIndex >= 0 ? ch.pads[df.landingPadIndex] : null;
@@ -2422,7 +2446,11 @@ export class PondWorld {
           }
           const distBoat = Math.hypot(boatX - df.x, boatZ - df.z);
           const frogOnPad = Boolean(pad?.frog?.present);
-          if (df.stateTimer <= 0 || frogOnPad || (distBoat < 58 && boatSpeed > 18)) {
+          if (
+            df.stateTimer <= 0 ||
+            frogOnPad ||
+            (distBoat < 58 * (motorActive ? 2.2 : 1.0) && (boatSpeed > 18 || motorActive))
+          ) {
             // Calm takeoff: lift off softly if timer expires, frog returns, or boat approaches
             df.state = 'glide';
             const nextIdx = pickNextPad(ch, df.padIndex);
@@ -2435,7 +2463,13 @@ export class PondWorld {
           }
         } else {
           const distBow = Math.hypot(bowX - df.x, bowZ - df.z);
-          if (!anyPerched && boatSpeed < 16 && df.perchCooldown <= 0 && distBow < 88) {
+          if (
+            !anyPerched &&
+            !motorActive &&
+            boatSpeed < 16 &&
+            df.perchCooldown <= 0 &&
+            distBow < 88
+          ) {
             const dx = bowX - df.x;
             const dz = bowZ - df.z;
             df.vx += (dx / (distBow || 1)) * 42 * dt;
@@ -2892,6 +2926,17 @@ export class PondWorld {
         cg.moveTo(-18, -44)
           .lineTo(18, -44)
           .stroke({ width: 1.0, color: rimHex, alpha: 0.35, cap: 'round' });
+
+        if (pier.restored) {
+          // Brass roof pennant & warm porch eave lantern celebrating the restored Boathouse
+          const wave = Math.sin(nowSec * 3.1) * 1.4;
+          cg.moveTo(0, -56).lineTo(0, -70).stroke({ width: 1.35, color: 0xd8a852, cap: 'round' });
+          cg.poly([0, -70, 12, -67 + wave, 0, -64], true)
+            .fill(0xe4b862)
+            .stroke({ width: 1.0, color: INK, join: 'round' });
+          cg.circle(26, -21, 3.1).fill(lanHex).stroke({ width: 1.0, color: INK });
+          cg.circle(26, -21, 1.5).fill({ color: 0xfff8df, alpha: 0.92 });
+        }
       }
 
       // 3. Sturdy L-shaped Cedar Pier Decking (~24px wide, 4 pilings, 3 bollards, 2 lanterns)
@@ -3193,6 +3238,7 @@ export class PondWorld {
     vis: boolean,
     palette: PondPalette,
     lanternGlowMul: number,
+    motorActive = false,
   ): void {
     // Non-blocking floating / flexible spring physics
     if (prop.type === 'giant_lotus_altar' || prop.type === 'bell_buoy') {
@@ -3598,7 +3644,8 @@ export class PondWorld {
         // Patient Wading Heron silhouette perched quietly on the ruined boardwalk
         const bDist = Math.hypot(boatX - prop.x, boatZ - prop.z);
         const bSpd = Math.hypot(boatVx, boatVz);
-        if (prop.heronPresent && bDist < 120 && bSpd >= 26) {
+        const heronAlertRadius = 120 * (motorActive ? 2.2 : 1.0);
+        if (prop.heronPresent && bDist < heronAlertRadius && (bSpd >= 26 || motorActive)) {
           prop.heronPresent = false;
           prop.heronFlightT = 0.01;
           prop.heronReturnTimer = 18;

@@ -4,7 +4,10 @@ import {
   COSTUMES,
   DRIFT_BOTTLE_CATALOG,
   JOURNAL_NOTES,
+  QUIET_LAUNCH_MILESTONES,
+  canUnlockQuietLaunch,
   evaluateCosmeticUnlocks,
+  evaluateQuietLaunchUnlock,
   getBoatSkin,
   getCostume,
 } from './cosmetics';
@@ -47,5 +50,31 @@ describe('Cosmetics, Journal Notes & Drift-Bottle Catalog', () => {
   it('falls back safely to Classic Rower and Terracotta Skiff for unknown IDs', () => {
     expect(getCostume('nonexistent').id).toBe('classic_rower');
     expect(getBoatSkin('nonexistent').id).toBe('terracotta_skiff');
+  });
+
+  it('locks Quiet Launch strictly until 15 Stone Sanctuaries and 3 completed Drift-Bottle stories', () => {
+    const save = createDefaultSave();
+    expect(canUnlockQuietLaunch(save)).toBe(false);
+    expect(evaluateQuietLaunchUnlock(save)).toBe(false);
+    expect(save.quietLaunchUnlocked).toBe(false);
+    expect(save.boathouseRestored).toBe(false);
+
+    for (let i = 1; i < QUIET_LAUNCH_MILESTONES.sanctuaries; i++) {
+      save.litSanctuaries.push(`lan:${i},0`);
+    }
+    expect(save.litSanctuaries.length).toBe(15);
+    expect(canUnlockQuietLaunch(save)).toBe(false);
+
+    save.bottlesCompleted.push('bottle_01_flute', 'bottle_02_bells');
+    expect(evaluateQuietLaunchUnlock(save)).toBe(false);
+
+    save.bottlesCompleted.push('bottle_03_stones');
+    expect(canUnlockQuietLaunch(save)).toBe(true);
+    expect(evaluateQuietLaunchUnlock(save)).toBe(true);
+    expect(save.quietLaunchUnlocked).toBe(true);
+    expect(save.boathouseRestored).toBe(true);
+
+    // Calling again once restored returns false (no duplicate celebration)
+    expect(evaluateQuietLaunchUnlock(save)).toBe(false);
   });
 });

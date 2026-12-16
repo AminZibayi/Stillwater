@@ -60,6 +60,16 @@ interface FloatingPetal {
   tint: number;
 }
 
+interface PropBubble {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  r: number;
+  age: number;
+  maxAge: number;
+}
+
 interface ScreenRainDrop {
   x: number;
   y: number;
@@ -101,6 +111,7 @@ export class PondVfx {
   private readonly droplets: Droplet[] = [];
   private readonly eddies: Eddy[] = [];
   private readonly petals: FloatingPetal[] = [];
+  private readonly propBubbles: PropBubble[] = [];
   private readonly screenRain: ScreenRainDrop[] = [];
   private readonly fireflies: FireflySlot[] = [];
 
@@ -256,7 +267,34 @@ export class PondVfx {
     while (this.petals.length > 48) this.petals.shift();
   }
 
-  /** Shifts all world-space trails, ripples, eddies, petals, and splash droplets across toroidal wrap. */
+  /** Emits fine cream cavitation bubbles behind the Quiet Launch brass prop (zero exhaust smoke). */
+  public spawnPropBubbles(
+    wx: number,
+    wz: number,
+    dirX: number,
+    dirZ: number,
+    throttle: number,
+  ): void {
+    const count = throttle > 0.55 ? 4 : 2;
+    for (let i = 0; i < count; i++) {
+      const spread = (Math.random() - 0.5) * 0.7;
+      const ca = Math.cos(spread);
+      const sa = Math.sin(spread);
+      const spd = 12 + Math.random() * 18 * throttle;
+      this.propBubbles.push({
+        x: wx + (Math.random() - 0.5) * 6,
+        z: wz + (Math.random() - 0.5) * 5,
+        vx: (dirX * ca - dirZ * sa) * spd,
+        vz: (dirX * sa + dirZ * ca) * spd,
+        r: 1.1 + Math.random() * 1.1,
+        age: 0,
+        maxAge: 0.75 + Math.random() * 0.55,
+      });
+    }
+    while (this.propBubbles.length > 56) this.propBubbles.shift();
+  }
+
+  /** Shifts all world-space trails, ripples, eddies, petals, bubbles, and droplets across wrap. */
   public shiftOrigin(shiftX: number, shiftZ: number): void {
     for (const w of this.wake) {
       w.x += shiftX;
@@ -277,6 +315,10 @@ export class PondVfx {
     for (const pt of this.petals) {
       pt.x += shiftX;
       pt.z += shiftZ;
+    }
+    for (const pb of this.propBubbles) {
+      pb.x += shiftX;
+      pb.z += shiftZ;
     }
   }
 
@@ -400,6 +442,25 @@ export class PondVfx {
             cap: 'round',
           });
       }
+    }
+
+    // 4.5 Quiet Launch delicate stern prop cavitation bubbles
+    for (let i = this.propBubbles.length - 1; i >= 0; i--) {
+      const pb = this.propBubbles[i];
+      pb.age += dt;
+      if (pb.age >= pb.maxAge) {
+        this.propBubbles.splice(i, 1);
+        continue;
+      }
+      pb.x += pb.vx * dt;
+      pb.z += pb.vz * dt;
+      pb.vx *= Math.exp(-2.8 * dt);
+      pb.vz *= Math.exp(-2.8 * dt);
+      const life = 1 - pb.age / pb.maxAge;
+      const iso = worldToIso(pb.x, pb.z);
+      ug.circle(iso.x, iso.y, pb.r * (0.85 + (1 - life) * 0.45))
+        .fill({ color: 0xf4efe2, alpha: life * 0.48 })
+        .stroke({ width: 0.65, color: wakeHex, alpha: life * 0.42 });
     }
 
     // 5. Persistent pulsing amber click-to-steer target indicator

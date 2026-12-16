@@ -385,6 +385,30 @@ export function evaluateCosmeticUnlocks(save: StillwaterSaveV1): {
   return { newCostumes, newSkins };
 }
 
+export const QUIET_LAUNCH_MILESTONES = {
+  sanctuaries: 15,
+  completedBottles: 3,
+} as const;
+
+export function canUnlockQuietLaunch(save: StillwaterSaveV1): boolean {
+  return (
+    save.litSanctuaries.length >= QUIET_LAUNCH_MILESTONES.sanctuaries &&
+    save.bottlesCompleted.length >= QUIET_LAUNCH_MILESTONES.completedBottles
+  );
+}
+
+/**
+ * Evaluates late-game Boathouse restoration & Quiet Launch vessel unlock.
+ * Returns true strictly when newly unlocked.
+ */
+export function evaluateQuietLaunchUnlock(save: StillwaterSaveV1): boolean {
+  if (!canUnlockQuietLaunch(save)) return false;
+  const newlyUnlocked = !save.quietLaunchUnlocked || !save.boathouseRestored;
+  save.boathouseRestored = true;
+  save.quietLaunchUnlocked = true;
+  return newlyUnlocked;
+}
+
 export const JOURNAL_NOTES: JournalNoteEntry[] = [
   {
     id: 'whispering_reeds',
