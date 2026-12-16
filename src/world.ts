@@ -5,6 +5,7 @@ import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { createNoise2D } from 'simplex-noise';
 import {
   type BiomeDefinition,
+  type BiomeId,
   type SignaturePropType,
   getBiomeAt,
   getBiomeAtWorld,
@@ -14,6 +15,7 @@ import {
   wrapChunkX,
   wrapChunkZ,
 } from './biomes';
+import { getBiomeName, m } from './i18n';
 import {
   type DriftBottlePlacement,
   type NearbySanctuaryInfo,
@@ -1245,7 +1247,7 @@ export class PondWorld {
       : hasPier
         ? this.createOutpostPier(
             canonKey,
-            biome.name,
+            biome.id,
             ox,
             oz,
             lanX,
@@ -1295,7 +1297,7 @@ export class PondWorld {
       canonicalCx,
       canonicalCz,
       canonKey,
-      landmark: biome.name,
+      landmark: getBiomeName(biome.id),
       biome,
       depthContainer,
       islands,
@@ -2700,7 +2702,7 @@ export class PondWorld {
     return {
       id: 'pier:boathouse',
       kind: 'boathouse',
-      name: 'Origin Boathouse',
+      name: m.hud_pier_origin_boathouse(),
       x: BOATHOUSE_LAYOUT.pierX,
       z: BOATHOUSE_LAYOUT.pierZ,
       slipX: BOATHOUSE_LAYOUT.slipX,
@@ -2726,7 +2728,7 @@ export class PondWorld {
 
   private createOutpostPier(
     key: string,
-    biomeName: string,
+    biomeId: BiomeId,
     ox: number,
     oz: number,
     lanX: number,
@@ -2786,7 +2788,7 @@ export class PondWorld {
     return {
       id: `pier:${key}`,
       kind: 'outpost',
-      name: `${biomeName} Pier`,
+      name: m.hud_pier_outpost({ biomeName: getBiomeName(biomeId) }),
       x: px,
       z: pz,
       slipX: px + 56,

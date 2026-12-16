@@ -25,37 +25,29 @@ export type RitualId =
   | 'silent_oar'
   | 'stillness_encounter';
 
+export type ChimeTimbreId = 'default_bell' | 'bamboo_chime' | 'singing_bowl' | 'warm_kalimba';
+
 export interface ChimeTimbre {
-  id: string;
-  name: string;
+  id: ChimeTimbreId;
   requiredStamps: number;
-  description: string;
 }
 
 export const CHIME_TIMBRES: readonly ChimeTimbre[] = [
   {
     id: 'default_bell',
-    name: 'Bronze Water Bell',
     requiredStamps: 0,
-    description: 'Warm, balanced bronze bell carried from the boathouse.',
   },
   {
     id: 'bamboo_chime',
-    name: 'Bamboo Wind Chime',
     requiredStamps: 3,
-    description: 'Hollow, woody resonant timbre unlocked after 3 Keepsake Stamps.',
   },
   {
     id: 'singing_bowl',
-    name: 'Tibetan Singing Bowl',
     requiredStamps: 6,
-    description: 'Deep sustained metallic tone with rich sub-harmonics unlocked at 6 stamps.',
   },
   {
     id: 'warm_kalimba',
-    name: 'Warm Kalimba',
     requiredStamps: 10,
-    description: 'Delicate, plucked acoustic tine resonance unlocked at all 10 Keepsake Stamps.',
   },
 ];
 
@@ -67,9 +59,9 @@ export function getChimeTimbre(id: string): ChimeTimbre {
  * Evaluates which chime timbres should be unlocked based on collected Keepsake Stamps
  * (`save.journalStamps.length`) and returns any newly unlocked chime IDs.
  */
-export function evaluateChimeUnlocks(save: StillwaterSaveV1): string[] {
+export function evaluateChimeUnlocks(save: StillwaterSaveV1): ChimeTimbreId[] {
   const stampCount = save.journalStamps.length;
-  const newlyUnlocked: string[] = [];
+  const newlyUnlocked: ChimeTimbreId[] = [];
 
   for (const timbre of CHIME_TIMBRES) {
     if (stampCount >= timbre.requiredStamps && addUnique(save.unlockedChimes, timbre.id)) {
@@ -83,7 +75,6 @@ export function evaluateChimeUnlocks(save: StillwaterSaveV1): string[] {
 export interface DriftBottlePlacement {
   bottleId: string;
   biomeId: BiomeId;
-  biomeName: string;
   cx: number;
   cz: number;
   x: number;
@@ -111,9 +102,9 @@ function countMatchingNeighbors(cx: number, cz: number, biomeId: BiomeId): numbe
 
 function selectCanonicalChunk(
   chunks: readonly { cx: number; cz: number; biomeId: BiomeId }[],
-  biomeName: string,
+  biomeId: BiomeId,
 ): { cx: number; cz: number; biomeId: BiomeId } {
-  if (biomeName === 'Lantern Cove') {
+  if (biomeId === 'lantern_cove') {
     const origin = chunks.find((c) => c.cx === 0 && c.cz === 0);
     if (origin) return origin;
   }
@@ -159,15 +150,15 @@ function isBottleClear(
  * and setting `(targetX, targetZ)` to the chunk's sanctuary focal point.
  */
 export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
-  const chunksByBiomeName = new Map<string, { cx: number; cz: number; biomeId: BiomeId }[]>();
+  const chunksByBiomeId = new Map<BiomeId, { cx: number; cz: number; biomeId: BiomeId }[]>();
 
   for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
     for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
       const biome = getBiomeAt(cx, cz);
-      let list = chunksByBiomeName.get(biome.name);
+      let list = chunksByBiomeId.get(biome.id);
       if (!list) {
         list = [];
-        chunksByBiomeName.set(biome.name, list);
+        chunksByBiomeId.set(biome.id, list);
       }
       list.push({ cx, cz, biomeId: biome.id });
     }
@@ -176,12 +167,12 @@ export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
   const placements: DriftBottlePlacement[] = [];
 
   for (const bottle of DRIFT_BOTTLE_CATALOG) {
-    const candidates = chunksByBiomeName.get(bottle.biomeName);
+    const candidates = chunksByBiomeId.get(bottle.biomeId);
     if (!candidates || candidates.length === 0) {
-      throw new Error(`No chunk found for Drift Bottle biome "${bottle.biomeName}"`);
+      throw new Error(`No chunk found for Drift Bottle biome "${bottle.biomeId}"`);
     }
 
-    const canonical = selectCanonicalChunk(candidates, bottle.biomeName);
+    const canonical = selectCanonicalChunk(candidates, bottle.biomeId);
     const { cx, cz, biomeId } = canonical;
     const focal = getChunkLanternWorldPos(cx, cz);
     const ox = cx * CHUNK_SIZE;
@@ -212,7 +203,6 @@ export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
     placements.push({
       bottleId: bottle.id,
       biomeId,
-      biomeName: bottle.biomeName,
       cx,
       cz,
       x: bx,
@@ -284,7 +274,7 @@ export function isWithinSpatialBeaconRange(
 export interface MissionEventResult {
   completedRituals: RitualId[];
   completedBottles: string[];
-  unlockedChimes: string[];
+  unlockedChimes: ChimeTimbreId[];
 }
 
 export interface BottleCollectionResult {

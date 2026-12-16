@@ -39,7 +39,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     expect(save.version).toBe(1);
     expect(typeof save.timestamp).toBe('number');
     expect(save.litSanctuaries).toEqual(['lan:0,0']);
-    expect(save.discoveredBiomes).toEqual(['Lantern Cove']);
+    expect(save.discoveredBiomes).toEqual(['lantern_cove']);
     expect(save.discoveredChunks).toEqual(['0,0']);
     expect(save.completedRituals).toEqual([]);
     expect(save.bottlesFound).toEqual([]);
@@ -79,7 +79,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
       ...createDefaultSave(),
       timestamp: 1000,
       litSanctuaries: ['lan:0,0', 'lan:1,0'],
-      discoveredBiomes: ['Lantern Cove', 'Lotus Basin'],
+      discoveredBiomes: ['lantern_cove', 'lotus_basin'],
       discoveredChunks: ['0,0', '1,0'],
       completedRituals: ['harmonic_chain_0'],
       bottlesFound: ['bottle_01'],
@@ -146,7 +146,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
 
   it('falls back to defaults on corrupt JSON or wrong version', () => {
     const corrupt = createMockStorage({ [SAVE_STORAGE_KEY]: '{not-valid-json' });
-    expect(loadSave(corrupt).discoveredBiomes).toEqual(['Lantern Cove']);
+    expect(loadSave(corrupt).discoveredBiomes).toEqual(['lantern_cove']);
 
     const primitive = createMockStorage({ [SAVE_STORAGE_KEY]: '"hello"' });
     expect(loadSave(primitive).litSanctuaries).toEqual(['lan:0,0']);
@@ -183,7 +183,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     const loaded = loadSave(partial);
     expect(loaded.boathouseRestored).toBe(true);
     expect(loaded.litSanctuaries).toEqual(['lan:0,0']);
-    expect(loaded.discoveredBiomes).toEqual(['Lantern Cove']);
+    expect(loaded.discoveredBiomes).toEqual(['lantern_cove']);
     expect(loaded.discoveredChunks).toEqual(['0,0']);
     expect(loaded.unlockedCostumes).toEqual(['classic_rower', 'marsh_poncho']);
     expect(loaded.equippedCostume).toBe('classic_rower');
@@ -204,14 +204,14 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
       [SAVE_STORAGE_KEY]: JSON.stringify({
         version: 1,
         litSanctuaries: ['lan:0,0', 'lan:1,0', 'lan:0,0', 42, null],
-        discoveredBiomes: ['Lantern Cove', 'Lantern Cove', 'Silver Bend'],
+        discoveredBiomes: ['Lantern Cove', 'lantern_cove', 'Silver Bend'],
         unlockedCostumes: ['classic_rower', 'classic_rower', 'rain_cloak', 'rain_cloak'],
       }),
     });
 
     const loaded = loadSave(dupStorage);
     expect(loaded.litSanctuaries).toEqual(['lan:0,0', 'lan:1,0']);
-    expect(loaded.discoveredBiomes).toEqual(['Lantern Cove', 'Silver Bend']);
+    expect(loaded.discoveredBiomes).toEqual(['lantern_cove', 'silver_bend']);
     expect(loaded.unlockedCostumes).toEqual(['classic_rower', 'rain_cloak']);
 
     const list = ['a', 'b'];

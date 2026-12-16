@@ -1,4 +1,21 @@
+import type { BiomeId } from './biomes';
+
 export const SAVE_STORAGE_KEY = 'stillwater_save_v1';
+
+export const LEGACY_BIOME_NAME_TO_ID: Readonly<Record<string, BiomeId>> = {
+  'Whispering Reeds': 'whispering_reeds',
+  'Lantern Cove': 'lantern_cove',
+  'Mossy Shallows': 'mossy_shallows',
+  'Willow Drift': 'willow_drift',
+  'Lotus Basin': 'lotus_basin',
+  'Silver Bend': 'silver_bend',
+  'Quiet Marsh': 'quiet_marsh',
+  'Dragonfly Reach': 'dragonfly_reach',
+  'Moonlit Inlet': 'moonlit_inlet',
+  'Cattail Hollow': 'cattail_hollow',
+};
+
+const KNOWN_BIOME_IDS: ReadonlySet<string> = new Set(Object.values(LEGACY_BIOME_NAME_TO_ID));
 
 export type CraftType = 'skiff' | 'quiet_launch';
 
@@ -18,7 +35,7 @@ export interface StillwaterSaveV1 {
   version: 1;
   timestamp: number;
   litSanctuaries: string[];
-  discoveredBiomes: string[];
+  discoveredBiomes: BiomeId[];
   discoveredChunks: string[];
   completedRituals: string[];
   bottlesFound: string[];
@@ -39,7 +56,7 @@ export interface StillwaterSaveV1 {
 }
 
 const DEFAULT_SANCTUARY = 'lan:0,0';
-const DEFAULT_BIOME = 'Lantern Cove';
+const DEFAULT_BIOME: BiomeId = 'lantern_cove';
 const DEFAULT_CHUNK = '0,0';
 const DEFAULT_COSTUME = 'classic_rower';
 const DEFAULT_BOAT_SKIN = 'terracotta_skiff';
@@ -139,6 +156,19 @@ function resolveStringArray(
   return dedupeStrings([...required, ...base]);
 }
 
+function resolveDiscoveredBiomes(raw: unknown, fallback: readonly BiomeId[]): BiomeId[] {
+  const base = Array.isArray(raw) ? raw : fallback;
+  const result: BiomeId[] = [];
+  for (const item of base) {
+    if (typeof item !== 'string') continue;
+    const normalized = LEGACY_BIOME_NAME_TO_ID[item] ?? item;
+    if (KNOWN_BIOME_IDS.has(normalized) && !result.includes(normalized as BiomeId)) {
+      result.push(normalized as BiomeId);
+    }
+  }
+  return result;
+}
+
 function resolveEquipped(raw: unknown, unlocked: readonly string[], fallback: string): string {
   return typeof raw === 'string' && unlocked.includes(raw) ? raw : fallback;
 }
@@ -216,7 +246,7 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
         ? parsed.timestamp
         : defaults.timestamp,
     litSanctuaries: resolveStringArray(parsed.litSanctuaries, defaults.litSanctuaries),
-    discoveredBiomes: resolveStringArray(parsed.discoveredBiomes, defaults.discoveredBiomes),
+    discoveredBiomes: resolveDiscoveredBiomes(parsed.discoveredBiomes, defaults.discoveredBiomes),
     discoveredChunks: resolveStringArray(parsed.discoveredChunks, defaults.discoveredChunks),
     completedRituals: resolveStringArray(parsed.completedRituals, defaults.completedRituals),
     bottlesFound: resolveStringArray(parsed.bottlesFound, defaults.bottlesFound),

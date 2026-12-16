@@ -7,6 +7,16 @@ import {
   JOURNAL_NOTES,
   QUIET_LAUNCH_MILESTONES,
 } from './cosmetics';
+import {
+  formatNumber,
+  getBiomeName,
+  getBoatSkinCopy,
+  getBottleCopy,
+  getChimeCopy,
+  getCostumeCopy,
+  getJournalNoteCopy,
+  m,
+} from './i18n';
 import { CHIME_TIMBRES } from './missions';
 import type { CraftType, StillwaterSaveV1 } from './persistence';
 import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
@@ -42,22 +52,62 @@ export interface PondJournalStats {
 }
 
 interface GuideEntry {
-  label: string;
-  desktop: string;
-  touch: string;
+  label: () => string;
+  desktop: () => string;
+  touch: () => string;
 }
 
 const GUIDE_ENTRIES: readonly GuideEntry[] = [
-  { label: 'Row & steer', desktop: 'WASD / Arrows', touch: 'Tap / Drag' },
-  { label: 'Glide or touch wildlife', desktop: 'Click / Drag', touch: 'Tap / Drag' },
-  { label: 'Reclaim drifting lantern', desktop: 'Click lantern', touch: 'Tap lantern' },
-  { label: 'Water Chime', desktop: 'Space', touch: 'Chime button' },
-  { label: 'Release Lantern', desktop: 'L', touch: 'Lantern button' },
-  { label: 'Spatial Audio', desktop: 'M', touch: 'Audio button' },
-  { label: 'Field Journal', desktop: 'J', touch: 'Journal button' },
-  { label: 'Pier Wardrobe (moored)', desktop: 'Mooring pill / E', touch: 'Tap mooring pill' },
-  { label: 'Zen Mode', desktop: 'H', touch: 'Eye button' },
-  { label: 'Close panels', desktop: 'Esc', touch: 'Tap water' },
+  {
+    label: m.guide_row_steer,
+    desktop: m.guide_row_steer_desktop,
+    touch: m.guide_row_steer_touch,
+  },
+  {
+    label: m.guide_row_wildlife,
+    desktop: m.guide_row_wildlife_desktop,
+    touch: m.guide_row_wildlife_touch,
+  },
+  {
+    label: m.guide_row_reclaim,
+    desktop: m.guide_row_reclaim_desktop,
+    touch: m.guide_row_reclaim_touch,
+  },
+  {
+    label: m.guide_row_chime,
+    desktop: m.guide_row_chime_desktop,
+    touch: m.guide_row_chime_touch,
+  },
+  {
+    label: m.guide_row_lantern,
+    desktop: m.guide_row_lantern_desktop,
+    touch: m.guide_row_lantern_touch,
+  },
+  {
+    label: m.guide_row_audio,
+    desktop: m.guide_row_audio_desktop,
+    touch: m.guide_row_audio_touch,
+  },
+  {
+    label: m.guide_row_journal,
+    desktop: m.guide_row_journal_desktop,
+    touch: m.guide_row_journal_touch,
+  },
+  {
+    label: m.guide_row_wardrobe,
+    desktop: m.guide_row_wardrobe_desktop,
+    touch: m.guide_row_wardrobe_touch,
+  },
+  {
+    label: m.guide_row_zen,
+    desktop: m.guide_row_zen_desktop,
+    touch: m.guide_row_zen_touch,
+  },
+  {
+    label: m.guide_row_close,
+    desktop: m.guide_row_close_desktop,
+    touch: m.guide_row_close_touch,
+  },
 ];
 
 export class HudController {
@@ -138,6 +188,7 @@ export class HudController {
 
   constructor(private readonly cb: HudCallbacks) {
     this.detectPointerMode();
+    this.chartMapImg.alt = m.journal_chart_alt();
     this.wireControls();
     this.syncInputCopy();
     this.syncHudTopInset();
@@ -162,17 +213,17 @@ export class HudController {
   private syncInputCopy(): void {
     if (!this.hintDismissed && this.firstHint) {
       this.firstHint.textContent = this.isTouchDevice
-        ? 'Tap or drag anywhere to row'
-        : 'Click, drag, or use WASD to row';
+        ? m.hud_first_hint_touch()
+        : m.hud_first_hint_desktop();
     }
     if (this.guideList) {
       this.guideList.replaceChildren();
       for (const entry of GUIDE_ENTRIES) {
         const li = document.createElement('li');
         const label = document.createElement('span');
-        label.textContent = entry.label;
+        label.textContent = entry.label();
         const badge = document.createElement('em');
-        badge.textContent = this.isTouchDevice ? entry.touch : entry.desktop;
+        badge.textContent = this.isTouchDevice ? entry.touch() : entry.desktop();
         li.append(label, badge);
         this.guideList.appendChild(li);
       }
@@ -184,17 +235,15 @@ export class HudController {
   private syncMooringPillText(): void {
     if (!this.mooredPierName) return;
     this.mooringPill.textContent = this.isTouchDevice
-      ? `Moored · ${this.mooredPierName} — Tap for Pier Wardrobe`
-      : `Moored · ${this.mooredPierName} — Pier Wardrobe (E)`;
+      ? m.hud_mooring_pill_touch({ pierName: this.mooredPierName })
+      : m.hud_mooring_pill_desktop({ pierName: this.mooredPierName });
   }
 
   private syncMuteTipText(): void {
     if (this.isTouchDevice) {
-      this.muteTip.textContent = this.audioOn ? 'Spatial Audio (On)' : 'Spatial Audio (Off)';
+      this.muteTip.textContent = this.audioOn ? m.hud_audio_on() : m.hud_audio_off();
     } else {
-      this.muteTip.textContent = this.audioOn
-        ? 'Spatial Audio (On · M)'
-        : 'Spatial Audio (Off · M)';
+      this.muteTip.textContent = this.audioOn ? m.hud_audio_on_key() : m.hud_audio_off_key();
     }
   }
 
@@ -277,8 +326,8 @@ export class HudController {
         ? '/assets/map/sanctuary_chart_parchment.webp'
         : '/assets/map/sanctuary_chart_illustrated.webp';
       this.chartModeToggle.textContent = this.chartParchmentMode
-        ? 'Illustrated chart'
-        : 'Minimal parchment';
+        ? m.journal_chart_illustrated()
+        : m.journal_chart_minimal_parchment();
     });
 
     this.zenBtn.addEventListener('click', () => this.toggleZen());
@@ -356,13 +405,18 @@ export class HudController {
       const valEl = row.querySelector<HTMLElement>('.track-val');
       if (!channel || !track || !fill || !dot || !valEl) continue;
 
+      const initialVal = Number(row.dataset.value ?? valEl.textContent ?? '50');
+      if (Number.isFinite(initialVal)) {
+        valEl.textContent = formatNumber(initialVal);
+      }
+
       const applyVal = (pct: number): void => {
         const clamped = Math.max(0, Math.min(100, Math.round(pct)));
         row.dataset.value = String(clamped);
         track.setAttribute('aria-valuenow', String(clamped));
         fill.style.width = `${clamped}%`;
         dot.style.left = `${clamped}%`;
-        valEl.textContent = String(clamped);
+        valEl.textContent = formatNumber(clamped);
         this.cb.onChangeVolume(channel, clamped / 100);
       };
 
@@ -402,7 +456,7 @@ export class HudController {
     }
 
     this.resetJourneyBtn.addEventListener('click', () => {
-      if (window.confirm('Allow the current to wash your journal clean?')) {
+      if (window.confirm(m.hud_reset_confirm())) {
         this.cb.onResetJourney?.();
       }
     });
@@ -466,21 +520,22 @@ export class HudController {
     for (const chime of CHIME_TIMBRES) {
       const unlocked = save.unlockedChimes.includes(chime.id);
       const equipped = save.equippedChime === chime.id;
+      const copy = getChimeCopy(chime.id);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = equipped ? 'chime-btn active' : 'chime-btn';
       btn.disabled = !unlocked;
-      btn.title = chime.description;
+      btn.title = copy.clue;
 
       const title = document.createElement('span');
-      title.textContent = chime.name;
+      title.textContent = copy.name;
       const sub = document.createElement('span');
       sub.className = 'chime-sub';
       sub.textContent = equipped
-        ? 'Equipped'
+        ? m.atmosphere_chime_equipped()
         : unlocked
-          ? 'Ready'
-          : `At ${chime.requiredStamps} stamps`;
+          ? m.atmosphere_chime_ready()
+          : m.atmosphere_chime_stamps_required({ count: formatNumber(chime.requiredStamps) });
 
       btn.append(title, sub);
       if (unlocked) {
@@ -555,39 +610,43 @@ export class HudController {
   private renderWardrobe(save: StillwaterSaveV1): void {
     this.renderWardrobeGroup(
       this.wardrobeCostumeList,
-      COSTUMES.map((c) => ({
-        id: c.id,
-        name: c.name,
-        swatch: `#${c.palette.torso.toString(16).padStart(6, '0')}`,
-        tagline: c.tagline,
-        clue: c.unlockClue,
-        unlocked: save.unlockedCostumes.includes(c.id),
-        equipped: save.equippedCostume === c.id,
-      })),
+      COSTUMES.map((c) => {
+        const copy = getCostumeCopy(c.id);
+        return {
+          id: c.id,
+          name: copy.name,
+          swatch: `#${c.palette.torso.toString(16).padStart(6, '0')}`,
+          tagline: copy.tagline,
+          clue: copy.clue,
+          unlocked: save.unlockedCostumes.includes(c.id),
+          equipped: save.equippedCostume === c.id,
+        };
+      }),
       (id) => this.cb.onPreviewCosmetics?.(id, null),
       (id) => this.cb.onEquipCostume?.(id),
     );
 
     this.renderWardrobeGroup(
       this.wardrobeSkinList,
-      BOAT_SKINS.map((s) => ({
-        id: s.id,
-        name: s.name,
-        swatch: `#${s.palette.hull.toString(16).padStart(6, '0')}`,
-        tagline: s.tagline,
-        clue: s.unlockClue,
-        unlocked: save.unlockedBoatSkins.includes(s.id),
-        equipped: save.equippedBoatSkin === s.id,
-      })),
+      BOAT_SKINS.map((s) => {
+        const copy = getBoatSkinCopy(s.id);
+        return {
+          id: s.id,
+          name: copy.name,
+          swatch: `#${s.palette.hull.toString(16).padStart(6, '0')}`,
+          tagline: copy.tagline,
+          clue: copy.clue,
+          unlocked: save.unlockedBoatSkins.includes(s.id),
+          equipped: save.equippedBoatSkin === s.id,
+        };
+      }),
       (id) => this.cb.onPreviewCosmetics?.(null, id),
       (id) => this.cb.onEquipBoatSkin?.(id),
     );
 
     const launchActive = save.quietLaunchUnlocked && save.activeCraft === 'quiet_launch';
     this.wardrobeSkinList.classList.toggle('wardrobe-dimmed', launchActive);
-    this.wardrobeSkinNote.textContent = launchActive
-      ? 'Skiff finishes apply only to the Rowboat Skiff — all 7 Costumes fit the Quiet Launch.'
-      : '';
+    this.wardrobeSkinNote.textContent = launchActive ? m.wardrobe_skin_note() : '';
 
     this.renderWardrobeLaunchCard(save);
   }
@@ -602,7 +661,7 @@ export class HudController {
     title.className = 'wardrobe-launch-title';
 
     if (!save.quietLaunchUnlocked) {
-      title.textContent = 'The Quiet Launch';
+      title.textContent = m.wardrobe_launch_title();
       const progress = document.createElement('div');
       progress.className = 'wardrobe-launch-progress';
       const litCount = Math.min(save.litSanctuaries.length, QUIET_LAUNCH_MILESTONES.sanctuaries);
@@ -610,24 +669,37 @@ export class HudController {
         save.bottlesCompleted.length,
         QUIET_LAUNCH_MILESTONES.completedBottles,
       );
-      progress.textContent = `${litCount} / ${QUIET_LAUNCH_MILESTONES.sanctuaries} Sanctuaries · ${bottleCount} / ${QUIET_LAUNCH_MILESTONES.completedBottles} Drift-Bottle Stories`;
+      progress.textContent = m.wardrobe_launch_progress({
+        lit: formatNumber(litCount),
+        sanctuaries: formatNumber(QUIET_LAUNCH_MILESTONES.sanctuaries),
+        bottles: formatNumber(bottleCount),
+        completed: formatNumber(QUIET_LAUNCH_MILESTONES.completedBottles),
+      });
 
       const clue = document.createElement('div');
       clue.className = 'wardrobe-clue';
-      clue.textContent = 'Restore the Origin Boathouse to moor a vintage electric launch.';
+      clue.textContent = m.wardrobe_launch_restore_clue();
 
       card.append(title, progress, clue);
       return;
     }
 
-    title.textContent = 'Boathouse Vessel Switcher';
+    title.textContent = m.wardrobe_vessel_switcher();
     const grid = document.createElement('div');
     grid.className = 'wardrobe-craft-grid';
     grid.onmouseleave = () => this.cb.onPreviewCraft?.(null);
 
     const options: { id: CraftType; label: string; sub: string }[] = [
-      { id: 'skiff', label: 'Rowboat Skiff', sub: 'Oar-powered · silent stillness' },
-      { id: 'quiet_launch', label: 'Quiet Launch', sub: 'Mahogany & brass · electric cruise' },
+      {
+        id: 'skiff',
+        label: m.wardrobe_craft_skiff_name(),
+        sub: m.wardrobe_craft_skiff_sub(),
+      },
+      {
+        id: 'quiet_launch',
+        label: m.wardrobe_craft_launch_name(),
+        sub: m.wardrobe_craft_launch_sub(),
+      },
     ];
 
     for (const opt of options) {
@@ -643,7 +715,7 @@ export class HudController {
       if (isActive) {
         const badge = document.createElement('span');
         badge.className = 'wardrobe-badge';
-        badge.textContent = 'Active';
+        badge.textContent = m.wardrobe_status_active();
         nameRow.appendChild(badge);
       }
 
@@ -697,7 +769,11 @@ export class HudController {
       title.textContent = item.name;
       const badge = document.createElement('span');
       badge.className = 'wardrobe-badge';
-      badge.textContent = item.equipped ? 'Equipped' : item.unlocked ? 'Unlocked' : 'Locked';
+      badge.textContent = item.equipped
+        ? m.wardrobe_status_equipped()
+        : item.unlocked
+          ? m.wardrobe_status_unlocked()
+          : m.wardrobe_status_locked();
       title.appendChild(badge);
 
       const desc = document.createElement('div');
@@ -720,9 +796,10 @@ export class HudController {
     // Tab 1: Field Notes (16 watercolor vignettes)
     this.journalNotesGrid.replaceChildren();
     for (const entry of JOURNAL_NOTES) {
+      const copy = getJournalNoteCopy(entry.id);
       const unlocked =
         entry.kind === 'biome'
-          ? save.discoveredBiomes.includes(entry.biomeName ?? entry.title)
+          ? save.discoveredBiomes.includes(entry.biomeId)
           : save.journalSightings.includes(entry.id);
 
       const card = document.createElement('article');
@@ -731,20 +808,20 @@ export class HudController {
       const img = document.createElement('img');
       img.className = unlocked ? 'journal-thumb' : 'journal-thumb locked';
       img.src = entry.image;
-      img.alt = entry.title;
+      img.alt = copy.title;
       img.loading = 'lazy';
 
       const title = document.createElement('div');
       title.className = 'journal-card-title';
-      title.textContent = entry.title;
+      title.textContent = copy.title;
 
       const sub = document.createElement('div');
       sub.className = 'journal-card-sub';
-      sub.textContent = unlocked ? entry.subtitle : 'Undiscovered';
+      sub.textContent = unlocked ? copy.subtitle : m.journal_undiscovered();
 
       const note = document.createElement('div');
       note.className = 'journal-card-note';
-      note.textContent = unlocked ? entry.note : entry.clue;
+      note.textContent = unlocked ? copy.note : copy.clue;
 
       card.append(img, title, sub, note);
       this.journalNotesGrid.appendChild(card);
@@ -752,12 +829,16 @@ export class HudController {
 
     this.journalTallyBar.replaceChildren();
     const tallies = [
-      `${save.discoveredBiomes.length}/10 biomes`,
-      `${save.litSanctuaries.length} sanctuaries`,
-      `${save.journalStamps.length}/10 stamps`,
-      `${Math.round(save.stats.totalDistanceM)}m rowed`,
-      `${Math.round(save.stats.totalStillnessSec)}s stillness`,
-      `${save.stats.wishLanternsReleased} lanterns`,
+      m.journal_tally_biomes({ count: formatNumber(save.discoveredBiomes.length) }),
+      m.journal_tally_sanctuaries({ count: formatNumber(save.litSanctuaries.length) }),
+      m.journal_tally_stamps({ count: formatNumber(save.journalStamps.length) }),
+      m.journal_tally_rowed({
+        meters: formatNumber(Math.round(save.stats.totalDistanceM)),
+      }),
+      m.journal_tally_stillness({
+        seconds: formatNumber(Math.round(save.stats.totalStillnessSec)),
+      }),
+      m.journal_tally_lanterns({ count: formatNumber(save.stats.wishLanternsReleased) }),
     ];
     for (const text of tallies) {
       const span = document.createElement('span');
@@ -772,6 +853,8 @@ export class HudController {
         save.bottlesFound.includes(bottle.id) || save.bottlesCompleted.includes(bottle.id);
       const isTracked =
         save.activeBottleId === bottle.id && !save.bottlesCompleted.includes(bottle.id);
+      const bottleCopy = getBottleCopy(bottle.id);
+      const bottleBiomeName = getBiomeName(bottle.biomeId);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = idx === this.selectedBottleIdx ? 'stamp-btn active' : 'stamp-btn';
@@ -780,12 +863,14 @@ export class HudController {
       const img = document.createElement('img');
       img.className = found ? 'stamp-img' : 'stamp-img locked';
       img.src = bottle.stampImage;
-      img.alt = bottle.stampName;
+      img.alt = bottleCopy.stampName;
       img.loading = 'lazy';
 
       const lbl = document.createElement('span');
       lbl.className = 'stamp-label';
-      lbl.textContent = found ? bottle.title : `${bottle.number} · ${bottle.biomeName}`;
+      lbl.textContent = found
+        ? bottleCopy.title
+        : m.journal_stamp_locked_label({ number: bottle.number, biomeName: bottleBiomeName });
 
       btn.append(img, lbl);
       btn.addEventListener('click', () => {
@@ -800,6 +885,8 @@ export class HudController {
       save.bottlesFound.includes(activeBottle.id) ||
       save.bottlesCompleted.includes(activeBottle.id);
     const activeCompleted = save.bottlesCompleted.includes(activeBottle.id);
+    const activeCopy = getBottleCopy(activeBottle.id);
+    const activeBiomeName = getBiomeName(activeBottle.biomeId);
 
     this.postcardDetail.replaceChildren();
     this.postcardDetail.className = activeFound ? 'postcard-stage' : 'postcard-stage locked';
@@ -812,27 +899,31 @@ export class HudController {
       ? 'postcard-stamp-preview'
       : 'postcard-stamp-preview locked';
     stampPreview.src = activeBottle.stampImage;
-    stampPreview.alt = activeBottle.stampName;
+    stampPreview.alt = activeCopy.stampName;
 
     const copy = document.createElement('div');
     copy.className = 'postcard-copy';
     const pTitle = document.createElement('div');
     pTitle.className = 'postcard-title';
-    pTitle.textContent = `${activeBottle.number}. ${activeBottle.title} · ${activeBottle.biomeName}`;
+    pTitle.textContent = m.journal_postcard_title({
+      number: activeBottle.number,
+      title: activeCopy.title,
+      biomeName: activeBiomeName,
+    });
 
     const pQuote = document.createElement('div');
     pQuote.className = 'postcard-quote';
     pQuote.textContent = activeFound
-      ? `"${activeBottle.postcardNote}"`
-      : `Somewhere in ${activeBottle.biomeName}, a corked bottle drifts quietly near the reeds.`;
+      ? m.journal_postcard_quote({ quote: activeCopy.quote })
+      : m.journal_postcard_locked_quote({ biomeName: activeBiomeName });
 
     const pHint = document.createElement('div');
     pHint.className = 'postcard-hint';
     pHint.textContent = activeCompleted
-      ? `Keepsake Stamp Earned: ${activeBottle.stampName}`
+      ? m.journal_postcard_stamp_earned({ stampName: activeCopy.stampName })
       : activeFound
-        ? activeBottle.objectiveHint
-        : 'Explore the biome shoreline to discover this bottle.';
+        ? activeCopy.hint
+        : m.journal_postcard_explore_hint();
 
     copy.append(pTitle, pQuote, pHint);
     if (activeFound && !activeCompleted) {
@@ -840,7 +931,7 @@ export class HudController {
       const trackBtn = document.createElement('button');
       trackBtn.type = 'button';
       trackBtn.className = isTracked ? 'postcard-track-btn active' : 'postcard-track-btn';
-      trackBtn.textContent = isTracked ? 'Tracking · Compass glint active' : 'Follow compass glint';
+      trackBtn.textContent = isTracked ? m.journal_track_active() : m.journal_track_follow();
       trackBtn.addEventListener('click', () => {
         this.cb.onSelectActiveBottle?.(isTracked ? null : activeBottle.id);
       });
@@ -952,7 +1043,7 @@ export class HudController {
           class: 'chart-boathouse-text',
           'text-anchor': 'middle',
         });
-        label.textContent = 'Boathouse';
+        label.textContent = m.journal_chart_boathouse();
         pierGroup.appendChild(label);
       } else {
         pierGroup.appendChild(
@@ -981,7 +1072,10 @@ export class HudController {
         'stroke-width': '1.15',
         filter: 'url(#chartLanternGlow)',
       });
-      dot.appendChild(svgEl('title', {})).textContent = `Sanctuary (${s.cx}, ${s.cz})`;
+      dot.appendChild(svgEl('title', {})).textContent = m.journal_chart_sanctuary_tooltip({
+        cx: formatNumber(s.cx),
+        cz: formatNumber(s.cz),
+      });
       sanctuaryGroup.appendChild(dot);
     }
     svg.appendChild(sanctuaryGroup);
@@ -996,7 +1090,7 @@ export class HudController {
         'text-anchor': 'middle',
         'dominant-baseline': 'middle',
       });
-      text.textContent = lbl.biomeName;
+      text.textContent = getBiomeName(lbl.biomeId);
       labelGroup.appendChild(text);
     }
     svg.appendChild(labelGroup);
@@ -1113,7 +1207,7 @@ export class HudController {
   }
 
   public updateSanctuaries(count: number): void {
-    this.landmarkCount.textContent = `${count} lit`;
+    this.landmarkCount.textContent = m.hud_sanctuary_lit({ count: formatNumber(count) });
     if (count > 0) {
       this.sanctuaryProgress.classList.add('has-lit');
       gsap.fromTo(
@@ -1125,14 +1219,14 @@ export class HudController {
   }
 
   public updateNearbySources(count: number): void {
-    this.activeSourcesBadge.textContent = `${count} nearby`;
+    this.activeSourcesBadge.textContent = m.hud_sources_nearby({ count: formatNumber(count) });
   }
 
   public updateJournal(stats: PondJournalStats): void {
-    this.statFrogs.textContent = String(stats.frogsLeaped);
-    this.statFish.textContent = String(stats.fishBreached);
-    this.statDragonflies.textContent = String(stats.dragonfliesPerched);
-    this.statLanterns.textContent = String(stats.wishLanterns);
+    this.statFrogs.textContent = formatNumber(stats.frogsLeaped);
+    this.statFish.textContent = formatNumber(stats.fishBreached);
+    this.statDragonflies.textContent = formatNumber(stats.dragonfliesPerched);
+    this.statLanterns.textContent = formatNumber(stats.wishLanterns);
   }
 
   public updateTelemetry(
@@ -1145,18 +1239,39 @@ export class HudController {
     const deg = (heading * 180) / Math.PI + 90;
     this.compassNeedle.style.transform = `rotate(${deg.toFixed(1)}deg)`;
 
-    const ns = z <= 0 ? `${Math.round(-z / 10)}m N` : `${Math.round(z / 10)}m S`;
-    const ew = x >= 0 ? `${Math.round(x / 10)}m E` : `${Math.round(-x / 10)}m W`;
-    this.coordsText.textContent = `${ns} · ${ew}`;
+    const ns =
+      z <= 0
+        ? m.compass_coord({
+            meters: formatNumber(Math.round(-z / 10)),
+            dir: m.compass_north_short(),
+          })
+        : m.compass_coord({
+            meters: formatNumber(Math.round(z / 10)),
+            dir: m.compass_south_short(),
+          });
+    const ew =
+      x >= 0
+        ? m.compass_coord({
+            meters: formatNumber(Math.round(x / 10)),
+            dir: m.compass_east_short(),
+          })
+        : m.compass_coord({
+            meters: formatNumber(Math.round(-x / 10)),
+            dir: m.compass_west_short(),
+          });
+    this.coordsText.textContent = m.compass_coords({ ns, ew });
 
-    const kt = (speed / 28).toFixed(1);
+    const kt = formatNumber(speed / 28, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
     const verb = motorActive
-      ? 'Cruising'
+      ? m.compass_verb_cruising()
       : speed > 58
-        ? 'Rowing'
+        ? m.compass_verb_rowing()
         : speed > 14
-          ? 'Gliding'
-          : 'Resting';
-    this.speedText.textContent = `${verb} · ${kt} kt`;
+          ? m.compass_verb_gliding()
+          : m.compass_verb_resting();
+    this.speedText.textContent = m.compass_speed({ verb, kt });
   }
 }

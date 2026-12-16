@@ -103,7 +103,6 @@ export interface BiomeEntityWeights {
 
 export interface BiomeDefinition {
   id: BiomeId;
-  name: string;
   signatureProp: SignaturePropType;
   dragMul: number;
   currentVector: (wx: number, wz: number, elapsed: number) => { vx: number; vz: number };
@@ -115,7 +114,6 @@ export interface BiomeDefinition {
 export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   whispering_reeds: {
     id: 'whispering_reeds',
-    name: 'Whispering Reeds',
     signatureProp: 'wind_chime_post',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
@@ -141,7 +139,6 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   lantern_cove: {
     id: 'lantern_cove',
-    name: 'Lantern Cove',
     signatureProp: 'shrine_plinth',
     dragMul: 1.0,
     currentVector: (wx, wz, elapsed) => {
@@ -166,7 +163,6 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   mossy_shallows: {
     id: 'mossy_shallows',
-    name: 'Mossy Shallows',
     signatureProp: 'offering_rock',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
@@ -192,7 +188,6 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   willow_drift: {
     id: 'willow_drift',
-    name: 'Willow Drift',
     signatureProp: 'willow_canopy',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
@@ -221,7 +216,6 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   lotus_basin: {
     id: 'lotus_basin',
-    name: 'Lotus Basin',
     signatureProp: 'giant_lotus_altar',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
@@ -246,7 +240,6 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   silver_bend: {
     id: 'silver_bend',
-    name: 'Silver Bend',
     signatureProp: 'bell_buoy',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
@@ -271,7 +264,6 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   quiet_marsh: {
     id: 'quiet_marsh',
-    name: 'Quiet Marsh',
     signatureProp: 'ruined_boardwalk',
     dragMul: 1.2,
     currentVector: (wx, wz, _elapsed) => {
@@ -297,7 +289,6 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   dragonfly_reach: {
     id: 'dragonfly_reach',
-    name: 'Dragonfly Reach',
     signatureProp: 'sun_cairn',
     dragMul: 1.0,
     currentVector: (wx, wz, elapsed) => {
@@ -322,7 +313,6 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   moonlit_inlet: {
     id: 'moonlit_inlet',
-    name: 'Moonlit Inlet',
     signatureProp: 'mirror_torii',
     dragMul: 1.0,
     currentVector: (_wx, _wz, elapsed) => {
@@ -346,7 +336,6 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   cattail_hollow: {
     id: 'cattail_hollow',
-    name: 'Cattail Hollow',
     signatureProp: 'hollow_stump',
     dragMul: 1.0,
     currentVector: (_wx, _wz, _elapsed) => ({ vx: 0, vz: 0 }),
