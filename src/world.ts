@@ -111,13 +111,13 @@ export const BOATHOUSE_LAYOUT = {
   cabinZ: -182,
   pierX: -129,
   pierZ: -127,
-  slipX: -68,
-  slipZ: -70,
-  slipRadius: 62,
+  slipX: -54,
+  slipZ: -56,
+  slipRadius: 68,
   colliders: [
     { x: -192, z: -182, r: 56 },
     { x: -142, z: -140, r: 24 },
-    { x: -116, z: -114, r: 22 },
+    { x: -120, z: -118, r: 18 },
   ],
 } as const;
 

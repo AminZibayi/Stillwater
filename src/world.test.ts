@@ -46,6 +46,7 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
 
       const distSlip = Math.hypot(BOATHOUSE_LAYOUT.slipX - col.x, BOATHOUSE_LAYOUT.slipZ - col.z);
       expect(distSlip).toBeGreaterThan(col.r + BOAT_RADIUS);
+      expect(distSlip).toBeGreaterThan(col.r + 56);
     }
 
     const spawnToSlip = Math.hypot(BOATHOUSE_LAYOUT.slipX, BOATHOUSE_LAYOUT.slipZ);
