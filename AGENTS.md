@@ -17,7 +17,14 @@
 - Keep water shaders calm, broad, and watercolor-soft (no sharp crisscrossing wireframe/caustic grids).
 - Use true Canvas2D `createRadialGradient` textures (`src/textures.ts`) for glows and mist — never stacked hard-edged circles.
 - Ambient creatures (dragonflies, fish, frogs) live in chunk world space with calm, independent behavior (never tethered to follow the player); dragonflies may not spawn or perch on pads occupied by a frog.
-- Solid props (islands, stone lanterns) need both Rapier2D colliders and inclusion in `getActiveIslands()` steering avoidance; light floating props (wish lanterns) should be smoothly swept/pushed by the hull and wake without allowing the boat to pass through them.
+- Solid props (islands, stone lanterns) need both Rapier2D colliders and inclusion in `getActiveIslands()` steering avoidance; light floating or flexible props (wish lanterns, giant lotus petals/pads, reeds) must remain non-blocking, smoothly swept by hull/wake physics, proportioned to the game palette, and assigned accurate Y-sorted `zIndex` so the player does not awkwardly overlap them.
+- Keep mooring slips (`slipX`, `slipZ`) at least `col.r + 56` away from every pier/island collider so `applyIslandAvoidance` and pointer shoreline projection never deflect click-to-steer away from docking.
+
+## World, Map & Workflow Invariants
+- Treat the pond as a seamless closed-loop 12×6 rectangular torus (`[-6..5] × [-3..2]`); keep camera, Rapier bodies, VFX, audio, and navigation helpers (`toroidalDeltaX`/`toroidalDeltaZ`) wrap-consistent.
+- Keep the Sanctuary Chart strictly fog-of-war driven: discovered chunks reveal watercolor washes, dotted biome borders, piers, and lanterns accurately, and must never display a live player GPS marker.
+- Guard biome discovery announcements with an interior chunk margin (`isWellInsideChunk`) so boundary skimming never misses or flickers biome titles.
+- Land multi-phase work as small, atomic commits (one verified slice per commit), pause to summarize and ask for user feedback at phase boundaries, and prioritize design consistency across outfits, hulls, and UI.
 
 ## Verification
 - After changing shaders, visual rendering, lighting, or creature visuals, visually verify in Playwright (`browser_navigate` + `browser_console_messages` + `browser_take_screenshot`) before claiming the fix works — `typecheck`, `vitest`, and `vite build` alone cannot catch WebGPU bind-group black screens or visual regressions.
