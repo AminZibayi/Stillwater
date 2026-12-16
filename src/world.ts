@@ -3,25 +3,19 @@ import alea from 'alea';
 import { GlowFilter } from 'pixi-filters';
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { createNoise2D } from 'simplex-noise';
+import {
+  type BiomeDefinition,
+  type SignaturePropType,
+  getBiomeAt,
+  getBiomeAtWorld,
+  getBiomeCurrentAt,
+} from './biomes';
 import { type IslandObstacle, clamp, lerp } from './rowing';
 import { createRadialGlowTexture } from './textures';
 import { CHUNK_SIZE, ISO_SQUASH, type PondPalette, rgbToHex, worldToIso } from './theme';
 import type { WakeSample } from './vfx';
 
 const INK = 0x10161b;
-
-const LANDMARKS = [
-  'Whispering Reeds',
-  'Lantern Cove',
-  'Mossy Shallows',
-  'Willow Drift',
-  'Lotus Basin',
-  'Silver Bend',
-  'Quiet Marsh',
-  'Dragonfly Reach',
-  'Moonlit Inlet',
-  'Cattail Hollow',
-];
 
 export interface FrogState {
   present: boolean;
@@ -162,16 +156,29 @@ export interface WishLantern {
   lightPool: Sprite;
 }
 
+export interface BiomeSignatureProp {
+  type: SignaturePropType;
+  x: number;
+  z: number;
+  phase: number;
+  colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
+  container: Container;
+  gfx: Graphics;
+  lightPool?: Sprite;
+}
+
 export interface PondChunk {
   key: string;
   cx: number;
   cz: number;
   landmark: string;
+  biome: BiomeDefinition;
   depthContainer: Container;
   islands: Island[];
   pads: LilyPad[];
   reeds: ReedCluster[];
   lantern: StoneLantern;
+  signatureProp?: BiomeSignatureProp;
   fish: PondFish[];
   leaves: DriftingLeaf[];
   dragonflies: Dragonfly[];
@@ -229,8 +236,17 @@ export class PondWorld {
       }
       // Stone lanterns are solid objects — include them in steering/target avoidance
       out.push({ x: ch.lantern.x, z: ch.lantern.z, r: ch.lantern.r });
+      if (ch.signatureProp) {
+        for (const col of ch.signatureProp.colliders) {
+          out.push({ x: col.x, z: col.z, r: col.r });
+        }
+      }
     }
     return out;
+  }
+
+  public getBiomeAtBoat(boatX: number, boatZ: number): BiomeDefinition {
+    return getBiomeAtWorld(boatX, boatZ);
   }
 
   public spawnWishLantern(wx: number, wz: number): WishLantern {
@@ -382,6 +398,15 @@ export class PondWorld {
     if (physicsWorld && ch.lantern.body) {
       physicsWorld.removeRigidBody(ch.lantern.body);
     }
+    if (ch.signatureProp) {
+      ch.signatureProp.container.destroy({ children: true });
+      ch.signatureProp.lightPool?.destroy();
+      if (physicsWorld) {
+        for (const col of ch.signatureProp.colliders) {
+          if (col.body) physicsWorld.removeRigidBody(col.body);
+        }
+      }
+    }
   }
 
   private generateChunk(
@@ -394,6 +419,8 @@ export class PondWorld {
     const rng = alea(`chunk:${key}`);
     const ox = cx * CHUNK_SIZE;
     const oz = cz * CHUNK_SIZE;
+    const biome = getBiomeAt(cx, cz);
+    const weights = biome.entityWeights;
 
     // 1. Subtle 10-point organic quadratic-bezier depth clouds (cached as GPU texture)
     const depthContainer = new Container();
@@ -428,10 +455,16 @@ export class PondWorld {
     const islands: Island[] = [];
     const makeIsland = (x: number, z: number, r: number): void => {
       const pts: { x: number; y: number }[] = [];
-      for (let k = 0; k < 12; k++) {
-        const a = (k / 12) * Math.PI * 2;
-        const wob = 0.84 + rng() * 0.3;
-        pts.push({ x: Math.cos(a) * r * wob, y: Math.sin(a) * r * ISO_SQUASH * wob });
+      const xStretch = biome.id === 'whispering_reeds' ? 1.42 : 1;
+      const zStretch = biome.id === 'whispering_reeds' ? 0.68 : 1;
+      const pointCount = biome.id === 'moonlit_inlet' ? 9 : 12;
+      for (let k = 0; k < pointCount; k++) {
+        const a = (k / pointCount) * Math.PI * 2;
+        const wob = (biome.id === 'moonlit_inlet' ? 0.74 : 0.84) + rng() * 0.3;
+        pts.push({
+          x: Math.cos(a) * r * xStretch * wob,
+          y: Math.sin(a) * r * ISO_SQUASH * zStretch * wob,
+        });
       }
       const rocks = Array.from({ length: 2 + Math.floor(rng() * 2) }, () => ({
         dx: (rng() - 0.5) * r * 0.85,
@@ -464,17 +497,22 @@ export class PondWorld {
     if (cx === 0 && cz === 0) {
       makeIsland(340, -210, 58);
     }
-    for (let i = 0; i < 2; i++) {
+    const islandCount = Math.max(1, Math.round(2 * weights.islands));
+    for (let i = 0; i < islandCount; i++) {
       const x = ox + 150 + rng() * (CHUNK_SIZE - 300);
       const z = oz + 150 + rng() * (CHUNK_SIZE - 300);
-      if (Math.hypot(x, z) < 220) continue;
+      if (Math.hypot(x, z) < 240) continue;
+      if (cx === 0 && cz === 0 && Math.hypot(x + 155, z + 145) < 220) continue;
       if (cx === 0 && cz === 0 && Math.hypot(x - 340, z + 210) < 180) continue;
-      makeIsland(x, z, 42 + rng() * 28);
+      if (islands.some((isl) => Math.hypot(x - isl.x, z - isl.z) < isl.r + 125)) continue;
+      makeIsland(x, z, 40 + rng() * 26);
     }
 
-    // 3. Restrained, well-spaced notched lily pad clusters (4 per chunk for generous negative space)
+    // 3. Biome-weighted notched lily pad clusters
     const pads: LilyPad[] = [];
-    for (let c = 0; c < 4; c++) {
+    const padClusterCount = Math.max(1, Math.round(4 * weights.lilyPads));
+    const frogChance = clamp(0.42 * weights.frogs, 0.05, 0.85);
+    for (let c = 0; c < padClusterCount; c++) {
       const cxp = ox + 110 + rng() * (CHUNK_SIZE - 220);
       const czp = oz + 110 + rng() * (CHUNK_SIZE - 220);
       const n = 2 + Math.floor(rng() * 2);
@@ -482,6 +520,7 @@ export class PondWorld {
         const px = cxp + (rng() - 0.5) * 68;
         const pz = czp + (rng() - 0.5) * 56;
         if (islands.some((isl) => Math.hypot(px - isl.x, pz - isl.z) < isl.r + 28)) continue;
+        if (cx === 0 && cz === 0 && Math.hypot(px + 155, pz + 145) < 130) continue;
 
         const container = new Container();
         const gfx = new Graphics();
@@ -489,7 +528,7 @@ export class PondWorld {
         container.zIndex = Math.round(pz);
         this.entityLayer.addChild(container);
 
-        const hasFrog = i === 1 && rng() < 0.48;
+        const hasFrog = i === 1 && rng() < frogChance;
         pads.push({
           x: px,
           z: pz,
@@ -499,7 +538,7 @@ export class PondWorld {
           vz: 0,
           r: 14 + rng() * 8,
           notchAngle: rng() * Math.PI * 2,
-          hasLotus: i === 0 && rng() < 0.42,
+          hasLotus: rng() < weights.lotusChance,
           frog: hasFrog
             ? {
                 present: true,
@@ -528,17 +567,20 @@ export class PondWorld {
       }
     }
 
-    // 4. Wispy ultra-thin swaying cattail reed clusters (5 per chunk)
+    // 4. Biome-weighted swaying cattail reed clusters
     const reeds: ReedCluster[] = [];
-    for (let r = 0; r < 5; r++) {
+    const reedCount = Math.round(5 * weights.reeds);
+    for (let r = 0; r < reedCount; r++) {
       const rx = ox + 85 + rng() * (CHUNK_SIZE - 170);
       const rz = oz + 85 + rng() * (CHUNK_SIZE - 170);
+      if (cx === 0 && cz === 0 && Math.hypot(rx + 155, rz + 145) < 130) continue;
+      if (islands.some((isl) => Math.hypot(rx - isl.x, rz - isl.z) < isl.r + 18)) continue;
       const count = 3 + Math.floor(rng() * 3);
       const stalks = Array.from({ length: count }, (_, idx) => ({
         dx: (idx - count * 0.5) * 4.8 + (rng() - 0.5) * 2.2,
         h: 22 + rng() * 14,
         lean: (rng() - 0.5) * 7,
-        hasCattail: idx % 2 === 0 || rng() < 0.45,
+        hasCattail: rng() < weights.cattailRatio,
       }));
       const container = new Container();
       const gfx = new Graphics();
@@ -585,8 +627,9 @@ export class PondWorld {
     lightPool.alpha = 0;
     this.lightLayer.addChild(lightPool);
 
-    // 6. Readable silhouetted pond fish (6 per chunk!)
-    const fish: PondFish[] = Array.from({ length: 6 }, () => {
+    // 6. Biome-weighted silhouetted pond fish
+    const fishCount = Math.max(2, Math.round(6 * weights.fish));
+    const fish: PondFish[] = Array.from({ length: fishCount }, () => {
       const fx = ox + 100 + rng() * (CHUNK_SIZE - 200);
       const fz = oz + 100 + rng() * (CHUNK_SIZE - 200);
       const a = rng() * Math.PI * 2;
@@ -614,8 +657,9 @@ export class PondWorld {
       };
     });
 
-    // 7. Tiny drifting autumn leaves
-    const leaves: DriftingLeaf[] = Array.from({ length: 4 }, () => ({
+    // 7. Biome-weighted drifting leaves
+    const leafCount = Math.max(2, Math.round(4 * weights.leaves));
+    const leaves: DriftingLeaf[] = Array.from({ length: leafCount }, () => ({
       x: ox + rng() * CHUNK_SIZE,
       z: oz + rng() * CHUNK_SIZE,
       vx: 2.8 + rng() * 3.5,
@@ -632,7 +676,7 @@ export class PondWorld {
     const freePadIndices = pads
       .map((p, idx) => (!p.frog?.present ? idx : -1))
       .filter((idx) => idx >= 0);
-    const dfCount = 2 + Math.floor(rng() * 2);
+    const dfCount = Math.max(1, Math.round(2.5 * weights.dragonflies));
     const dragonflies: Dragonfly[] = Array.from({ length: dfCount }, (_, i) => {
       const preferredPad =
         lotusIndices.length > 0
@@ -666,13 +710,26 @@ export class PondWorld {
       };
     });
 
+    // 9. Biome signature landmark prop (with Rapier2D collider & navigation parity)
+    const signatureProp = this.createSignatureProp(
+      biome.signatureProp,
+      ox,
+      oz,
+      isOrigin,
+      lanX,
+      lanZ,
+      islands,
+      rng,
+      rapier,
+      physicsWorld,
+    );
+
     return {
       key,
       cx,
       cz,
-      landmark: isOrigin
-        ? 'Lantern Cove'
-        : LANDMARKS[Math.abs(cx * 7 + cz * 13) % LANDMARKS.length],
+      landmark: biome.name,
+      biome,
       depthContainer,
       islands,
       pads,
@@ -692,6 +749,7 @@ export class PondWorld {
         glow,
         lightPool,
       },
+      signatureProp,
       fish,
       leaves,
       dragonflies,
@@ -884,10 +942,11 @@ export class PondWorld {
     const rippleHex = rgbToHex(palette.ripple);
 
     for (const ch of this.chunks.values()) {
-      // Drifting autumn leaves
+      // Drifting leaves carried gently by biome current
       for (const lf of ch.leaves) {
-        lf.x += (lf.vx + Math.sin(nowSec * 0.7 + lf.rot) * 2.5) * dt;
-        lf.z += (lf.vz + Math.cos(nowSec * 0.6 + lf.rot) * 1.8) * dt;
+        const lCur = getBiomeCurrentAt(lf.x, lf.z, nowSec);
+        lf.x += (lf.vx + lCur.vx * 0.45 + Math.sin(nowSec * 0.7 + lf.rot) * 2.5) * dt;
+        lf.z += (lf.vz + lCur.vz * 0.45 + Math.cos(nowSec * 0.6 + lf.rot) * 1.8) * dt;
         lf.rot += lf.rotSpeed * dt;
         if (!isVisible(lf.x, lf.z)) continue;
         const iso = worldToIso(lf.x, lf.z);
@@ -1390,6 +1449,16 @@ export class PondWorld {
           }
         }
       }
+
+      if (ch.signatureProp) {
+        this.renderSignatureProp(
+          ch.signatureProp,
+          nowSec,
+          isVisible(ch.signatureProp.x, ch.signatureProp.z),
+          palette,
+          lanternGlowMul,
+        );
+      }
     }
 
     // 3. Floating Paper Wish Lanterns with fluid boat sweep/push & solid collision separation
@@ -1398,9 +1467,10 @@ export class PondWorld {
       const wl = this.wishLanterns[i];
       wl.age += dt;
 
-      // Soft ambient current + gentle decay of boat-imparted sweep velocity
-      const baseVx = 4.5 + Math.sin(nowSec * 0.65 + wl.phase) * 2.5;
-      const baseVz = -2.0 + Math.cos(nowSec * 0.55 + wl.phase) * 2.0;
+      // Biome water current + gentle decay of boat-imparted sweep velocity
+      const wlCur = getBiomeCurrentAt(wl.x, wl.z, nowSec);
+      const baseVx = 1.8 + wlCur.vx * 0.55 + Math.sin(nowSec * 0.65 + wl.phase) * 2.2;
+      const baseVz = -0.8 + wlCur.vz * 0.55 + Math.cos(nowSec * 0.55 + wl.phase) * 1.8;
       wl.vx = lerp(wl.vx, baseVx, Math.min(1, dt * 1.4));
       wl.vz = lerp(wl.vz, baseVz, Math.min(1, dt * 1.4));
 
@@ -1784,6 +1854,243 @@ export class PondWorld {
         g.circle(cx + ca * 5.1, cy + sa * 5.1, 1.35)
           .fill(dfHex)
           .stroke({ width: 0.75, color: INK, alpha: 0.75 });
+      }
+    }
+  }
+
+  private createSignatureProp(
+    type: SignaturePropType,
+    ox: number,
+    oz: number,
+    isOrigin: boolean,
+    lanX: number,
+    lanZ: number,
+    islands: Island[],
+    rng: () => number,
+    rapier: typeof RAPIER | null,
+    physicsWorld: RAPIER.World | null,
+  ): BiomeSignatureProp | undefined {
+    let px = ox + CHUNK_SIZE * 0.5;
+    let pz = oz + CHUNK_SIZE * 0.5;
+    let placed = false;
+
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const candX = isOrigin && attempt === 0 ? 195 : ox + 210 + rng() * (CHUNK_SIZE - 420);
+      const candZ = isOrigin && attempt === 0 ? 165 : oz + 210 + rng() * (CHUNK_SIZE - 420);
+      if (isOrigin && Math.hypot(candX, candZ) < 210) continue;
+      if (isOrigin && Math.hypot(candX + 155, candZ + 145) < 240) continue;
+      if (Math.hypot(candX - lanX, candZ - lanZ) < 115) continue;
+      if (islands.some((isl) => Math.hypot(candX - isl.x, candZ - isl.z) < isl.r + 75)) continue;
+      px = candX;
+      pz = candZ;
+      placed = true;
+      break;
+    }
+    if (!placed) return undefined;
+
+    const container = new Container();
+    const gfx = new Graphics();
+    container.addChild(gfx);
+    if (type === 'willow_canopy') {
+      this.airLayer.addChild(container);
+    } else {
+      container.zIndex = Math.round(pz);
+      this.entityLayer.addChild(container);
+    }
+
+    const colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[] = [];
+    const addCollider = (cx: number, cz: number, r: number): void => {
+      let body: RAPIER.RigidBody | undefined;
+      if (rapier && physicsWorld) {
+        body = physicsWorld.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(cx, cz));
+        physicsWorld.createCollider(rapier.ColliderDesc.ball(r), body);
+      }
+      colliders.push({ x: cx, z: cz, r, body });
+    };
+
+    if (type === 'mirror_torii') {
+      addCollider(px - 28, pz, 11);
+      addCollider(px + 28, pz, 11);
+    } else if (type !== 'willow_canopy') {
+      const radii: Record<Exclude<SignaturePropType, 'willow_canopy' | 'mirror_torii'>, number> = {
+        wind_chime_post: 16,
+        shrine_plinth: 22,
+        offering_rock: 24,
+        giant_lotus_altar: 20,
+        bell_buoy: 16,
+        ruined_boardwalk: 24,
+        sun_cairn: 18,
+        hollow_stump: 22,
+      };
+      addCollider(px, pz, radii[type]);
+    }
+
+    let lightPool: Sprite | undefined;
+    if (
+      type === 'giant_lotus_altar' ||
+      type === 'hollow_stump' ||
+      type === 'shrine_plinth' ||
+      type === 'mirror_torii'
+    ) {
+      lightPool = new Sprite(this.glowPoolTex);
+      lightPool.anchor.set(0.5);
+      lightPool.blendMode = 'add';
+      lightPool.scale.set(1.85, 1.2);
+      lightPool.alpha = 0.24;
+      this.lightLayer.addChild(lightPool);
+    }
+
+    return { type, x: px, z: pz, phase: rng() * Math.PI * 2, colliders, container, gfx, lightPool };
+  }
+
+  private renderSignatureProp(
+    prop: BiomeSignatureProp,
+    nowSec: number,
+    vis: boolean,
+    palette: PondPalette,
+    lanternGlowMul: number,
+  ): void {
+    prop.container.visible = vis;
+    if (prop.lightPool) prop.lightPool.visible = vis;
+    if (!vis) return;
+
+    const iso = worldToIso(prop.x, prop.z);
+    prop.container.position.set(iso.x, iso.y);
+    if (prop.type !== 'willow_canopy') {
+      prop.container.zIndex = Math.round(prop.z);
+    }
+    const g = prop.gfx;
+    g.clear();
+
+    const rippleHex = rgbToHex(palette.ripple);
+    const reedHex = rgbToHex(palette.reedStem);
+    const mossHex = rgbToHex(palette.bankMoss);
+    const lilyHex = rgbToHex(palette.lily);
+    const lotusHex = rgbToHex(palette.lotus);
+    const lotusInnerHex = rgbToHex(palette.lotusInner);
+    const lanHex = rgbToHex(palette.lanternGlow);
+    const sway = Math.sin(nowSec * 1.5 + prop.phase) * 2.8;
+
+    if (prop.lightPool) {
+      prop.lightPool.position.set(iso.x, iso.y - 8);
+      prop.lightPool.tint = prop.type === 'mirror_torii' ? rgbToHex(palette.waveStroke) : lanHex;
+      prop.lightPool.alpha = (0.2 + Math.sin(nowSec * 1.8 + prop.phase) * 0.04) * lanternGlowMul;
+    }
+
+    switch (prop.type) {
+      case 'wind_chime_post': {
+        g.ellipse(0, 2, 16, 7).stroke({ width: 0.9, color: rippleHex, alpha: 0.35 });
+        for (const dx of [-7, 0, 7]) {
+          g.moveTo(dx, 2)
+            .quadraticCurveTo(dx + sway * 0.4, -15, dx + sway, -30)
+            .stroke({ width: 1.7, color: reedHex, cap: 'round' });
+          g.roundRect(dx + sway - 1.6, -24, 3.2, 8.5, 1)
+            .fill(0xd6c39a)
+            .stroke({ width: 0.95, color: INK });
+        }
+        break;
+      }
+      case 'shrine_plinth': {
+        g.ellipse(0, 2, 24, 13).stroke({ width: 1.0, color: rippleHex, alpha: 0.35 });
+        g.ellipse(0, 0, 19, 10)
+          .fill({ color: 0x3b4752, alpha: 0.85 })
+          .stroke({ width: 1.35, color: INK });
+        g.ellipse(0, -4, 12, 6.5).fill(mossHex).stroke({ width: 1.2, color: INK });
+        g.roundRect(-5, -13, 10, 9, 1.5).fill(0x525e68).stroke({ width: 1.2, color: INK });
+        break;
+      }
+      case 'offering_rock': {
+        g.ellipse(0, 2, 23, 12.5).stroke({ width: 1.0, color: rippleHex, alpha: 0.32 });
+        g.ellipse(0, 0, 20, 10.5).fill(0x4b565e).stroke({ width: 1.45, color: INK });
+        g.ellipse(-2, -4.5, 14, 7.2).fill(mossHex).stroke({ width: 1.15, color: INK });
+        g.ellipse(3, -5, 5, 2.6).fill(0x3a434a).stroke({ width: 0.95, color: INK });
+        break;
+      }
+      case 'willow_canopy': {
+        const breeze = Math.sin(nowSec * 1.1 + prop.phase) * 5;
+        for (let i = -4; i <= 4; i++) {
+          const bx = i * 9;
+          const by = -44 + Math.abs(i) * 2.2;
+          g.moveTo(bx, by)
+            .quadraticCurveTo(bx + breeze * 0.5, by + 20, bx + breeze + i * 1.2, by + 40)
+            .stroke({ width: 1.5, color: mossHex, alpha: 0.72, cap: 'round' });
+          g.ellipse(bx + breeze * 0.65, by + 22, 3.5, 1.8).fill({ color: lilyHex, alpha: 0.55 });
+        }
+        break;
+      }
+      case 'giant_lotus_altar': {
+        g.ellipse(0, 2, 26, 15).fill(lilyHex).stroke({ width: 1.35, color: INK });
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + nowSec * 0.04;
+          g.ellipse(Math.cos(a) * 10, -3 + Math.sin(a) * 5.2, 7.5, 4.0)
+            .fill(lotusHex)
+            .stroke({ width: 1.05, color: INK });
+        }
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2 + 0.3;
+          g.ellipse(Math.cos(a) * 5, -5.5 + Math.sin(a) * 2.8, 4.6, 2.6)
+            .fill(lotusInnerHex)
+            .stroke({ width: 0.95, color: INK });
+        }
+        g.circle(0, -6.5, 3.2).fill(0xf4d272).stroke({ width: 0.9, color: INK });
+        break;
+      }
+      case 'bell_buoy': {
+        const tilt = Math.sin(nowSec * 2.0 + prop.phase) * 2.4;
+        g.ellipse(0, 2, 15, 7.5).stroke({ width: 1.0, color: rippleHex, alpha: 0.38 });
+        g.ellipse(0, 0, 12, 6.2).fill(0x7c5338).stroke({ width: 1.35, color: INK });
+        g.moveTo(-6, -1)
+          .lineTo(tilt, -22)
+          .lineTo(6, -1)
+          .stroke({ width: 1.4, color: INK, join: 'round' });
+        g.circle(tilt, -14, 3.2).fill(0xd8a852).stroke({ width: 1.05, color: INK });
+        break;
+      }
+      case 'ruined_boardwalk': {
+        g.ellipse(0, 2, 26, 13).stroke({ width: 0.95, color: rippleHex, alpha: 0.3 });
+        for (let i = -2; i <= 2; i++) {
+          const px = i * 9;
+          const pz = (i % 2) * 3;
+          g.roundRect(px - 2.2, pz - 14, 4.4, 15, 1)
+            .fill(0x5c4738)
+            .stroke({ width: 1.15, color: INK });
+        }
+        g.roundRect(-20, -6, 38, 5, 1.5).fill(0x6e5442).stroke({ width: 1.2, color: INK });
+        break;
+      }
+      case 'sun_cairn': {
+        g.ellipse(0, 2, 18, 9).stroke({ width: 0.95, color: rippleHex, alpha: 0.35 });
+        g.ellipse(0, 0, 14, 7.2).fill(0x525d66).stroke({ width: 1.35, color: INK });
+        g.ellipse(0, -5.5, 9.5, 4.6).fill(0x64707a).stroke({ width: 1.2, color: INK });
+        g.ellipse(0, -10.5, 6.2, 3.2).fill(0x76838d).stroke({ width: 1.1, color: INK });
+        g.ellipse(0, -14.5, 3.5, 2.0).fill(0x8896a0).stroke({ width: 1.0, color: INK });
+        break;
+      }
+      case 'mirror_torii': {
+        g.ellipse(0, 2, 24, 11).stroke({ width: 0.95, color: rippleHex, alpha: 0.38 });
+        for (const px of [-24, 24]) {
+          g.roundRect(px - 3.5, -34, 7, 36, 1.5)
+            .fill(0x3a434c)
+            .stroke({ width: 1.35, color: INK });
+        }
+        g.roundRect(-30, -28, 60, 4.5, 1.5).fill(0x4b555f).stroke({ width: 1.25, color: INK });
+        g.moveTo(-34, -35)
+          .quadraticCurveTo(0, -39, 34, -35)
+          .lineTo(31, -31)
+          .quadraticCurveTo(0, -34, -31, -31)
+          .closePath()
+          .fill(0x323b44)
+          .stroke({ width: 1.35, color: INK });
+        break;
+      }
+      case 'hollow_stump': {
+        g.ellipse(0, 2, 22, 11).stroke({ width: 0.95, color: rippleHex, alpha: 0.32 });
+        g.ellipse(0, 0, 18, 9.5).fill(0x5d4534).stroke({ width: 1.4, color: INK });
+        g.roundRect(-12, -16, 24, 17, 4).fill(0x6c513d).stroke({ width: 1.35, color: INK });
+        g.ellipse(0, -15.5, 11, 5.2).fill(0x463327).stroke({ width: 1.2, color: INK });
+        g.ellipse(0, -15, 5.5, 2.6).fill({ color: lanHex, alpha: 0.72 });
+        g.ellipse(-10, -4, 6, 3).fill(mossHex).stroke({ width: 0.95, color: INK });
+        break;
       }
     }
   }
