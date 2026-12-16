@@ -100,6 +100,12 @@ export class PondAudioEngine {
 
   private hullFilter!: Tone.Filter;
   private hullGain!: Tone.Gain;
+  private motorOsc1!: Tone.Oscillator;
+  private motorOsc2!: Tone.Oscillator;
+  private motorFilter!: Tone.Filter;
+  private motorGain!: Tone.Gain;
+  private washFilter!: Tone.Filter;
+  private washGain!: Tone.Gain;
   private rainGain!: Tone.Gain;
   private rainFilter!: Tone.Filter;
   private rainBaffled = false;
@@ -234,6 +240,20 @@ export class PondAudioEngine {
       this.hullGain,
     );
     new Tone.Noise('pink').connect(this.hullFilter).start();
+
+    // Whisper-quiet electric propulsion synth (Quiet Launch)
+    this.motorGain = new Tone.Gain(0).connect(this.waterBus);
+    this.motorFilter = new Tone.Filter({ type: 'lowpass', frequency: 140, Q: 1.0 }).connect(
+      this.motorGain,
+    );
+    this.motorOsc1 = new Tone.Oscillator(65, 'sine').connect(this.motorFilter).start();
+    this.motorOsc2 = new Tone.Oscillator(97.5, 'triangle').connect(this.motorFilter).start();
+
+    this.washGain = new Tone.Gain(0).connect(this.waterBus);
+    this.washFilter = new Tone.Filter({ type: 'bandpass', frequency: 520, Q: 0.9 }).connect(
+      this.washGain,
+    );
+    new Tone.Noise('pink').connect(this.washFilter).start();
 
     // Living pond ambience: gentle filtered breeze through reeds
     this.breezeGain = new Tone.Gain(0.025).connect(this.natureBus);
@@ -611,5 +631,25 @@ export class PondAudioEngine {
     const v = this.splashPool[this.splashIdx++ % this.splashPool.length];
     this.positionPanner(v.panner, wx, wz);
     v.synth.triggerAttackRelease('16n');
+  }
+
+  /** Smoothly drives the Quiet Launch whisper-quiet electric propulsion synth and stern prop-wash bed. */
+  public updateMotor(throttle: number, active: boolean): void {
+    if (!this.initialized || !this.enabled) return;
+
+    const clamped = Math.max(0, Math.min(1, throttle));
+    if (active && clamped > 0.05) {
+      const fundamental = 65 + clamped * 24;
+      this.motorOsc1.frequency.rampTo(fundamental, 0.18);
+      this.motorOsc2.frequency.rampTo(fundamental * 1.5, 0.18);
+      this.motorFilter.frequency.rampTo(140 + clamped * 220, 0.18);
+      this.motorGain.gain.rampTo(0.025 + clamped * 0.055, 0.18);
+      this.washFilter.frequency.rampTo(420 + clamped * 320, 0.18);
+      this.washGain.gain.rampTo(clamped * 0.048, 0.18);
+    } else {
+      this.motorFilter.frequency.rampTo(95, 0.8);
+      this.motorGain.gain.rampTo(0, 0.8);
+      this.washGain.gain.rampTo(0, 0.8);
+    }
   }
 }
