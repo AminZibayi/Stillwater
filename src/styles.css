@@ -134,6 +134,19 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+.mooring-pill {
+  margin-top: 4px;
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 0.78rem;
+  color: var(--lantern);
+  letter-spacing: 0.01em;
+}
+
+.mooring-pill.hidden {
+  display: none;
+}
+
 .top-controls,
 .bottom-actions {
   display: flex;
@@ -497,6 +510,29 @@ body,
   font-size: 0.69rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.sheet-footer {
+  border-top: 1px solid var(--hairline);
+  padding-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.reset-journey-btn {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  color: var(--text-muted);
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.reset-journey-btn:hover {
+  color: var(--accent);
 }
 
 /* Quiet Field Guide & Botanical Tally */

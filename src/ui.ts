@@ -1,6 +1,6 @@
 import gsap from 'gsap';
 import type { VolumeChannel } from './audio';
-import { type RGB, THEMES, type TimeOfDay, type WeatherMode } from './theme';
+import type { RGB, TimeOfDay, WeatherMode } from './theme';
 
 export interface HudCallbacks {
   onToggleAutoDrift: () => boolean;
@@ -11,6 +11,7 @@ export interface HudCallbacks {
   onChangeVolume: (channel: VolumeChannel, value: number) => void;
   onRingChime: () => void;
   onReleaseWishLantern: () => void;
+  onResetJourney?: () => void;
 }
 
 export interface PondJournalStats {
@@ -46,6 +47,10 @@ export class HudController {
   private readonly btnWishLantern = document.getElementById('btnWishLantern') as HTMLButtonElement;
   private readonly zenRestoreBtn = document.getElementById('zenRestoreBtn') as HTMLButtonElement;
   private readonly dayCycleToggle = document.getElementById('dayCycleToggle') as HTMLButtonElement;
+  private readonly resetJourneyBtn = document.getElementById(
+    'resetJourneyBtn',
+  ) as HTMLButtonElement;
+  private readonly mooringPill = document.getElementById('mooringPill') as HTMLElement;
 
   private readonly statFrogs = document.getElementById('statFrogs') as HTMLElement;
   private readonly statFish = document.getElementById('statFish') as HTMLElement;
@@ -181,6 +186,12 @@ export class HudController {
         }
       });
     }
+
+    this.resetJourneyBtn.addEventListener('click', () => {
+      if (window.confirm('Allow the current to wash your journal clean?')) {
+        this.cb.onResetJourney?.();
+      }
+    });
   }
 
   public setAutoDriftActive(active: boolean): void {
@@ -199,7 +210,20 @@ export class HudController {
     for (const b of timeBtns) {
       b.classList.toggle('active', b.dataset.time === time);
     }
-    this.biomeLabel.textContent = THEMES[time].name;
+  }
+
+  public updateBiomeLabel(name: string): void {
+    this.biomeLabel.textContent = name;
+  }
+
+  public setMooringStatus(label: string | null): void {
+    if (label) {
+      this.mooringPill.textContent = label;
+      this.mooringPill.classList.remove('hidden');
+    } else {
+      this.mooringPill.textContent = '';
+      this.mooringPill.classList.add('hidden');
+    }
   }
 
   public updateVignette(rgb: RGB, strength: number): void {

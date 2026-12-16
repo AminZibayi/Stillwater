@@ -2,7 +2,9 @@ import RAPIER from '@dimforge/rapier2d-compat';
 import { Application, Container, Sprite, Texture } from 'pixi.js';
 import { PondAtmosphere } from './atmosphere';
 import { PondAudioEngine } from './audio';
+import { getBiomeAtWorld, getBiomeCurrentAt, getBiomeDragAt } from './biomes';
 import { BoatRenderer } from './boatRenderer';
+import { addUnique, loadSave, resetSave, saveState } from './persistence';
 import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
 import {
   THEMES,
@@ -39,8 +41,10 @@ async function bootstrap(): Promise<void> {
   await RAPIER.init();
   const physicsWorld = new RAPIER.World({ x: 0, y: 0 });
 
-  // Core game systems
+  // Core game systems & persisted journey state
+  const save = loadSave();
   const world = new PondWorld();
+  world.hydrateSavedState(save.litSanctuaries, save.discoveredChunks, save.boathouseRestored);
   const boat = new BoatSimulation();
   boat.attachRapierBody(RAPIER, physicsWorld);
 
@@ -87,10 +91,18 @@ async function bootstrap(): Promise<void> {
   const palette = currentTheme.palette;
 
   const journal: PondJournalStats = {
-    frogsLeaped: 0,
-    fishBreached: 0,
-    dragonfliesPerched: 0,
-    wishLanterns: 0,
+    frogsLeaped: save.stats.frogsLeaped,
+    fishBreached: save.stats.fishBreached,
+    dragonfliesPerched: save.stats.dragonfliesPerched,
+    wishLanterns: save.stats.wishLanternsReleased,
+  };
+
+  const persistNow = (): void => {
+    save.stats.frogsLeaped = journal.frogsLeaped;
+    save.stats.fishBreached = journal.fishBreached;
+    save.stats.dragonfliesPerched = journal.dragonfliesPerched;
+    save.stats.wishLanternsReleased = journal.wishLanterns;
+    saveState(save);
   };
 
   let clickTarget: { x: number; z: number } | null = null;
@@ -99,18 +111,24 @@ async function bootstrap(): Promise<void> {
   let camX = 0;
   let camZ = 0;
   let bumpCooldown = 0;
+  let lastBiomeId = getBiomeAtWorld(boat.x, boat.z).id;
+  let wasMoored = false;
+  let autosaveTimer = 10;
 
   const worldCallbacks: WorldCallbacks = {
     onLanternLit: (lan) => {
       vfx.spawnChimePulse(lan.x, lan.z, rgbToHex(palette.lanternGlow));
       audio.playChime(lan.x, lan.z, lan.pitchIdx);
       hud.updateSanctuaries(world.litSanctuaries.size);
+      addUnique(save.litSanctuaries, lan.id);
+      persistNow();
     },
     onFrogLeap: (wx, wz) => {
       vfx.spawnBladeSplash(wx, wz, 0, -1, 4, 0.72);
       audio.playSplash(wx, wz);
       journal.frogsLeaped++;
       hud.updateJournal(journal);
+      persistNow();
     },
     onFrogCroak: (wx, wz) => {
       vfx.spawnRipple(wx, wz, 22, 0.9, 1.1, 0.55);
@@ -121,6 +139,10 @@ async function bootstrap(): Promise<void> {
       audio.playSplash(wx, wz);
       journal.fishBreached++;
       hud.updateJournal(journal);
+      if (weather === 'rain') {
+        save.stats.rainFishBreached++;
+      }
+      persistNow();
     },
     onFishSplash: (wx, wz) => {
       vfx.spawnBladeSplash(wx, wz, 0, -1, 5, 0.85);
@@ -132,6 +154,7 @@ async function bootstrap(): Promise<void> {
     onDragonflyPerch: () => {
       journal.dragonfliesPerched++;
       hud.updateJournal(journal);
+      persistNow();
     },
     onWishLanternReclaim: (lx, lz) => {
       if (boat.startLanternReclaim(lx, lz)) {
@@ -179,8 +202,14 @@ async function bootstrap(): Promise<void> {
     onChangeVolume: (ch, val) => audio.setVolume(ch, val),
     onRingChime: triggerChime,
     onReleaseWishLantern: releaseWishLantern,
+    onResetJourney: () => {
+      resetSave();
+      window.location.reload();
+    },
   });
   hud.updateSanctuaries(world.litSanctuaries.size);
+  hud.updateJournal(journal);
+  hud.updateBiomeLabel(getBiomeAtWorld(boat.x, boat.z).name);
   hud.setAudioActive(true);
   void audio.startByDefault().then((on) => {
     hud.setAudioActive(on);
@@ -337,6 +366,29 @@ async function bootstrap(): Promise<void> {
     }
 
     const activeIslands = world.getActiveIslands();
+    const biome = getBiomeAtWorld(boat.x, boat.z);
+    const biomeCurrent = getBiomeCurrentAt(boat.x, boat.z, elapsed);
+    const biomeDrag = getBiomeDragAt(boat.x, boat.z);
+    const nearestPier = world.getNearestMooringPier(boat.x, boat.z);
+    const preSpeed = Math.hypot(boat.vx, boat.vz);
+    const moored = Boolean(nearestPier?.inSlip && mag < 0.08 && !boat.autoDrift && preSpeed < 42);
+
+    if (moored && !wasMoored && nearestPier) {
+      hud.setMooringStatus(`Moored · ${nearestPier.name}`);
+      persistNow();
+    } else if (!moored && wasMoored) {
+      hud.setMooringStatus(null);
+    }
+    wasMoored = moored;
+
+    if (biome.id !== lastBiomeId) {
+      lastBiomeId = biome.id;
+      hud.updateBiomeLabel(biome.name);
+      if (addUnique(save.discoveredBiomes, biome.name)) {
+        hud.showDiscovery(biome.name);
+      }
+      persistNow();
+    }
 
     // Step boat biomechanics + tangential island avoidance + Rapier2D physics & lantern ritual
     boat.step(
@@ -363,12 +415,19 @@ async function bootstrap(): Promise<void> {
           audio.playChime(wx, wz, 5 + (journal.wishLanterns % 4));
           journal.wishLanterns++;
           hud.updateJournal(journal);
+          persistNow();
         },
         onLanternReclaimed: () => {
           audio.playChime(boat.x, boat.z, 7);
         },
       },
       activeIslands,
+      {
+        currentVx: biomeCurrent.vx,
+        currentVz: biomeCurrent.vz,
+        dragMul: biomeDrag,
+        moored,
+      },
     );
     physicsWorld.timestep = dt;
     physicsWorld.step();
@@ -389,7 +448,15 @@ async function bootstrap(): Promise<void> {
 
     // Stream endless pond chunks & update per-entity Z-sorted world + upper horizon bank
     world.ensureChunks(boat.x, boat.z, RAPIER, physicsWorld, (landmark) => {
-      hud.showDiscovery(landmark);
+      for (const k of world.discovered) {
+        addUnique(save.discoveredChunks, k);
+      }
+      if (addUnique(save.discoveredBiomes, landmark)) {
+        hud.showDiscovery(landmark);
+      } else {
+        hud.updateBiomeLabel(landmark);
+      }
+      persistNow();
     });
 
     world.updateAndRender(
@@ -469,6 +536,23 @@ async function bootstrap(): Promise<void> {
     const speed = Math.hypot(boat.vx, boat.vz);
     audio.update(dt, boat.x, boat.z, speed, weather);
     hud.updateTelemetry(boat.x, boat.z, boat.heading, speed);
+
+    const stepDistM = (speed * dt) / 10;
+    save.stats.totalDistanceM += stepDistM;
+    if (biome.id === 'silver_bend') {
+      save.stats.silverBendDistanceM += stepDistM;
+    }
+    if (speed < 10) {
+      save.stats.totalStillnessSec += dt;
+    }
+    if (weather === 'rain') {
+      save.stats.rainRowingSec += dt;
+    }
+    autosaveTimer -= dt;
+    if (autosaveTimer <= 0) {
+      autosaveTimer = 10;
+      persistNow();
+    }
 
     hudTimer -= dt;
     if (hudTimer <= 0) {
