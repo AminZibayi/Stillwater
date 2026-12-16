@@ -35,7 +35,6 @@ export interface ChartChunkCell {
   cx: number;
   cz: number;
   biomeId: BiomeId;
-  biomeName: string;
   tintRgb: [number, number, number];
   x: number;
   y: number;
@@ -55,7 +54,6 @@ export interface ChartBorderEdge {
 
 export interface ChartBiomeLabel {
   biomeId: BiomeId;
-  biomeName: string;
   x: number;
   y: number;
 }
@@ -72,7 +70,6 @@ export interface ChartPierPoint {
   kind: 'boathouse' | 'outpost';
   x: number;
   y: number;
-  label?: string;
 }
 
 export interface SanctuaryChartData {
@@ -257,7 +254,6 @@ function buildBiomeLabels(
     const pos = project(sumWorldX / count, sumWorldZ / count);
     labels.push({
       biomeId: start.biome.id,
-      biomeName: start.biome.name,
       x: pos.x,
       y: pos.y,
     });
@@ -351,7 +347,6 @@ export function buildSanctuaryChartData(save: StillwaterSaveV1): SanctuaryChartD
       kind: 'boathouse',
       x: boathousePos.x,
       y: boathousePos.y,
-      label: 'Origin Boathouse',
     },
   ];
 
@@ -362,7 +357,6 @@ export function buildSanctuaryChartData(save: StillwaterSaveV1): SanctuaryChartD
       cx: chunk.cx,
       cz: chunk.cz,
       biomeId: chunk.biome.id,
-      biomeName: chunk.biome.name,
       tintRgb: [chunk.biome.waterTint[0], chunk.biome.waterTint[1], chunk.biome.waterTint[2]],
       x: topLeft.x,
       y: topLeft.y,
@@ -377,7 +371,6 @@ export function buildSanctuaryChartData(save: StillwaterSaveV1): SanctuaryChartD
         kind: 'outpost',
         x: pierScreen.x,
         y: pierScreen.y,
-        label: 'Outpost Pier',
       });
     }
   }

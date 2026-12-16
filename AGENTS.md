@@ -24,7 +24,12 @@
 - Treat the pond as a seamless closed-loop 12×6 rectangular torus (`[-6..5] × [-3..2]`); keep camera, Rapier bodies, VFX, audio, and navigation helpers (`toroidalDeltaX`/`toroidalDeltaZ`) wrap-consistent.
 - Keep the Sanctuary Chart strictly fog-of-war driven: discovered chunks reveal watercolor washes, dotted biome borders, piers, and lanterns accurately, and must never display a live player GPS marker.
 - Guard biome discovery announcements with an interior chunk margin (`isWellInsideChunk`) so boundary skimming never misses or flickers biome titles.
-- Land multi-phase work as small, atomic commits (one verified slice per commit), pause to summarize and ask for user feedback at phase boundaries, and prioritize design consistency across outfits, hulls, and UI.
+- Pause to summarize and ask for user feedback at phase boundaries, and prioritize design consistency across outfits, hulls, and UI.
+
+## Git & Atomic Commits
+- Commit every change as small, **atomic commits**—one self-contained, verified logical slice per commit, keeping unrelated fixes, refactors, or features in separate commits.
+- Verify each slice passes `pnpm exec biome lint src`, `pnpm test`, and `pnpm run build` (plus Playwright verification when rendering, shaders, or UI change) before committing.
+- Use concise Conventional Commit messages (`feat(...)`, `fix(...)`, `refactor(...)`, `test(...)`, `chore(...)`) scoped to the slice (`input`, `ui`, `world`, `audio`, `shader`, etc.).
 
 ## Verification
 - After changing shaders, visual rendering, lighting, or creature visuals, visually verify in Playwright (`browser_navigate` + `browser_console_messages` + `browser_take_screenshot`) before claiming the fix works — `typecheck`, `vitest`, and `vite build` alone cannot catch WebGPU bind-group black screens or visual regressions.

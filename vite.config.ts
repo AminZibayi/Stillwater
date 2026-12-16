@@ -1,7 +1,16 @@
+import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
   base: './',
+  plugins: [
+    paraglideVitePlugin({
+      project: './project.inlang',
+      outdir: './src/paraglide',
+      emitTsDeclarations: true,
+      strategy: ['localStorage', 'baseLocale'],
+    }),
+  ],
   server: {
     host: '127.0.0.1',
     port: 5173,

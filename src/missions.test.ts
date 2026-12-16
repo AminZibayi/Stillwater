@@ -11,6 +11,7 @@ import {
   toroidalDistance,
 } from './biomes';
 import { DRIFT_BOTTLE_CATALOG } from './cosmetics';
+import { getChimeCopy } from './i18n';
 import {
   CHIME_TIMBRES,
   MissionController,
@@ -25,7 +26,7 @@ import { CHUNK_SIZE } from './theme';
 
 describe('Chime Timbres & Unlocks', () => {
   it('defines the 4 chime timbres with exact stamp thresholds and names', () => {
-    expect(CHIME_TIMBRES.map((c) => [c.id, c.name, c.requiredStamps])).toEqual([
+    expect(CHIME_TIMBRES.map((c) => [c.id, getChimeCopy(c.id).name, c.requiredStamps])).toEqual([
       ['default_bell', 'Bronze Water Bell', 0],
       ['bamboo_chime', 'Bamboo Wind Chime', 3],
       ['singing_bowl', 'Tibetan Singing Bowl', 6],
@@ -79,13 +80,13 @@ describe('Drift-Bottle Spawn Plan, Compass Glint & Spatial Beacon', () => {
       seenIds.add(placement.bottleId);
 
       expect(placement.bottleId).toBe(bottle.id);
-      expect(placement.biomeName).toBe(bottle.biomeName);
+      expect(placement.biomeId).toBe(bottle.biomeId);
       expect(placement.cx).toBeGreaterThanOrEqual(WORLD_MIN_CHUNK_X);
       expect(placement.cx).toBeLessThanOrEqual(WORLD_MAX_CHUNK_X);
       expect(placement.cz).toBeGreaterThanOrEqual(WORLD_MIN_CHUNK_Z);
       expect(placement.cz).toBeLessThanOrEqual(WORLD_MAX_CHUNK_Z);
-      expect(getBiomeAt(placement.cx, placement.cz).name).toBe(bottle.biomeName);
-      expect(getBiomeAtWorld(placement.x, placement.z).name).toBe(bottle.biomeName);
+      expect(getBiomeAt(placement.cx, placement.cz).id).toBe(bottle.biomeId);
+      expect(getBiomeAtWorld(placement.x, placement.z).id).toBe(bottle.biomeId);
 
       expect(placement.x).toBeGreaterThanOrEqual(placement.cx * CHUNK_SIZE + 200);
       expect(placement.x).toBeLessThanOrEqual((placement.cx + 1) * CHUNK_SIZE - 200);

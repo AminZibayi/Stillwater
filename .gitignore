@@ -5,6 +5,10 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# Paraglide generated output
+src/paraglide/
+project.inlang/cache/
+
 # Logs & local env
 *.log
 .env

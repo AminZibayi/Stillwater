@@ -21,6 +21,17 @@ import {
   evaluateQuietLaunchUnlock,
 } from './cosmetics';
 import {
+  getBiomeName,
+  getBoatSkinCopy,
+  getBottleCopy,
+  getChimeCopy,
+  getCostumeCopy,
+  getJournalNoteCopy,
+  getRitualTitle,
+  hydrateStaticDom,
+  m,
+} from './i18n';
+import {
   InputState,
   getPointerHitScale,
   isButtonActivationTarget,
@@ -57,6 +68,7 @@ import { WaterSurfaceFilter } from './waterShader';
 import { PondWorld, type WorldCallbacks } from './world';
 
 async function bootstrap(): Promise<void> {
+  hydrateStaticDom();
   const host = document.getElementById('canvasHost') as HTMLElement;
 
   const app = new Application();
@@ -93,13 +105,6 @@ async function bootstrap(): Promise<void> {
   audio.setChimeTimbre(save.equippedChime as AudioChimeTimbre);
   const missionController = new MissionController();
   const bottlePlacementMap = new Map(getDriftBottleSpawnPlan().map((p) => [p.bottleId, p]));
-  const RITUAL_TITLES: Record<string, string> = {
-    harmonic_lantern_chain: 'Harmonic Lantern Chain',
-    lantern_escort: 'Lantern Escort',
-    lotus_awakening: 'Lotus Awakening',
-    silent_oar: 'Silent Oar',
-    stillness_encounter: 'Quiet Stillness',
-  };
 
   // Background GPU water shader pass (behind worldRoot so crisp ink strokes stay untouched)
   const waterBackdrop = new Sprite(Texture.WHITE);
@@ -152,10 +157,13 @@ async function bootstrap(): Promise<void> {
       world.setBoathouseRestored(true);
       audio.playChordSwell(boat.x, boat.z);
       vfx.spawnGoldenPetals(boat.x, boat.z);
-      hud.showDiscovery('Origin Boathouse Restored · The Quiet Launch Awaits');
+      hud.showDiscovery(m.hud_discovery_boathouse_restored());
     } else if (newCostumes.length > 0 || newSkins.length > 0) {
-      const names = [...newCostumes.map((c) => c.name), ...newSkins.map((s) => s.name)];
-      hud.showDiscovery(`Unlocked · ${names[0]}`);
+      const names = [
+        ...newCostumes.map((c) => getCostumeCopy(c.id).name),
+        ...newSkins.map((s) => getBoatSkinCopy(s.id).name),
+      ];
+      hud.showDiscovery(m.hud_discovery_unlocked({ name: names[0] }));
     }
     if (launchNewlyUnlocked || newCostumes.length > 0 || newSkins.length > 0) {
       hud.syncSaveView(save);
@@ -193,13 +201,20 @@ async function bootstrap(): Promise<void> {
 
     if (res.unlockedChimes.length > 0) {
       const c = getChimeTimbre(res.unlockedChimes[0]);
-      hud.showDiscovery(`Chime Unlocked · ${c.name}`);
+      hud.showDiscovery(
+        m.hud_discovery_chime_unlocked({
+          name: c ? getChimeCopy(c.id).name : res.unlockedChimes[0],
+        }),
+      );
     } else if (res.completedBottles.length > 0) {
       const b = DRIFT_BOTTLE_CATALOG.find((item) => item.id === res.completedBottles[0]);
-      hud.showDiscovery(b ? `Stamp Earned · ${b.stampName}` : 'Keepsake Stamp Earned');
+      hud.showDiscovery(
+        b
+          ? m.hud_discovery_stamp_earned({ name: getBottleCopy(b.id).stampName })
+          : m.hud_discovery_stamp_earned_generic(),
+      );
     } else if (res.completedRituals.length > 0) {
-      const label = RITUAL_TITLES[res.completedRituals[0]] ?? res.completedRituals[0];
-      hud.showDiscovery(`Sanctuary Ritual · ${label}`);
+      hud.showDiscovery(m.hud_discovery_ritual({ name: getRitualTitle(res.completedRituals[0]) }));
     }
 
     checkUnlocks();
@@ -211,7 +226,7 @@ async function bootstrap(): Promise<void> {
     onPhenomenonWitnessed: (id) => {
       if (addUnique(save.journalSightings, id)) {
         const entry = JOURNAL_NOTES.find((n) => n.id === id);
-        if (entry) hud.showDiscovery(entry.title);
+        if (entry) hud.showDiscovery(getJournalNoteCopy(entry.id).title);
         checkUnlocks();
         persistNow();
       }
@@ -303,7 +318,9 @@ async function bootstrap(): Promise<void> {
       audio.playChime(wx, wz, 6);
       if (col.added) {
         const entry = DRIFT_BOTTLE_CATALOG.find((b) => b.id === bottleId);
-        if (entry) hud.showDiscovery(`Drift Bottle · ${entry.title}`);
+        if (entry) {
+          hud.showDiscovery(m.hud_discovery_drift_bottle({ title: getBottleCopy(entry.id).title }));
+        }
       }
       hud.syncSaveView(save);
       persistNow();
@@ -434,7 +451,7 @@ async function bootstrap(): Promise<void> {
   });
   hud.updateSanctuaries(world.litSanctuaries.size);
   hud.updateJournal(journal);
-  hud.updateBiomeLabel(getBiomeAtWorld(boat.x, boat.z).name);
+  hud.updateBiomeLabel(getBiomeName(getBiomeAtWorld(boat.x, boat.z).id));
   hud.syncSaveView(save);
   hud.setAudioActive(true);
   void audio.startByDefault().then((on) => {
@@ -654,7 +671,7 @@ async function bootstrap(): Promise<void> {
     const moored = Boolean(nearestPier?.inSlip && mag < 0.08 && !boat.autoDrift && preSpeed < 42);
 
     if (moored && !wasMoored && nearestPier) {
-      hud.setMooringStatus(nearestPier.name);
+      hud.setMooringStatus(nearestPier);
       persistNow();
     } else if (!moored && wasMoored) {
       hud.setMooringStatus(null);
@@ -664,8 +681,8 @@ async function bootstrap(): Promise<void> {
 
     if (biome.id !== activeBiomeId && isWellInsideChunk(boat.x, boat.z, 18)) {
       activeBiomeId = biome.id;
-      hud.showDiscovery(biome.name);
-      addUnique(save.discoveredBiomes, biome.name);
+      hud.showDiscovery(getBiomeName(biome.id));
+      addUnique(save.discoveredBiomes, biome.id);
       checkUnlocks();
       persistNow();
     }

@@ -41,7 +41,6 @@ export type StillnessEncounterType =
 
 export interface GlobalPhenomenonDef {
   id: GlobalPhenomenonId;
-  name: string;
   specificity: 1 | 2;
   isEligible: (time: TimeOfDay, weather: WeatherMode) => boolean;
 }
@@ -49,7 +48,6 @@ export interface GlobalPhenomenonDef {
 export interface BiomeMomentDef {
   id: BiomeMomentId;
   biomeId: BiomeId;
-  name: string;
   resonanceMatch: (time: TimeOfDay, weather: WeatherMode) => boolean;
 }
 
@@ -65,7 +63,6 @@ export interface LensModifiers {
 export interface ActiveSpotlight {
   id: ScenarioId;
   kind: ScenarioKind;
-  name: string;
   biomeId: BiomeId | null;
   resonant: boolean;
 }
@@ -73,7 +70,6 @@ export interface ActiveSpotlight {
 export interface ScoredScenarioCandidate {
   id: ScenarioId;
   kind: ScenarioKind;
-  name: string;
   biomeId: BiomeId | null;
   resonant: boolean;
   score: number;
@@ -109,37 +105,31 @@ const EPSILON = 1e-9;
 export const GLOBAL_PHENOMENA: readonly GlobalPhenomenonDef[] = [
   {
     id: 'firefly_drift',
-    name: 'The Firefly Drift',
     specificity: 1,
     isEligible: (_time, weather) => weather === 'fireflies',
   },
   {
     id: 'morning_chorus',
-    name: 'Morning Chorus',
     specificity: 2,
     isEligible: (time, weather) => time === 'dawn' && weather === 'calm',
   },
   {
     id: 'lantern_tide',
-    name: 'Lantern Tide',
     specificity: 2,
     isEligible: (time, weather) => time === 'dusk' && weather === 'calm',
   },
   {
     id: 'raindrop_sanctuary',
-    name: 'Raindrop Sanctuary',
     specificity: 1,
     isEligible: (_time, weather) => weather === 'rain',
   },
   {
     id: 'starlight_mirror',
-    name: 'Starlight Mirror',
     specificity: 2,
     isEligible: (time, weather) => time === 'midnight' && weather === 'calm',
   },
   {
     id: 'silver_mist_veil',
-    name: 'Silver Mist Veil',
     specificity: 2,
     isEligible: (time, weather) => time === 'dawn' && weather === 'rain',
   },
@@ -149,61 +139,51 @@ export const BIOME_MOMENTS: Record<BiomeId, BiomeMomentDef> = {
   whispering_reeds: {
     id: 'reed_pipe_breeze',
     biomeId: 'whispering_reeds',
-    name: 'The Reed Pipe Breeze',
     resonanceMatch: (time, _weather) => time === 'dawn' || time === 'dusk',
   },
   lantern_cove: {
     id: 'echoing_ring',
     biomeId: 'lantern_cove',
-    name: 'The Echoing Ring',
     resonanceMatch: (time, weather) => time === 'midnight' || weather === 'fireflies',
   },
   mossy_shallows: {
     id: 'stepping_stone_congregation',
     biomeId: 'mossy_shallows',
-    name: 'Stepping-Stone Congregation',
     resonanceMatch: (time, weather) => time === 'dawn' || weather === 'rain',
   },
   willow_drift: {
     id: 'curtain_of_leaves',
     biomeId: 'willow_drift',
-    name: 'Curtain of Leaves',
     resonanceMatch: (time, weather) => time === 'dusk' || weather === 'rain',
   },
   lotus_basin: {
     id: 'the_unfurling',
     biomeId: 'lotus_basin',
-    name: 'The Unfurling',
     resonanceMatch: (time, weather) => time === 'dawn' || weather === 'fireflies',
   },
   silver_bend: {
     id: 'silver_run',
     biomeId: 'silver_bend',
-    name: 'Silver Run',
     resonanceMatch: (time, weather) => time === 'jade' || weather === 'rain',
   },
   quiet_marsh: {
     id: 'patient_heron',
     biomeId: 'quiet_marsh',
-    name: 'The Patient Heron',
     resonanceMatch: (time, weather) => time === 'dawn' || weather === 'calm',
   },
   dragonfly_reach: {
     id: 'iridescent_halo',
     biomeId: 'dragonfly_reach',
-    name: 'Iridescent Halo',
     resonanceMatch: (time, weather) => time === 'jade' || weather === 'calm',
   },
   moonlit_inlet: {
     id: 'tidal_resonance',
     biomeId: 'moonlit_inlet',
-    name: 'Tidal Resonance',
     resonanceMatch: (time, weather) => time === 'midnight' || weather === 'calm',
   },
   cattail_hollow: {
     id: 'seed_fluff_drift',
     biomeId: 'cattail_hollow',
-    name: 'Seed-Fluff Drift',
     resonanceMatch: (time, weather) => time === 'dusk' || weather === 'fireflies',
   },
 };
@@ -400,7 +380,6 @@ export class ScenarioDirector {
     candidates.push({
       id: biomeMoment.id,
       kind: 'biome_moment',
-      name: biomeMoment.name,
       biomeId,
       resonant: biomeResonant,
       score: this.computePriorityScore(biomeMoment.id, biomeResonant ? 0.6 : 0),
@@ -412,7 +391,6 @@ export class ScenarioDirector {
       candidates.push({
         id: phenomenon.id,
         kind: 'phenomenon',
-        name: phenomenon.name,
         biomeId: null,
         resonant: true,
         score: this.computePriorityScore(phenomenon.id, resonanceBonus),
@@ -471,7 +449,6 @@ export class ScenarioDirector {
       this.activeSpotlight = {
         id: top.id,
         kind: top.kind,
-        name: top.name,
         biomeId: top.biomeId,
         resonant: top.resonant,
       };
