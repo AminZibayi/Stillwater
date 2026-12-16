@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BOATHOUSE_LAYOUT, SIGNATURE_PROP_PHYSICS } from './world';
+import { WORLD_SIZE } from './biomes';
+import { BOATHOUSE_LAYOUT, SIGNATURE_PROP_PHYSICS, resolveChunkTopology } from './world';
 
 const BOAT_RADIUS = 34;
 
@@ -49,5 +50,28 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
 
     const spawnToSlip = Math.hypot(BOATHOUSE_LAYOUT.slipX, BOATHOUSE_LAYOUT.slipZ);
     expect(spawnToSlip).toBeGreaterThan(BOATHOUSE_LAYOUT.slipRadius);
+  });
+
+  it('wraps chunk topology periodically across +/-WORLD_HALF with identical canonical IDs', () => {
+    const eastEdge = resolveChunkTopology(4, 0);
+    const westEdge = resolveChunkTopology(-4, 0);
+
+    expect(eastEdge.canonKey).toBe('-4,0');
+    expect(westEdge.canonKey).toBe('-4,0');
+    expect(eastEdge.biome.id).toBe(westEdge.biome.id);
+    expect(eastEdge.lanternId).toBe(westEdge.lanternId);
+    expect(eastEdge.pitchIdx).toBe(westEdge.pitchIdx);
+    expect(eastEdge.hasPier).toBe(westEdge.hasPier);
+
+    expect(eastEdge.lanternPos.x - WORLD_SIZE).toBeCloseTo(westEdge.lanternPos.x, 4);
+    expect(eastEdge.lanternPos.z).toBeCloseTo(westEdge.lanternPos.z, 4);
+
+    // Opposite vertical seam (-5 -> 3) wraps identically too
+    const northEdge = resolveChunkTopology(-1, -5);
+    const southEdge = resolveChunkTopology(-1, 3);
+    expect(northEdge.canonKey).toBe('-1,3');
+    expect(southEdge.canonKey).toBe('-1,3');
+    expect(northEdge.biome.id).toBe(southEdge.biome.id);
+    expect(northEdge.lanternPos.z + WORLD_SIZE).toBeCloseTo(southEdge.lanternPos.z, 4);
   });
 });

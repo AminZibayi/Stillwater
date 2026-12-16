@@ -11,6 +11,7 @@ import {
   getBiomeCurrentAt,
   getChunkLanternWorldPos,
   hasOutpostPier,
+  wrapChunk,
 } from './biomes';
 import { type IslandObstacle, clamp, lerp } from './rowing';
 import { createRadialGlowTexture } from './textures';
@@ -32,6 +33,44 @@ function mixColor(baseHex: number, tintRgb: RGB, t: number): number {
   const g = (baseHex >> 8) & 255;
   const b = baseHex & 255;
   return rgbToHex(lerpRgb([r, g, b], tintRgb, t));
+}
+
+export interface ChunkTopology {
+  renderKey: string;
+  cx: number;
+  cz: number;
+  canonicalCx: number;
+  canonicalCz: number;
+  canonKey: string;
+  biome: BiomeDefinition;
+  isOrigin: boolean;
+  lanternId: string;
+  lanternPos: { x: number; z: number };
+  pitchIdx: number;
+  hasPier: boolean;
+}
+
+/** Resolves render-space chunk coords onto the periodic 8x8 closed-loop torus. */
+export function resolveChunkTopology(cx: number, cz: number): ChunkTopology {
+  const canonicalCx = wrapChunk(cx);
+  const canonicalCz = wrapChunk(cz);
+  const canonKey = `${canonicalCx},${canonicalCz}`;
+  const biome = getBiomeAt(canonicalCx, canonicalCz);
+  const isOrigin = canonicalCx === 0 && canonicalCz === 0;
+  return {
+    renderKey: `${cx},${cz}`,
+    cx,
+    cz,
+    canonicalCx,
+    canonicalCz,
+    canonKey,
+    biome,
+    isOrigin,
+    lanternId: `lan:${canonKey}`,
+    lanternPos: getChunkLanternWorldPos(cx, cz),
+    pitchIdx: Math.abs(canonicalCx * 3 + canonicalCz * 5) % 9,
+    hasPier: !isOrigin && hasOutpostPier(canonicalCx, canonicalCz),
+  };
 }
 
 export const SIGNATURE_PROP_PHYSICS: Record<
@@ -277,6 +316,9 @@ export interface PondChunk {
   key: string;
   cx: number;
   cz: number;
+  canonicalCx: number;
+  canonicalCz: number;
+  canonKey: string;
   landmark: string;
   biome: BiomeDefinition;
   depthContainer: Container;
@@ -370,12 +412,24 @@ export class PondWorld {
     this.litSanctuaries.clear();
     this.litSanctuaries.add('lan:0,0');
     for (const id of litSanctuaries) {
-      this.litSanctuaries.add(id);
+      const m = /^lan:(-?\d+),(-?\d+)$/.exec(id);
+      if (m) {
+        const cx = wrapChunk(Number.parseInt(m[1], 10) || 0);
+        const cz = wrapChunk(Number.parseInt(m[2], 10) || 0);
+        this.litSanctuaries.add(`lan:${cx},${cz}`);
+      } else {
+        this.litSanctuaries.add(id);
+      }
     }
     this.discovered.clear();
     this.discovered.add('0,0');
     for (const key of discoveredChunks) {
-      this.discovered.add(key);
+      const m = /^(-?\d+),(-?\d+)$/.exec(key);
+      if (m) {
+        const cx = wrapChunk(Number.parseInt(m[1], 10) || 0);
+        const cz = wrapChunk(Number.parseInt(m[2], 10) || 0);
+        this.discovered.add(`${cx},${cz}`);
+      }
     }
     this.boathouseRestored = boathouseRestored;
 
@@ -384,6 +438,13 @@ export class PondWorld {
       if (ch.pier?.kind === 'boathouse') {
         ch.pier.restored = boathouseRestored;
       }
+    }
+  }
+
+  public shiftForWrap(shiftX: number, shiftZ: number): void {
+    for (const wl of this.wishLanterns) {
+      wl.x += shiftX;
+      wl.z += shiftZ;
     }
   }
 
@@ -521,14 +582,14 @@ export class PondWorld {
       for (let dx = -1; dx <= 1; dx++) {
         const cx = pcx + dx;
         const cz = pcz + dz;
-        const key = `${cx},${cz}`;
-        if (!this.chunks.has(key)) {
-          const ch = this.generateChunk(cx, cz, key, rapier, physicsWorld);
-          this.chunks.set(key, ch);
+        const topo = resolveChunkTopology(cx, cz);
+        if (!this.chunks.has(topo.renderKey)) {
+          const ch = this.generateChunk(topo, rapier, physicsWorld);
+          this.chunks.set(topo.renderKey, ch);
         }
-        if (dx === 0 && dz === 0 && !this.discovered.has(key)) {
-          this.discovered.add(key);
-          const ch = this.chunks.get(key);
+        if (dx === 0 && dz === 0 && !this.discovered.has(topo.canonKey)) {
+          this.discovered.add(topo.canonKey);
+          const ch = this.chunks.get(topo.renderKey);
           if (ch) onDiscoverArea(ch.landmark);
         }
       }
@@ -590,28 +651,43 @@ export class PondWorld {
   }
 
   private generateChunk(
-    cx: number,
-    cz: number,
-    key: string,
+    topo: ChunkTopology,
     rapier: typeof RAPIER | null,
     physicsWorld: RAPIER.World | null,
   ): PondChunk {
-    const rng = alea(`chunk:${key}`);
+    const {
+      cx,
+      cz,
+      renderKey: key,
+      canonicalCx,
+      canonicalCz,
+      canonKey,
+      biome,
+      isOrigin,
+      lanternId: lanId,
+      lanternPos: lanPos,
+      pitchIdx,
+      hasPier,
+    } = topo;
+    const rng = alea(`chunk:${canonKey}`);
     const ox = cx * CHUNK_SIZE;
     const oz = cz * CHUNK_SIZE;
-    const biome = getBiomeAt(cx, cz);
+    const canonOx = canonicalCx * CHUNK_SIZE;
+    const canonOz = canonicalCz * CHUNK_SIZE;
     const weights = biome.entityWeights;
 
     // 1. Subtle 10-point organic quadratic-bezier depth clouds (cached as GPU texture)
     const depthContainer = new Container();
     const depthGfx = new Graphics();
     for (let i = 0; i < 4; i++) {
-      const px = ox + 90 + rng() * (CHUNK_SIZE - 180);
-      const pz = oz + 90 + rng() * (CHUNK_SIZE - 180);
+      const localX = 90 + rng() * (CHUNK_SIZE - 180);
+      const localZ = 90 + rng() * (CHUNK_SIZE - 180);
+      const px = ox + localX;
+      const pz = oz + localZ;
       const rx = 82 + rng() * 88;
       const rz = 48 + rng() * 54;
       const iso = worldToIso(px, pz);
-      const lighter = this.noise2D(px * 0.002, pz * 0.002) > 0;
+      const lighter = this.noise2D((canonOx + localX) * 0.002, (canonOz + localZ) * 0.002) > 0;
       const pts: { x: number; y: number }[] = [];
       for (let k = 0; k < 10; k++) {
         const a = (k / 10) * Math.PI * 2;
@@ -791,11 +867,8 @@ export class PondWorld {
     }
 
     // 5. Multi-tier stone tōrō lantern sanctuary with smooth continuous radial glow pool
-    const isOrigin = cx === 0 && cz === 0;
-    const lanPos = getChunkLanternWorldPos(cx, cz);
     const lanX = lanPos.x;
     const lanZ = lanPos.z;
-    const lanId = `lan:${key}`;
     const glow = new GlowFilter({ distance: 14, outerStrength: 0, color: 0xf2c27c });
     const lanContainer = new Container();
     const lanGfx = new Graphics();
@@ -928,9 +1001,9 @@ export class PondWorld {
     // 10. Origin Boathouse & Old Pier at (0,0) or deterministic Outpost Mooring Pier
     const pier = isOrigin
       ? this.createOriginBoathouse(rapier, physicsWorld)
-      : hasOutpostPier(cx, cz)
+      : hasPier
         ? this.createOutpostPier(
-            key,
+            canonKey,
             biome.name,
             ox,
             oz,
@@ -948,6 +1021,9 @@ export class PondWorld {
       key,
       cx,
       cz,
+      canonicalCx,
+      canonicalCz,
+      canonKey,
       landmark: biome.name,
       biome,
       depthContainer,
@@ -961,7 +1037,7 @@ export class PondWorld {
         r: lanR,
         lit: this.litSanctuaries.has(lanId),
         glowBoost: isOrigin ? 0.5 : 0,
-        pitchIdx: Math.abs(cx * 3 + cz * 5) % 9,
+        pitchIdx,
         body: lanBody,
         container: lanContainer,
         gfx: lanGfx,
@@ -1129,6 +1205,7 @@ export class PondWorld {
     palette: PondPalette,
     cb: WorldCallbacks,
     lanternGlowMul = 1.0,
+    horizonCamX = camX,
   ): void {
     const cullX = viewW * 0.65 + 160;
     const cullZ = (viewH * 0.65) / ISO_SQUASH + 200;
@@ -1136,7 +1213,7 @@ export class PondWorld {
       Math.abs(wx - camX) < cullX && Math.abs(wz - camZ) < cullZ;
 
     // 1. Parallax upper horizon shoreline + delicate hand-drawn water strokes
-    this.renderHorizon(nowSec, camX, viewW, palette);
+    this.renderHorizon(nowSec, horizonCamX, viewW, palette);
     this.renderWaterStrokes(nowSec, camX, camZ, viewW, viewH, palette);
 
     // 2. Surface layer (readable underwater fish silhouettes + tiny drifting leaves)

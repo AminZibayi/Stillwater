@@ -218,6 +218,26 @@ export class PondVfx {
     this.spawnRipple(wx, wz, 102, 2.1, 1.15, 0.55, colorHex);
   }
 
+  /** Shifts all world-space trails, ripples, eddies, and splash droplets across toroidal wrap. */
+  public shiftOrigin(shiftX: number, shiftZ: number): void {
+    for (const w of this.wake) {
+      w.x += shiftX;
+      w.z += shiftZ;
+    }
+    for (const rp of this.ripples) {
+      rp.x += shiftX;
+      rp.z += shiftZ;
+    }
+    for (const dr of this.droplets) {
+      dr.x += shiftX;
+      dr.z += shiftZ;
+    }
+    for (const ed of this.eddies) {
+      ed.x += shiftX;
+      ed.z += shiftZ;
+    }
+  }
+
   public updateAndRender(
     dt: number,
     nowSec: number,

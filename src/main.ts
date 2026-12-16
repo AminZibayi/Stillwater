@@ -2,7 +2,13 @@ import RAPIER from '@dimforge/rapier2d-compat';
 import { Application, Container, Sprite, Texture } from 'pixi.js';
 import { PondAtmosphere } from './atmosphere';
 import { PondAudioEngine } from './audio';
-import { getBiomeAtWorld, getBiomeCurrentAt, getBiomeDragAt } from './biomes';
+import {
+  WORLD_HALF,
+  WORLD_SIZE,
+  getBiomeAtWorld,
+  getBiomeCurrentAt,
+  getBiomeDragAt,
+} from './biomes';
 import { BoatRenderer } from './boatRenderer';
 import { evaluateCosmeticUnlocks } from './cosmetics';
 import { addUnique, loadSave, resetSave, saveState } from './persistence';
@@ -127,6 +133,8 @@ async function bootstrap(): Promise<void> {
   let hoverWorld: { x: number; z: number } | null = null;
   let camX = 0;
   let camZ = 0;
+  let unwrappedCamX = 0;
+  let unwrappedCamZ = 0;
   let bumpCooldown = 0;
   let activeBiomeId = getBiomeAtWorld(boat.x, boat.z).id;
   let wasMoored = false;
@@ -496,7 +504,37 @@ async function bootstrap(): Promise<void> {
       bumpCooldown = 0.45;
     }
 
-    // Stream endless pond chunks & update per-entity Z-sorted world + upper horizon bank
+    // Closed-loop toroidal wrap across +/-WORLD_HALF (+/-3760 units)
+    let wrapShiftX = 0;
+    let wrapShiftZ = 0;
+    if (boat.x >= WORLD_HALF) wrapShiftX = -WORLD_SIZE;
+    else if (boat.x < -WORLD_HALF) wrapShiftX = WORLD_SIZE;
+    if (boat.z >= WORLD_HALF) wrapShiftZ = -WORLD_SIZE;
+    else if (boat.z < -WORLD_HALF) wrapShiftZ = WORLD_SIZE;
+
+    if (wrapShiftX !== 0 || wrapShiftZ !== 0) {
+      boat.x += wrapShiftX;
+      boat.z += wrapShiftZ;
+      boat.body?.setTranslation({ x: boat.x, y: boat.z }, true);
+      if (boat.lanternChoreo.stage === 'reclaim') {
+        boat.lanternChoreo.worldX += wrapShiftX;
+        boat.lanternChoreo.worldZ += wrapShiftZ;
+      }
+      camX += wrapShiftX;
+      camZ += wrapShiftZ;
+      if (clickTarget) {
+        clickTarget.x += wrapShiftX;
+        clickTarget.z += wrapShiftZ;
+      }
+      if (hoverWorld) {
+        hoverWorld.x += wrapShiftX;
+        hoverWorld.z += wrapShiftZ;
+      }
+      vfx.shiftOrigin(wrapShiftX, wrapShiftZ);
+      world.shiftForWrap(wrapShiftX, wrapShiftZ);
+    }
+
+    // Stream bounded 8x8 toroidal pond chunks & update per-entity Z-sorted world + horizon bank
     world.ensureChunks(boat.x, boat.z, RAPIER, physicsWorld, () => {
       for (const k of world.discovered) {
         addUnique(save.discoveredChunks, k);
@@ -521,6 +559,7 @@ async function bootstrap(): Promise<void> {
       palette,
       worldCallbacks,
       currentTheme.atmosphere.lanternGlowMul,
+      unwrappedCamX,
     );
 
     // Render editorial hand-inked skiff + rower + choreographed wish lantern
@@ -530,7 +569,7 @@ async function bootstrap(): Promise<void> {
     );
     boatRenderer.render(boat, palette, elapsed, lanternWarmth);
 
-    // Update theme-specific atmospheric details & GPU water shader
+    // Update theme-specific atmospheric details & GPU water shader (using continuous unwrapped camera)
     atmosphere.update(
       dt,
       elapsed,
@@ -539,7 +578,7 @@ async function bootstrap(): Promise<void> {
       currentTheme.atmosphere,
       palette,
     );
-    const camIsoForShader = worldToIso(camX, camZ);
+    const camIsoForShader = worldToIso(unwrappedCamX, unwrappedCamZ);
     waterFilter.update(
       elapsed,
       camIsoForShader.x,
@@ -571,9 +610,13 @@ async function bootstrap(): Promise<void> {
       (rx, rz) => audio.playRaindropPlink(rx, rz),
     );
 
-    // Smooth camera follow
-    camX = lerp(camX, boat.x + boat.vx * 0.35, Math.min(1, dt * 3.8));
-    camZ = lerp(camZ, boat.z + boat.vz * 0.35, Math.min(1, dt * 3.8));
+    // Smooth camera follow + continuous unwrapped delta tracking
+    const nextCamX = lerp(camX, boat.x + boat.vx * 0.35, Math.min(1, dt * 3.8));
+    const nextCamZ = lerp(camZ, boat.z + boat.vz * 0.35, Math.min(1, dt * 3.8));
+    unwrappedCamX += nextCamX - camX;
+    unwrappedCamZ += nextCamZ - camZ;
+    camX = nextCamX;
+    camZ = nextCamZ;
     const camIso = worldToIso(camX, camZ);
     worldRoot.position.set(
       Math.round(app.screen.width * 0.5 - camIso.x),
