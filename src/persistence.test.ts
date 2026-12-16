@@ -220,6 +220,21 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     expect(list).toEqual(['a', 'b', 'c']);
   });
 
+  it('restores the origin biome when discoveredBiomes is empty or unrecognized', () => {
+    const empty = createMockStorage({
+      [SAVE_STORAGE_KEY]: JSON.stringify({ version: 1, discoveredBiomes: [] }),
+    });
+    expect(loadSave(empty).discoveredBiomes).toEqual(['lantern_cove']);
+
+    const unrecognized = createMockStorage({
+      [SAVE_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        discoveredBiomes: ['Lost Lagoon', 'Nowhere', 42, null],
+      }),
+    });
+    expect(loadSave(unrecognized).discoveredBiomes).toEqual(['lantern_cove']);
+  });
+
   it('resetSave removes the stored key and returns fresh Run-1 defaults', () => {
     const storage = createMockStorage();
     const custom = createDefaultSave();

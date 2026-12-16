@@ -166,7 +166,7 @@ function resolveDiscoveredBiomes(raw: unknown, fallback: readonly BiomeId[]): Bi
       result.push(normalized as BiomeId);
     }
   }
-  return result;
+  return result.length > 0 ? result : [...fallback];
 }
 
 function resolveEquipped(raw: unknown, unlocked: readonly string[], fallback: string): string {
