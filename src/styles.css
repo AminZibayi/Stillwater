@@ -1137,37 +1137,30 @@ body,
   pointer-events: none;
 }
 
-.chart-origin-mark {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  padding: 2px 6px;
-  background: rgba(238, 236, 226, 0.78);
-  border: 1px solid #10161b;
-  border-radius: 2px;
-  color: #10161b;
-  font-family: "Newsreader", Georgia, serif;
-  font-size: 0.68rem;
+.chart-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
-.chart-biome-tag {
-  position: absolute;
-  transform: translate(-50%, -50%);
+.chart-boathouse-text {
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 11.5px;
+  font-weight: 500;
+  fill: #1b2126;
+  paint-order: stroke;
+  stroke: rgba(244, 238, 224, 0.88);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+}
+
+.chart-biome-text {
   font-family: "Newsreader", Georgia, serif;
   font-style: italic;
-  font-size: 0.72rem;
-  color: #10161b;
-  text-shadow: 0 1px 2px rgba(244, 238, 224, 0.85);
-}
-
-.chart-sanctuary-dot {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  background: #f2c27c;
-  border: 1px solid #10161b;
-  box-shadow: 0 0 8px rgba(242, 194, 124, 0.9);
+  font-size: 13px;
+  fill: #1c2226;
+  paint-order: stroke;
+  stroke: rgba(244, 238, 224, 0.88);
+  stroke-width: 4px;
+  stroke-linejoin: round;
 }

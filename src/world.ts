@@ -9,6 +9,7 @@ import {
   getBiomeAt,
   getBiomeAtWorld,
   getBiomeCurrentAt,
+  getChunkLanternWorldPos,
   hasOutpostPier,
 } from './biomes';
 import { type IslandObstacle, clamp, lerp } from './rowing';
@@ -791,8 +792,9 @@ export class PondWorld {
 
     // 5. Multi-tier stone tōrō lantern sanctuary with smooth continuous radial glow pool
     const isOrigin = cx === 0 && cz === 0;
-    const lanX = isOrigin ? 340 : ox + 170 + rng() * (CHUNK_SIZE - 340);
-    const lanZ = isOrigin ? -210 : oz + 170 + rng() * (CHUNK_SIZE - 340);
+    const lanPos = getChunkLanternWorldPos(cx, cz);
+    const lanX = lanPos.x;
+    const lanZ = lanPos.z;
     const lanId = `lan:${key}`;
     const glow = new GlowFilter({ distance: 14, outerStrength: 0, color: 0xf2c27c });
     const lanContainer = new Container();

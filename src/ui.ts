@@ -2,6 +2,7 @@ import gsap from 'gsap';
 import type { VolumeChannel } from './audio';
 import { BOAT_SKINS, COSTUMES, DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES } from './cosmetics';
 import type { StillwaterSaveV1 } from './persistence';
+import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
 import type { RGB, TimeOfDay, WeatherMode } from './theme';
 
 export interface HudCallbacks {
@@ -565,49 +566,160 @@ export class HudController {
     copy.append(pTitle, pQuote, pHint);
     this.postcardDetail.append(copy, stampPreview);
 
-    // Tab 3: Dead-Reckoning Sanctuary Chart
+    // Tab 3: Accurate Fog-of-War Dead-Reckoning Sanctuary Chart (SVG cartography)
     this.sanctuaryMapOverlay.replaceChildren();
-    const origin = document.createElement('div');
-    origin.className = 'chart-origin-mark';
-    origin.textContent = 'Boathouse (0, 0)';
-    this.sanctuaryMapOverlay.appendChild(origin);
-
-    const biomeAnchors: Record<string, [number, number]> = {
-      'Lantern Cove': [50, 56],
-      'Whispering Reeds': [28, 34],
-      'Mossy Shallows': [34, 70],
-      'Willow Drift': [70, 32],
-      'Lotus Basin': [74, 62],
-      'Silver Bend': [80, 46],
-      'Quiet Marsh': [22, 62],
-      'Dragonfly Reach': [54, 24],
-      'Moonlit Inlet': [48, 80],
-      'Cattail Hollow': [24, 48],
+    const chart = buildSanctuaryChartData(save);
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const svgEl = <K extends keyof SVGElementTagNameMap>(
+      tag: K,
+      attrs: Record<string, string | number>,
+    ): SVGElementTagNameMap[K] => {
+      const node = document.createElementNS(svgNs, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        node.setAttribute(k, String(v));
+      }
+      return node;
     };
 
-    for (const biomeName of save.discoveredBiomes) {
-      const pos = biomeAnchors[biomeName];
-      if (!pos) continue;
-      const tag = document.createElement('div');
-      tag.className = 'chart-biome-tag';
-      tag.style.left = `${pos[0]}%`;
-      tag.style.top = `${pos[1]}%`;
-      tag.textContent = biomeName;
-      this.sanctuaryMapOverlay.appendChild(tag);
-    }
+    const svg = svgEl('svg', {
+      class: 'chart-svg',
+      viewBox: `0 0 ${CHART_W} ${CHART_H}`,
+      'aria-hidden': 'true',
+    });
 
-    for (const id of save.litSanctuaries) {
-      const m = /^lan:(-?\d+),(-?\d+)$/.exec(id);
-      if (!m) continue;
-      const cx = Number(m[1]);
-      const cz = Number(m[2]);
-      const dot = document.createElement('span');
-      dot.className = 'chart-sanctuary-dot';
-      dot.style.left = `${Math.max(8, Math.min(92, 50 + cx * 8))}%`;
-      dot.style.top = `${Math.max(10, Math.min(90, 50 + cz * 8))}%`;
-      dot.title = `Sanctuary (${cx}, ${cz})`;
-      this.sanctuaryMapOverlay.appendChild(dot);
+    const defs = svgEl('defs', {});
+    const washFilter = svgEl('filter', {
+      id: 'chartWatercolorWash',
+      x: '-20%',
+      y: '-20%',
+      width: '140%',
+      height: '140%',
+    });
+    washFilter.appendChild(svgEl('feGaussianBlur', { stdDeviation: '8' }));
+
+    const glowFilter = svgEl('filter', {
+      id: 'chartLanternGlow',
+      x: '-70%',
+      y: '-70%',
+      width: '240%',
+      height: '240%',
+    });
+    glowFilter.appendChild(svgEl('feGaussianBlur', { stdDeviation: '3.2', result: 'blur' }));
+    const merge = svgEl('feMerge', {});
+    merge.append(
+      svgEl('feMergeNode', { in: 'blur' }),
+      svgEl('feMergeNode', { in: 'SourceGraphic' }),
+    );
+    glowFilter.appendChild(merge);
+    defs.append(washFilter, glowFilter);
+    svg.appendChild(defs);
+
+    // Layer 1: Soft feathered watercolor washes across discovered chunks only
+    const washGroup = svgEl('g', { filter: 'url(#chartWatercolorWash)' });
+    for (const cell of chart.cells) {
+      const [r, g, b] = cell.tintRgb;
+      washGroup.appendChild(
+        svgEl('rect', {
+          x: (cell.x - 3).toFixed(1),
+          y: (cell.y - 3).toFixed(1),
+          width: (cell.width + 6).toFixed(1),
+          height: (cell.height + 6).toFixed(1),
+          rx: '8',
+          fill: `rgb(${r}, ${g}, ${b})`,
+          'fill-opacity': '0.24',
+        }),
+      );
     }
+    svg.appendChild(washGroup);
+
+    // Layer 2: Soft frontier edges & hand-inked curved biome borders
+    const borderGroup = svgEl('g', {});
+    for (const edge of chart.borders) {
+      const d = `M ${edge.x1.toFixed(1)} ${edge.y1.toFixed(1)} Q ${edge.cx.toFixed(1)} ${edge.cy.toFixed(1)} ${edge.x2.toFixed(1)} ${edge.y2.toFixed(1)}`;
+      borderGroup.appendChild(
+        svgEl('path', {
+          d,
+          fill: 'none',
+          stroke:
+            edge.kind === 'biome_border' ? 'rgba(34, 29, 24, 0.56)' : 'rgba(45, 38, 30, 0.16)',
+          'stroke-width': edge.kind === 'biome_border' ? '1.35' : '1',
+          'stroke-dasharray': edge.kind === 'biome_border' ? '5 3.5' : '2 5',
+          'stroke-linecap': 'round',
+        }),
+      );
+    }
+    svg.appendChild(borderGroup);
+
+    // Layer 3: Origin Boathouse & discovered Outpost Piers
+    const pierGroup = svgEl('g', {});
+    for (const pier of chart.piers) {
+      if (pier.kind === 'boathouse') {
+        const px = pier.x.toFixed(1);
+        pierGroup.appendChild(
+          svgEl('path', {
+            d: `M ${(pier.x - 6).toFixed(1)} ${(pier.y + 1).toFixed(1)} L ${px} ${(pier.y - 5).toFixed(1)} L ${(pier.x + 6).toFixed(1)} ${(pier.y + 1).toFixed(1)} L ${(pier.x + 4.5).toFixed(1)} ${(pier.y + 5).toFixed(1)} L ${(pier.x - 4.5).toFixed(1)} ${(pier.y + 5).toFixed(1)} Z`,
+            fill: '#8b6345',
+            stroke: '#10161b',
+            'stroke-width': '1.1',
+            'stroke-linejoin': 'round',
+          }),
+        );
+        const label = svgEl('text', {
+          x: px,
+          y: (pier.y - 10).toFixed(1),
+          class: 'chart-boathouse-text',
+          'text-anchor': 'middle',
+        });
+        label.textContent = 'Boathouse';
+        pierGroup.appendChild(label);
+      } else {
+        pierGroup.appendChild(
+          svgEl('circle', {
+            cx: pier.x.toFixed(1),
+            cy: pier.y.toFixed(1),
+            r: '2.6',
+            fill: 'none',
+            stroke: '#5c4738',
+            'stroke-width': '1.2',
+          }),
+        );
+      }
+    }
+    svg.appendChild(pierGroup);
+
+    // Layer 4: Exact lit stone sanctuaries
+    const sanctuaryGroup = svgEl('g', {});
+    for (const s of chart.sanctuaries) {
+      const dot = svgEl('circle', {
+        cx: s.x.toFixed(1),
+        cy: s.y.toFixed(1),
+        r: '4.4',
+        fill: '#f2c27c',
+        stroke: '#10161b',
+        'stroke-width': '1.15',
+        filter: 'url(#chartLanternGlow)',
+      });
+      dot.appendChild(svgEl('title', {})).textContent = `Sanctuary (${s.cx}, ${s.cz})`;
+      sanctuaryGroup.appendChild(dot);
+    }
+    svg.appendChild(sanctuaryGroup);
+
+    // Layer 5: Connected-component biome labels over their exact discovered territories
+    const labelGroup = svgEl('g', {});
+    for (const lbl of chart.labels) {
+      const text = svgEl('text', {
+        x: lbl.x.toFixed(1),
+        y: lbl.y.toFixed(1),
+        class: 'chart-biome-text',
+        'text-anchor': 'middle',
+        'dominant-baseline': 'middle',
+      });
+      text.textContent = lbl.biomeName;
+      labelGroup.appendChild(text);
+    }
+    svg.appendChild(labelGroup);
+
+    this.sanctuaryMapOverlay.appendChild(svg);
   }
 
   public updateVignette(rgb: RGB, strength: number): void {
