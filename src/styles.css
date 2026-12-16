@@ -319,6 +319,8 @@ body,
   top: 78px;
   right: 24px;
   width: min(278px, calc(100vw - 36px));
+  max-height: calc(100vh - 102px);
+  overflow-y: auto;
   padding: 18px 20px;
   background: linear-gradient(180deg, rgba(16, 24, 31, 0.84) 0%, rgba(13, 19, 25, 0.76) 100%);
   border-top: 1px solid rgba(238, 236, 226, 0.28);
@@ -1144,14 +1146,15 @@ body,
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 16px 20px;
-  background-size: cover;
+  padding: 18px 34px;
+  background-color: #ebe2ce;
+  background-size: 100% 100%;
   background-position: center;
   color: #10161b;
 }
 
 .postcard-stage.locked {
-  background: rgba(238, 236, 226, 0.04);
+  background-color: rgba(238, 236, 226, 0.04);
   color: var(--text-soft);
 }
 
