@@ -9,6 +9,7 @@ import {
   getBiomeAt,
   getBiomeAtWorld,
   getBiomeCurrentAt,
+  hasOutpostPier,
 } from './biomes';
 import { type IslandObstacle, clamp, lerp } from './rowing';
 import { createRadialGlowTexture } from './textures';
@@ -167,6 +168,36 @@ export interface BiomeSignatureProp {
   lightPool?: Sprite;
 }
 
+export interface MooringPier {
+  id: string;
+  kind: 'boathouse' | 'outpost';
+  name: string;
+  x: number;
+  z: number;
+  slipX: number;
+  slipZ: number;
+  slipRadius: number;
+  restored: boolean;
+  colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
+  container: Container;
+  gfx: Graphics;
+  bulbGfx: Graphics;
+  glow: GlowFilter;
+  lightPool: Sprite;
+}
+
+export interface MooringPierInfo {
+  id: string;
+  kind: 'boathouse' | 'outpost';
+  name: string;
+  x: number;
+  z: number;
+  slipX: number;
+  slipZ: number;
+  dist: number;
+  inSlip: boolean;
+}
+
 export interface PondChunk {
   key: string;
   cx: number;
@@ -179,6 +210,7 @@ export interface PondChunk {
   reeds: ReedCluster[];
   lantern: StoneLantern;
   signatureProp?: BiomeSignatureProp;
+  pier?: MooringPier;
   fish: PondFish[];
   leaves: DriftingLeaf[];
   dragonflies: Dragonfly[];
@@ -207,6 +239,7 @@ export class PondWorld {
   public readonly discovered = new Set<string>(['0,0']);
   public readonly litSanctuaries = new Set<string>(['lan:0,0']);
   public readonly wishLanterns: WishLantern[] = [];
+  public boathouseRestored = false;
 
   private readonly noise2D = createNoise2D(alea('stillwater-pond-v8'));
   private readonly horizonGfx = new Graphics();
@@ -241,12 +274,65 @@ export class PondWorld {
           out.push({ x: col.x, z: col.z, r: col.r });
         }
       }
+      if (ch.pier) {
+        for (const col of ch.pier.colliders) {
+          out.push({ x: col.x, z: col.z, r: col.r });
+        }
+      }
     }
     return out;
   }
 
   public getBiomeAtBoat(boatX: number, boatZ: number): BiomeDefinition {
     return getBiomeAtWorld(boatX, boatZ);
+  }
+
+  public hydrateSavedState(
+    litSanctuaries: readonly string[],
+    discoveredChunks: readonly string[],
+    boathouseRestored = false,
+  ): void {
+    this.litSanctuaries.clear();
+    this.litSanctuaries.add('lan:0,0');
+    for (const id of litSanctuaries) {
+      this.litSanctuaries.add(id);
+    }
+    this.discovered.clear();
+    this.discovered.add('0,0');
+    for (const key of discoveredChunks) {
+      this.discovered.add(key);
+    }
+    this.boathouseRestored = boathouseRestored;
+
+    for (const ch of this.chunks.values()) {
+      ch.lantern.lit = this.litSanctuaries.has(ch.lantern.id);
+      if (ch.pier?.kind === 'boathouse') {
+        ch.pier.restored = boathouseRestored;
+      }
+    }
+  }
+
+  public getNearestMooringPier(boatX: number, boatZ: number): MooringPierInfo | null {
+    let best: MooringPierInfo | null = null;
+    for (const ch of this.chunks.values()) {
+      const pier = ch.pier;
+      if (!pier) continue;
+      const dist = Math.hypot(boatX - pier.slipX, boatZ - pier.slipZ);
+      if (!best || dist < best.dist) {
+        best = {
+          id: pier.id,
+          kind: pier.kind,
+          name: pier.name,
+          x: pier.x,
+          z: pier.z,
+          slipX: pier.slipX,
+          slipZ: pier.slipZ,
+          dist,
+          inSlip: dist <= pier.slipRadius,
+        };
+      }
+    }
+    return best;
   }
 
   public spawnWishLantern(wx: number, wz: number): WishLantern {
@@ -403,6 +489,15 @@ export class PondWorld {
       ch.signatureProp.lightPool?.destroy();
       if (physicsWorld) {
         for (const col of ch.signatureProp.colliders) {
+          if (col.body) physicsWorld.removeRigidBody(col.body);
+        }
+      }
+    }
+    if (ch.pier) {
+      ch.pier.container.destroy({ children: true });
+      ch.pier.lightPool.destroy();
+      if (physicsWorld) {
+        for (const col of ch.pier.colliders) {
           if (col.body) physicsWorld.removeRigidBody(col.body);
         }
       }
@@ -724,6 +819,25 @@ export class PondWorld {
       physicsWorld,
     );
 
+    // 10. Origin Boathouse & Old Pier at (0,0) or deterministic Outpost Mooring Pier
+    const pier = isOrigin
+      ? this.createOriginBoathouse(rapier, physicsWorld)
+      : hasOutpostPier(cx, cz)
+        ? this.createOutpostPier(
+            key,
+            biome.name,
+            ox,
+            oz,
+            lanX,
+            lanZ,
+            islands,
+            signatureProp,
+            rng,
+            rapier,
+            physicsWorld,
+          )
+        : undefined;
+
     return {
       key,
       cx,
@@ -750,6 +864,7 @@ export class PondWorld {
         lightPool,
       },
       signatureProp,
+      pier,
       fish,
       leaves,
       dragonflies,
@@ -1459,6 +1574,18 @@ export class PondWorld {
           lanternGlowMul,
         );
       }
+
+      if (ch.pier) {
+        this.renderMooringPier(
+          ch.pier,
+          nowSec,
+          boatX,
+          boatZ,
+          isVisible(ch.pier.x, ch.pier.z),
+          palette,
+          lanternGlowMul,
+        );
+      }
     }
 
     // 3. Floating Paper Wish Lanterns with fluid boat sweep/push & solid collision separation
@@ -1855,6 +1982,271 @@ export class PondWorld {
           .fill(dfHex)
           .stroke({ width: 0.75, color: INK, alpha: 0.75 });
       }
+    }
+  }
+
+  private createOriginBoathouse(
+    rapier: typeof RAPIER | null,
+    physicsWorld: RAPIER.World | null,
+  ): MooringPier {
+    const x = -155;
+    const z = -145;
+    const slipX = -82;
+    const slipZ = -78;
+    const container = new Container();
+    const gfx = new Graphics();
+    const bulbGfx = new Graphics();
+    const glow = new GlowFilter({ distance: 12, outerStrength: 1.9, color: 0xf2c27c });
+    bulbGfx.filters = [glow];
+    container.addChild(gfx);
+    container.addChild(bulbGfx);
+    container.zIndex = Math.round(z);
+    this.entityLayer.addChild(container);
+
+    const lightPool = new Sprite(this.glowPoolTex);
+    lightPool.anchor.set(0.5);
+    lightPool.blendMode = 'add';
+    lightPool.scale.set(2.3, 1.5);
+    lightPool.alpha = 0.36;
+    this.lightLayer.addChild(lightPool);
+
+    const colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[] = [];
+    const addBoxCollider = (cx: number, cz: number, hw: number, hh: number, r: number): void => {
+      let body: RAPIER.RigidBody | undefined;
+      if (rapier && physicsWorld) {
+        body = physicsWorld.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(cx, cz));
+        physicsWorld.createCollider(rapier.ColliderDesc.cuboid(hw, hh), body);
+      }
+      colliders.push({ x: cx, z: cz, r, body });
+    };
+
+    // Boathouse foundation & L-pier gangway colliders (registered in getActiveIslands too)
+    addBoxCollider(-162, -152, 26, 18, 30);
+    addBoxCollider(-126, -118, 12, 22, 22);
+
+    return {
+      id: 'pier:boathouse',
+      kind: 'boathouse',
+      name: 'Origin Boathouse',
+      x,
+      z,
+      slipX,
+      slipZ,
+      slipRadius: 64,
+      restored: this.boathouseRestored,
+      colliders,
+      container,
+      gfx,
+      bulbGfx,
+      glow,
+      lightPool,
+    };
+  }
+
+  private createOutpostPier(
+    key: string,
+    biomeName: string,
+    ox: number,
+    oz: number,
+    lanX: number,
+    lanZ: number,
+    islands: Island[],
+    signatureProp: BiomeSignatureProp | undefined,
+    rng: () => number,
+    rapier: typeof RAPIER | null,
+    physicsWorld: RAPIER.World | null,
+  ): MooringPier | undefined {
+    let px = ox + CHUNK_SIZE * 0.5;
+    let pz = oz + CHUNK_SIZE * 0.5;
+    let placed = false;
+
+    for (let attempt = 0; attempt < 18; attempt++) {
+      const candX = ox + 200 + rng() * (CHUNK_SIZE - 400);
+      const candZ = oz + 200 + rng() * (CHUNK_SIZE - 400);
+      if (Math.hypot(candX - lanX, candZ - lanZ) < 120) continue;
+      if (signatureProp && Math.hypot(candX - signatureProp.x, candZ - signatureProp.z) < 110) {
+        continue;
+      }
+      if (islands.some((isl) => Math.hypot(candX - isl.x, candZ - isl.z) < isl.r + 80)) continue;
+      px = candX;
+      pz = candZ;
+      placed = true;
+      break;
+    }
+    if (!placed) return undefined;
+
+    const container = new Container();
+    const gfx = new Graphics();
+    const bulbGfx = new Graphics();
+    const glow = new GlowFilter({ distance: 10, outerStrength: 1.6, color: 0xf2c27c });
+    bulbGfx.filters = [glow];
+    container.addChild(gfx);
+    container.addChild(bulbGfx);
+    container.zIndex = Math.round(pz);
+    this.entityLayer.addChild(container);
+
+    const lightPool = new Sprite(this.glowPoolTex);
+    lightPool.anchor.set(0.5);
+    lightPool.blendMode = 'add';
+    lightPool.scale.set(1.65, 1.1);
+    lightPool.alpha = 0.28;
+    this.lightLayer.addChild(lightPool);
+
+    let body: RAPIER.RigidBody | undefined;
+    if (rapier && physicsWorld) {
+      body = physicsWorld.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(px, pz));
+      physicsWorld.createCollider(rapier.ColliderDesc.cuboid(18, 12), body);
+    }
+
+    return {
+      id: `pier:${key}`,
+      kind: 'outpost',
+      name: `${biomeName} Pier`,
+      x: px,
+      z: pz,
+      slipX: px + 44,
+      slipZ: pz + 32,
+      slipRadius: 58,
+      restored: false,
+      colliders: [{ x: px, z: pz, r: 24, body }],
+      container,
+      gfx,
+      bulbGfx,
+      glow,
+      lightPool,
+    };
+  }
+
+  private renderMooringPier(
+    pier: MooringPier,
+    nowSec: number,
+    boatX: number,
+    boatZ: number,
+    vis: boolean,
+    palette: PondPalette,
+    lanternGlowMul: number,
+  ): void {
+    pier.container.visible = vis;
+    pier.lightPool.visible = vis;
+    if (!vis) return;
+
+    const iso = worldToIso(pier.x, pier.z);
+    const slipIso = worldToIso(pier.slipX, pier.slipZ);
+    pier.container.position.set(iso.x, iso.y);
+    pier.container.zIndex = Math.round(pier.z);
+
+    const lanHex = rgbToHex(palette.lanternGlow);
+    const bankHex = rgbToHex(palette.bank);
+    const mossHex = rgbToHex(palette.bankMoss);
+    const rimHex = rgbToHex(palette.bankRim);
+    const rippleHex = rgbToHex(palette.ripple);
+    const breath = 0.94 + Math.sin(nowSec * 2.0 + pier.x * 0.02) * 0.06;
+
+    pier.glow.color = lanHex;
+    pier.glow.outerStrength = (pier.kind === 'boathouse' ? 1.85 : 1.55) * breath * lanternGlowMul;
+    pier.lightPool.position.set(iso.x + 14, iso.y - 6);
+    pier.lightPool.tint = lanHex;
+    pier.lightPool.alpha = (pier.kind === 'boathouse' ? 0.34 : 0.25) * breath * lanternGlowMul;
+
+    const g = pier.gfx;
+    const bg = pier.bulbGfx;
+    g.clear();
+    bg.clear();
+
+    // Subtle docking slip water ring when skiff approaches within 240 units
+    const slipDist = Math.hypot(boatX - pier.slipX, boatZ - pier.slipZ);
+    if (slipDist < 240) {
+      const sx = slipIso.x - iso.x;
+      const sy = slipIso.y - iso.y;
+      const pulse = 1 + Math.sin(nowSec * 2.2) * 0.06;
+      const slipAlpha = clamp(1 - slipDist / 240, 0.15, 0.55);
+      g.ellipse(sx, sy, 22 * pulse, 12.5 * pulse).stroke({
+        width: 1.05,
+        color: slipDist <= pier.slipRadius ? lanHex : rippleHex,
+        alpha: slipAlpha,
+      });
+    }
+
+    if (pier.kind === 'boathouse') {
+      // Crescent mossy islet behind the boathouse
+      g.ellipse(-18, -14, 46, 25).fill(bankHex).stroke({ width: 1.5, color: rimHex, alpha: 0.78 });
+      g.ellipse(-20, -16, 33, 17).fill(mossHex).stroke({ width: 1.05, color: INK, alpha: 0.55 });
+
+      // L-shaped weathered cedar pier planks extending SE toward docking slip
+      g.ellipse(18, 12, 18, 9).stroke({ width: 0.9, color: rippleHex, alpha: 0.34 });
+      g.poly([10, -2, 34, 10, 22, 22, -2, 10], true)
+        .fill(0x7c593e)
+        .stroke({ width: 1.35, color: INK, join: 'round' });
+      g.poly([22, 8, 44, 20, 35, 29, 13, 17], true)
+        .fill(0x886245)
+        .stroke({ width: 1.3, color: INK, join: 'round' });
+
+      // Plank seams & submerged pilings with gentle lapping rings
+      for (const [px, py] of [
+        [8, 11],
+        [24, 19],
+        [36, 26],
+      ]) {
+        g.ellipse(px, py + 4, 6.5, 3).stroke({ width: 0.85, color: rippleHex, alpha: 0.36 });
+        g.roundRect(px - 2, py - 4, 4, 7, 1)
+          .fill(0x563c29)
+          .stroke({ width: 1.0, color: INK });
+      }
+
+      // Boathouse timber cabin & pitched shingle roof
+      g.roundRect(-30, -28, 36, 22, 2).fill(0x6e4f38).stroke({ width: 1.4, color: INK });
+      // Warm open slip doorway
+      g.roundRect(-8, -22, 11, 14, 1.5).fill(0x2a221c).stroke({ width: 1.1, color: INK });
+      // Canvas awning (brighter sage-cream trim when restored)
+      g.poly([-33, -27, 9, -27, 14, -20, -28, -20], true)
+        .fill(pier.restored ? 0xd8cdb2 : 0x9b8f78)
+        .stroke({ width: 1.2, color: INK, join: 'round' });
+      // Pitched shingle roof
+      g.poly([-34, -28, -12, -45, 11, -28], true)
+        .fill(0x414a52)
+        .stroke({ width: 1.45, color: INK, join: 'round' });
+
+      // Two warm iron lantern posts on pier (GlowFilter strictly on bulbGfx!)
+      for (const [lx, ly] of [
+        [10, -4],
+        [36, 15],
+      ]) {
+        g.moveTo(lx, ly + 4)
+          .lineTo(lx, ly - 15)
+          .stroke({ width: 1.4, color: INK, cap: 'round' });
+        g.rect(lx - 3, ly - 19, 6, 5)
+          .fill(0x2a333b)
+          .stroke({ width: 1.05, color: INK });
+        bg.roundRect(lx - 2, ly - 18, 4, 3.5, 1).fill({ color: lanHex, alpha: 0.94 });
+      }
+    } else {
+      // Outpost Mooring Pier: weathered wooden dock on pilings + single warm lantern
+      g.ellipse(0, 6, 26, 12).stroke({ width: 0.9, color: rippleHex, alpha: 0.34 });
+      for (const [px, py] of [
+        [-14, 6],
+        [0, 10],
+        [15, 7],
+      ]) {
+        g.roundRect(px - 2, py - 2, 4, 8, 1)
+          .fill(0x523927)
+          .stroke({ width: 1.0, color: INK });
+      }
+      g.poly([-20, -4, 18, -8, 24, 5, -14, 9], true)
+        .fill(0x7c593e)
+        .stroke({ width: 1.35, color: INK, join: 'round' });
+      for (const ox of [-10, 0, 10]) {
+        g.moveTo(ox, -5)
+          .lineTo(ox + 4, 7)
+          .stroke({ width: 0.85, color: INK, alpha: 0.55 });
+      }
+      // Bollard + lantern post
+      g.roundRect(-12, -8, 4.5, 6, 1.2).fill(0x4a3525).stroke({ width: 1.0, color: INK });
+      g.moveTo(14, -4)
+        .lineTo(14, -22)
+        .lineTo(19, -22)
+        .stroke({ width: 1.35, color: INK, join: 'round', cap: 'round' });
+      g.rect(16, -21, 5.5, 5).fill(0x2a333b).stroke({ width: 1.0, color: INK });
+      bg.roundRect(17, -20, 3.5, 3.2, 1).fill({ color: lanHex, alpha: 0.92 });
     }
   }
 
