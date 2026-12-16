@@ -1332,11 +1332,17 @@ export class PondWorld {
     boatX: number,
     boatZ: number,
     cb: WorldCallbacks,
+    hitScale = 1,
   ): boolean {
+    const scale = Number.isFinite(hitScale) && hitScale > 0 ? hitScale : 1;
+
     // 0. Nearby drifting wish lantern click -> reclaim back into boat!
     for (let i = this.wishLanterns.length - 1; i >= 0; i--) {
       const wl = this.wishLanterns[i];
-      if (Math.hypot(wx - wl.x, wz - wl.z) < 34 && Math.hypot(boatX - wl.x, boatZ - wl.z) < 135) {
+      if (
+        Math.hypot(wx - wl.x, wz - wl.z) < 34 * scale &&
+        Math.hypot(boatX - wl.x, boatZ - wl.z) < 135
+      ) {
         const lx = wl.x;
         const lz = wl.z;
         wl.container.destroy({ children: true });
@@ -1351,7 +1357,10 @@ export class PondWorld {
       // 0b. Drift bottle click
       if (ch.driftBottle) {
         const db = ch.driftBottle;
-        if (Math.hypot(wx - db.x, wz - db.z) < 48 && Math.hypot(boatX - db.x, boatZ - db.z) < 240) {
+        if (
+          Math.hypot(wx - db.x, wz - db.z) < 48 * scale &&
+          Math.hypot(boatX - db.x, boatZ - db.z) < 240
+        ) {
           this.collectDriftBottleActor(ch, cb);
           return true;
         }
@@ -1359,7 +1368,7 @@ export class PondWorld {
 
       // 1. Stone lantern click
       const lan = ch.lantern;
-      if (Math.hypot(wx - lan.x, wz - lan.z) < 52) {
+      if (Math.hypot(wx - lan.x, wz - lan.z) < 52 * scale) {
         lan.lit = true;
         lan.glowBoost = 1.2;
         this.litSanctuaries.add(lan.id);
@@ -1372,7 +1381,7 @@ export class PondWorld {
         if (pad.frog?.present && !pad.frog.leaping) {
           const fx = pad.x + pad.ox;
           const fz = pad.z + pad.oz;
-          if (Math.hypot(wx - fx, wz - fz) < pad.r + 18) {
+          if (Math.hypot(wx - fx, wz - fz) < (pad.r + 18) * scale) {
             this.triggerFrogLeap(pad, fx - wx, fz - wz, cb);
             return true;
           }
@@ -1381,7 +1390,7 @@ export class PondWorld {
 
       // 3. Swimming fish click -> breach & splash
       for (const f of ch.fish) {
-        if (!f.breaching && Math.hypot(wx - f.x, wz - f.z) < 42) {
+        if (!f.breaching && Math.hypot(wx - f.x, wz - f.z) < 42 * scale) {
           this.triggerFishBreach(f, cb);
           return true;
         }

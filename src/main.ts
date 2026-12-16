@@ -21,6 +21,12 @@ import {
   evaluateQuietLaunchUnlock,
 } from './cosmetics';
 import {
+  InputState,
+  getPointerHitScale,
+  isButtonActivationTarget,
+  isTextInputOrSliderTarget,
+} from './input';
+import {
   MissionController,
   type MissionEventResult,
   computeCompassGlint,
@@ -225,7 +231,7 @@ async function bootstrap(): Promise<void> {
   });
 
   let clickTarget: { x: number; z: number } | null = null;
-  let pointerDown = false;
+  const inputState = new InputState();
   let hoverWorld: { x: number; z: number } | null = null;
   let camX = 0;
   let camZ = 0;
@@ -449,9 +455,10 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('touchstart', handleGlobalUnlock, { capture: true, passive: true });
 
   // Keyboard & pointer controls
-  const keys = new Set<string>();
-
-  const screenToWorld = (sx: number, sy: number): { x: number; z: number } => {
+  const screenToWorld = (clientX: number, clientY: number): { x: number; z: number } => {
+    const rect = app.canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
     const camIso = worldToIso(camX, camZ);
     const ix = sx - app.screen.width * 0.5 + camIso.x;
     const iy = sy - app.screen.height * 0.5 + camIso.y;
@@ -459,55 +466,100 @@ async function bootstrap(): Promise<void> {
   };
 
   window.addEventListener('keydown', (e) => {
-    const k = e.key.toLowerCase();
-    keys.add(k);
-    if (k !== 'm') {
+    if (
+      e.code === 'Space' &&
+      !isTextInputOrSliderTarget(e.target) &&
+      !isButtonActivationTarget(e.target)
+    ) {
+      e.preventDefault();
+    }
+
+    const { movementKey, shortcut } = inputState.handleKeyDown(e, e.target);
+    if (!movementKey && !shortcut) return;
+
+    if (shortcut !== 'toggle_audio') {
       ensureAudioUnlocked();
     }
-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+    if (movementKey) {
       disengageAutoDrift();
       clickTarget = null;
       hud.dismissFirstHint();
     }
-    if (e.code === 'Space') {
-      e.preventDefault();
-      triggerChime();
-    } else if (k === 'l') {
-      releaseWishLantern();
-    } else if (k === 'm') {
-      void audio.toggle().then((on) => hud.setAudioActive(on));
-    } else if (k === 'h') {
-      hud.toggleZen();
-    } else if (k === 'j') {
-      hud.toggleJournal();
-    } else if (k === 'e') {
-      hud.toggleWardrobe();
-    } else if (k === '?') {
-      hud.toggleDrawer('help');
-    } else if (e.key === 'Escape') {
-      hud.closeDrawers();
+
+    switch (shortcut) {
+      case 'chime':
+        e.preventDefault();
+        triggerChime();
+        break;
+      case 'release_lantern':
+        releaseWishLantern();
+        break;
+      case 'toggle_audio':
+        void audio.toggle().then((on) => hud.setAudioActive(on));
+        break;
+      case 'toggle_zen':
+        hud.toggleZen();
+        break;
+      case 'toggle_journal':
+        hud.toggleJournal();
+        break;
+      case 'toggle_wardrobe':
+        hud.toggleWardrobe();
+        break;
+      case 'toggle_help':
+        hud.toggleDrawer('help');
+        break;
+      case 'close_overlays':
+        hud.closeDrawers();
+        break;
     }
   });
 
   window.addEventListener('keyup', (e) => {
-    keys.delete(e.key.toLowerCase());
+    inputState.handleKeyUp(e);
+  });
+
+  window.addEventListener('blur', () => {
+    inputState.clearAll();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      inputState.clearAll();
+    }
   });
 
   app.canvas.addEventListener('pointerdown', (e) => {
     ensureAudioUnlocked();
-    hud.closeDrawers();
+
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    const activeEl = document.activeElement;
+    if (activeEl instanceof HTMLElement && activeEl !== document.body) {
+      activeEl.blur();
+    }
+
+    if (hud.isOverlayOpen()) {
+      hud.closeDrawers();
+      return;
+    }
+
+    if (inputState.pointerDown) return;
+
     hud.dismissFirstHint();
     const w = screenToWorld(e.clientX, e.clientY);
+    const hitScale = getPointerHitScale(e.pointerType);
 
     // Direct entity clicking on wish lanterns (reclaim), stone lanterns, frogs, or fish first
-    if (world.tryInteractAt(w.x, w.z, boat.x, boat.z, worldCallbacks)) {
+    if (world.tryInteractAt(w.x, w.z, boat.x, boat.z, worldCallbacks, hitScale)) {
       vfx.spawnRipple(w.x, w.z, 28, 0.95, 1.25, 0.72, rgbToHex(palette.lanternGlow));
       return;
     }
 
+    if (!inputState.beginPointerDrag(e.pointerId)) return;
+
     // Smart shoreline click projection: never trap the boat aiming inside a rock/island
     const safeTarget = projectTargetOutOfIslands(w.x, w.z, world.getActiveIslands());
-    pointerDown = true;
     disengageAutoDrift();
     clickTarget = safeTarget;
     vfx.spawnRipple(
@@ -523,15 +575,26 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('pointermove', (e) => {
-    const w = screenToWorld(e.clientX, e.clientY);
-    hoverWorld = w;
-    if (pointerDown) {
-      clickTarget = projectTargetOutOfIslands(w.x, w.z, world.getActiveIslands());
+    const isActive = inputState.isActivePointer(e.pointerId);
+    if (e.pointerType !== 'touch' || isActive) {
+      const w = screenToWorld(e.clientX, e.clientY);
+      hoverWorld = w;
+      if (isActive) {
+        clickTarget = projectTargetOutOfIslands(w.x, w.z, world.getActiveIslands());
+      }
     }
   });
 
-  window.addEventListener('pointerup', () => {
-    pointerDown = false;
+  window.addEventListener('pointerup', (e) => {
+    if (inputState.endPointerDrag(e.pointerId) && e.pointerType === 'touch') {
+      hoverWorld = null;
+    }
+  });
+
+  window.addEventListener('pointercancel', (e) => {
+    if (inputState.endPointerDrag(e.pointerId) && e.pointerType === 'touch') {
+      hoverWorld = null;
+    }
   });
 
   let elapsed = 0;
@@ -567,19 +630,11 @@ async function bootstrap(): Promise<void> {
     );
 
     // Gather player steering vector (WASD / Arrows > Persistent Click-to-Steer > Auto-Drift)
-    let mx = 0;
-    let mz = 0;
-    if (keys.has('w') || keys.has('arrowup')) mz -= 1;
-    if (keys.has('s') || keys.has('arrowdown')) mz += 1;
-    if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
-    if (keys.has('d') || keys.has('arrowright')) mx += 1;
-
-    let mag = Math.hypot(mx, mz);
-    if (mag > 0.01) {
-      mx /= mag;
-      mz /= mag;
-      mag = 1;
-    } else if (clickTarget) {
+    const kbSteer = inputState.getSteeringVector();
+    let mx = kbSteer.mx;
+    let mz = kbSteer.mz;
+    let mag = kbSteer.mag;
+    if (mag <= 0.01 && clickTarget) {
       const steer = computeSteerVector(boat.x, boat.z, clickTarget.x, clickTarget.z, 28);
       if (steer.arrived) {
         clickTarget = null;
