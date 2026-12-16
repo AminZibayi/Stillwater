@@ -1,15 +1,85 @@
 import * as Tone from 'tone';
+import type { BiomeId } from './biomes';
 import type { TimeOfDay, WeatherMode } from './theme';
 
 export type VolumeChannel = 'master' | 'water' | 'nature' | 'music';
+export type ChimeTimbre = 'default_bell' | 'bamboo_chime' | 'singing_bowl' | 'warm_kalimba';
 
 const PENTATONIC_NOTES = ['D4', 'E4', 'F#4', 'A4', 'B4', 'D5', 'E5', 'F#5', 'A5'];
+const CHORD_SWELL_NOTES = ['D4', 'F#4', 'A4', 'D5'];
 const MASTER_GAIN_BOOST = 2.2;
+
+interface ChimeTimbreConfig {
+  oscillatorType: 'triangle' | 'sine';
+  attack: number;
+  decay: number;
+  sustain: number;
+  release: number;
+  partials: readonly number[];
+  duration: number;
+}
+
+const CHIME_TIMBRE_CONFIGS: Record<ChimeTimbre, ChimeTimbreConfig> = {
+  default_bell: {
+    oscillatorType: 'triangle',
+    attack: 0.012,
+    decay: 2.2,
+    sustain: 0.04,
+    release: 1.6,
+    partials: [1, 2, 3.01],
+    duration: 2.2,
+  },
+  bamboo_chime: {
+    oscillatorType: 'sine',
+    attack: 0.01,
+    decay: 0.75,
+    sustain: 0.03,
+    release: 0.45,
+    partials: [1, 2.76],
+    duration: 0.75,
+  },
+  singing_bowl: {
+    oscillatorType: 'sine',
+    attack: 0.04,
+    decay: 4.2,
+    sustain: 0.08,
+    release: 2.8,
+    partials: [0.5, 1, 2.71],
+    duration: 4.2,
+  },
+  warm_kalimba: {
+    oscillatorType: 'triangle',
+    attack: 0.006,
+    decay: 1.1,
+    sustain: 0.02,
+    release: 0.55,
+    partials: [1, 2, 4.02],
+    duration: 1.1,
+  },
+};
+
+const BIOME_BREEZE_Q: Record<BiomeId, number> = {
+  whispering_reeds: 2.0,
+  lantern_cove: 1.2,
+  mossy_shallows: 1.15,
+  willow_drift: 1.65,
+  lotus_basin: 0.95,
+  silver_bend: 1.45,
+  quiet_marsh: 0.9,
+  dragonfly_reach: 1.8,
+  moonlit_inlet: 1.55,
+  cattail_hollow: 2.2,
+};
 
 interface SpatialVoice<T> {
   panner: Tone.Panner3D;
   synth: T;
   filter?: Tone.Filter;
+}
+
+interface ChimeVoice extends SpatialVoice<Tone.PolySynth> {
+  notes2: [number, number];
+  notes3: [number, number, number];
 }
 
 /**
@@ -31,10 +101,14 @@ export class PondAudioEngine {
   private hullFilter!: Tone.Filter;
   private hullGain!: Tone.Gain;
   private rainGain!: Tone.Gain;
+  private rainFilter!: Tone.Filter;
+  private rainBaffled = false;
   private breezeGain!: Tone.Gain;
   private breezeFilter!: Tone.Filter;
   private breezeLfoPhase = 0;
   private themeMood: TimeOfDay = 'midnight';
+  private activeTimbre: ChimeTimbre = 'default_bell';
+  private currentBiome: BiomeId | null = null;
 
   private padSynth!: Tone.PolySynth;
   private padTimer = 1.5;
@@ -42,7 +116,8 @@ export class PondAudioEngine {
   // Pre-allocated reusable spatial voice pools (zero runtime GC!)
   private catchPool: SpatialVoice<Tone.NoiseSynth>[] = [];
   private dripPool: SpatialVoice<Tone.Synth>[] = [];
-  private chimePool: SpatialVoice<Tone.PolySynth>[] = [];
+  private chimePool: ChimeVoice[] = [];
+  private swellPool: SpatialVoice<Tone.PolySynth>[] = [];
   private frogPool: SpatialVoice<Tone.FMSynth>[] = [];
   private splashPool: SpatialVoice<Tone.NoiseSynth>[] = [];
   private plinkPool: SpatialVoice<Tone.Synth>[] = [];
@@ -52,6 +127,7 @@ export class PondAudioEngine {
   private catchIdx = 0;
   private dripIdx = 0;
   private chimeIdx = 0;
+  private swellIdx = 0;
   private frogIdx = 0;
   private splashIdx = 0;
   private plinkIdx = 0;
@@ -161,17 +237,21 @@ export class PondAudioEngine {
 
     // Living pond ambience: gentle filtered breeze through reeds
     this.breezeGain = new Tone.Gain(0.025).connect(this.natureBus);
-    this.breezeFilter = new Tone.Filter({ type: 'bandpass', frequency: 640, Q: 1.4 }).connect(
-      this.breezeGain,
-    );
+    this.breezeFilter = new Tone.Filter({
+      type: 'bandpass',
+      frequency: 640,
+      Q: this.currentBiome ? BIOME_BREEZE_Q[this.currentBiome] : 1.4,
+    }).connect(this.breezeGain);
     new Tone.Noise('brown').connect(this.breezeFilter).start();
 
     // Soft rain bed routed cleanly through natureBus
     this.rainGain = new Tone.Gain(0).connect(this.natureBus);
-    const rainFilter = new Tone.Filter({ type: 'bandpass', frequency: 1120, Q: 0.65 }).connect(
-      this.rainGain,
-    );
-    new Tone.Noise('pink').connect(rainFilter).start();
+    this.rainFilter = new Tone.Filter({
+      type: 'bandpass',
+      frequency: this.rainBaffled ? 440 : 1120,
+      Q: 0.65,
+    }).connect(this.rainGain);
+    new Tone.Noise('pink').connect(this.rainFilter).start();
 
     // Evolving airy ambient pad
     this.padSynth = new Tone.PolySynth(Tone.Synth, {
@@ -202,14 +282,30 @@ export class PondAudioEngine {
       this.dripPool.push({ panner: p, synth: s });
     }
 
+    const timbreCfg = CHIME_TIMBRE_CONFIGS[this.activeTimbre];
     for (let i = 0; i < 4; i++) {
       const p = this.createPanner(this.natureBus);
       const s = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: 'triangle' },
-        envelope: { attack: 0.012, decay: 2.2, sustain: 0.04, release: 1.6 },
+        oscillator: { type: timbreCfg.oscillatorType },
+        envelope: {
+          attack: timbreCfg.attack,
+          decay: timbreCfg.decay,
+          sustain: timbreCfg.sustain,
+          release: timbreCfg.release,
+        },
       }).connect(p);
       s.volume.value = -14;
-      this.chimePool.push({ panner: p, synth: s });
+      this.chimePool.push({ panner: p, synth: s, notes2: [0, 0], notes3: [0, 0, 0] });
+    }
+
+    for (let i = 0; i < 2; i++) {
+      const p = this.createPanner(this.musicBus);
+      const s = new Tone.PolySynth(Tone.Synth, {
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.55, decay: 2.2, sustain: 0.35, release: 3.2 },
+      }).connect(p);
+      s.volume.value = -15;
+      this.swellPool.push({ panner: p, synth: s });
     }
 
     for (let i = 0; i < 3; i++) {
@@ -292,6 +388,70 @@ export class PondAudioEngine {
     if (this.initialized && this.breezeFilter) {
       this.breezeFilter.frequency.rampTo(breezeFreq, 1.2);
     }
+  }
+
+  /** Selects the active unlockable chime timbre and updates all pooled chime voices. */
+  public setChimeTimbre(timbre: ChimeTimbre): void {
+    this.activeTimbre = timbre;
+    if (!this.initialized) return;
+    const cfg = CHIME_TIMBRE_CONFIGS[timbre];
+    for (const v of this.chimePool) {
+      v.synth.set({
+        oscillator: { type: cfg.oscillatorType },
+        envelope: {
+          attack: cfg.attack,
+          decay: cfg.decay,
+          sustain: cfg.sustain,
+          release: cfg.release,
+        },
+      });
+    }
+  }
+
+  /** Mutes high rain frequencies when sheltered under willow canopy during rain. */
+  public setRainBaffle(active: boolean): void {
+    if (this.rainBaffled === active) return;
+    this.rainBaffled = active;
+    if (this.initialized && this.rainFilter) {
+      this.rainFilter.frequency.rampTo(active ? 440 : 1120, 0.55);
+    }
+  }
+
+  /** Shapes reed breeze resonance per biome mood without altering theme frequency. */
+  public setBiomeAudio(biomeId: BiomeId): void {
+    if (this.currentBiome === biomeId) return;
+    this.currentBiome = biomeId;
+    if (this.initialized && this.breezeFilter) {
+      this.breezeFilter.Q.rampTo(BIOME_BREEZE_Q[biomeId], 1.2);
+    }
+  }
+
+  /** Offsets listener and all pooled 3D panner coordinates seamlessly across toroidal wraps. */
+  public shiftOrigin(dx: number, dz: number): void {
+    if (!this.initialized) return;
+    const ox = dx / 95;
+    const oz = dz / 95;
+    const listener = Tone.getListener();
+    listener.positionX.value += ox;
+    listener.positionZ.value += oz;
+
+    const shiftPool = (pool: SpatialVoice<unknown>[]) => {
+      for (const v of pool) {
+        v.panner.positionX.value += ox;
+        v.panner.positionZ.value += oz;
+      }
+    };
+
+    shiftPool(this.catchPool);
+    shiftPool(this.dripPool);
+    shiftPool(this.chimePool);
+    shiftPool(this.swellPool);
+    shiftPool(this.frogPool);
+    shiftPool(this.splashPool);
+    shiftPool(this.plinkPool);
+    shiftPool(this.reedPool);
+    this.bumpVoice.panner.positionX.value += ox;
+    this.bumpVoice.panner.positionZ.value += oz;
   }
 
   public update(
@@ -415,7 +575,35 @@ export class PondAudioEngine {
         ? Math.abs(pitchIdx) % PENTATONIC_NOTES.length
         : Math.floor(Math.random() * PENTATONIC_NOTES.length);
     const baseFreq = Tone.Frequency(PENTATONIC_NOTES[idx]).toFrequency();
-    v.synth.triggerAttackRelease([baseFreq, baseFreq * 2, baseFreq * 3.01], 2.2);
+    const cfg = CHIME_TIMBRE_CONFIGS[this.activeTimbre];
+    const notes = cfg.partials.length === 2 ? v.notes2 : v.notes3;
+    for (let i = 0; i < cfg.partials.length; i++) {
+      notes[i] = baseFreq * cfg.partials[i];
+    }
+    v.synth.triggerAttackRelease(notes, cfg.duration);
+  }
+
+  /** Plays a gentle ethereal chime ping panned in 3D as a soft spatial navigation beacon. */
+  public playSpatialBeacon(wx: number, wz: number, pitchIdx?: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const v = this.chimePool[this.chimeIdx++ % this.chimePool.length];
+    this.positionPanner(v.panner, wx, wz);
+    const idx =
+      pitchIdx !== undefined
+        ? Math.abs(pitchIdx) % PENTATONIC_NOTES.length
+        : 5 + Math.floor(Math.random() * 4);
+    const baseFreq = Tone.Frequency(PENTATONIC_NOTES[idx]).toFrequency();
+    v.notes2[0] = baseFreq;
+    v.notes2[1] = baseFreq * 2;
+    v.synth.triggerAttackRelease(v.notes2, 1.4, Tone.now(), 0.25);
+  }
+
+  /** Plays a warm pentatonic chord swell panned in 3D for completed rituals & blooms. */
+  public playChordSwell(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const v = this.swellPool[this.swellIdx++ % this.swellPool.length];
+    this.positionPanner(v.panner, wx, wz);
+    v.synth.triggerAttackRelease(CHORD_SWELL_NOTES, 2.4, Tone.now(), 0.65);
   }
 
   public playSplash(wx: number, wz: number): void {
