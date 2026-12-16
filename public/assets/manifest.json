@@ -1,0 +1,53 @@
+{
+  "project": "Stillwater",
+  "version": "1.1.0",
+  "style_lock": {
+    "ink": "#10161B",
+    "dpi_scale": 2,
+    "format": "transparent PNG + 1920x1080 PNG/WebP map backgrounds (wardrobe previews rendered live via BoatRenderer)"
+  },
+  "packs": {
+    "stamps": [
+      "stamps/01_tied_reed_flute.png",
+      "stamps/02_three_flame_crest.png",
+      "stamps/03_moss_stone_candle.png",
+      "stamps/04_weeping_willow_frond.png",
+      "stamps/05_open_white_lotus.png",
+      "stamps/06_brass_river_buoy.png",
+      "stamps/07_wading_heron.png",
+      "stamps/08_azure_dragonfly.png",
+      "stamps/09_crescent_torii.png",
+      "stamps/10_woven_reed_nest.png"
+    ],
+    "journal": [
+      "journal/01_whispering_reeds.png",
+      "journal/02_lantern_cove.png",
+      "journal/03_mossy_shallows.png",
+      "journal/04_willow_drift.png",
+      "journal/05_lotus_basin.png",
+      "journal/06_silver_bend.png",
+      "journal/07_quiet_marsh.png",
+      "journal/08_dragonfly_reach.png",
+      "journal/09_moonlit_inlet.png",
+      "journal/10_cattail_hollow.png",
+      "journal/11_firefly_drift.png",
+      "journal/12_morning_chorus.png",
+      "journal/13_lantern_tide.png",
+      "journal/14_raindrop_sanctuary.png",
+      "journal/15_starlight_mirror.png",
+      "journal/16_silver_mist_veil.png"
+    ],
+    "postcards": [
+      "postcards/01_cream_linen.png",
+      "postcards/02_dawn_blush.png",
+      "postcards/03_seasalt_mist.png",
+      "postcards/04_dusk_amber.png"
+    ],
+    "map": [
+      "map/sanctuary_chart_illustrated.png",
+      "map/sanctuary_chart_illustrated.webp",
+      "map/sanctuary_chart_parchment.png",
+      "map/sanctuary_chart_parchment.webp"
+    ]
+  }
+}
