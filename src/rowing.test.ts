@@ -268,4 +268,167 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
     }
     expect(boat.vx).toBeGreaterThan(5);
   });
+
+  it('Quiet Launch reaches 1.6x-1.95x manual skiff speed after ~4s and overcomes 25 u/s head-current', () => {
+    const skiff = new BoatSimulation();
+    skiff.autoDrift = false;
+    skiff.activeCraft = 'skiff';
+
+    const launch = new BoatSimulation();
+    launch.autoDrift = false;
+    launch.activeCraft = 'quiet_launch';
+
+    const dt = 0.02;
+    // Step ~3.9s (end of manual skiff drive stroke) to compare steady Quiet Launch vs manual skiff
+    for (let i = 0; i < 195; i++) {
+      skiff.step(dt, i * dt, 1, 0, 1, noopCallbacks);
+      launch.step(dt, i * dt, 1, 0, 1, noopCallbacks);
+    }
+
+    const skiffSpeed = Math.hypot(skiff.vx, skiff.vz);
+    const launchSpeed = Math.hypot(launch.vx, launch.vz);
+    const ratio = launchSpeed / skiffSpeed;
+    expect(ratio).toBeGreaterThanOrEqual(1.6);
+    expect(ratio).toBeLessThanOrEqual(1.95);
+    expect(launch.motorActive).toBe(true);
+
+    // Confirm Quiet Launch comfortably overcomes a 25 u/s opposing river current
+    const againstCurrent = new BoatSimulation();
+    againstCurrent.autoDrift = false;
+    againstCurrent.activeCraft = 'quiet_launch';
+    for (let i = 0; i < 150; i++) {
+      againstCurrent.step(dt, i * dt, 1, 0, 1, noopCallbacks, [], {
+        currentVx: -25,
+        currentVz: 0,
+      });
+    }
+    expect(againstCurrent.vx).toBeGreaterThan(130);
+  });
+
+  it('drops motorActive quickly on throttle release and coasts farther/faster than skiff', () => {
+    const launch = new BoatSimulation();
+    launch.autoDrift = false;
+    launch.activeCraft = 'quiet_launch';
+
+    const dt = 0.02;
+    for (let i = 0; i < 80; i++) {
+      launch.step(dt, i * dt, 1, 0, 1, noopCallbacks);
+    }
+    expect(launch.motorActive).toBe(true);
+    expect(launch.motorThrottle).toBeGreaterThan(0.9);
+
+    // Release throttle and verify motorActive drops off quickly
+    for (let i = 0; i < 25; i++) {
+      launch.step(dt, 2 + i * dt, 0, 0, 0, noopCallbacks);
+    }
+    expect(launch.motorActive).toBe(false);
+
+    // Compare pure glassy coasting from identical initial speed with throttle already off
+    const coastLaunch = new BoatSimulation();
+    coastLaunch.autoDrift = false;
+    coastLaunch.activeCraft = 'quiet_launch';
+    coastLaunch.motorThrottle = 0;
+    coastLaunch.vx = 120;
+    coastLaunch.vz = 0;
+
+    const coastSkiff = new BoatSimulation();
+    coastSkiff.autoDrift = false;
+    coastSkiff.activeCraft = 'skiff';
+    coastSkiff.vx = 120;
+    coastSkiff.vz = 0;
+
+    for (let i = 0; i < 75; i++) {
+      coastLaunch.step(dt, i * dt, 0, 0, 0, noopCallbacks);
+      coastSkiff.step(dt, i * dt, 0, 0, 0, noopCallbacks);
+    }
+
+    expect(coastLaunch.x).toBeGreaterThan(coastSkiff.x);
+    expect(Math.hypot(coastLaunch.vx, coastLaunch.vz)).toBeGreaterThan(
+      Math.hypot(coastSkiff.vx, coastSkiff.vz),
+    );
+  });
+
+  it('fires zero oar catch/exit/eddy callbacks in quiet_launch while emitting onPropWash under throttle', () => {
+    const boat = new BoatSimulation();
+    boat.autoDrift = false;
+    boat.activeCraft = 'quiet_launch';
+
+    let catches = 0;
+    let exits = 0;
+    let eddies = 0;
+    const propWashes: Array<{
+      wx: number;
+      wz: number;
+      dirX: number;
+      dirZ: number;
+      throttle: number;
+    }> = [];
+
+    const callbacks = {
+      onCatch: () => {
+        catches++;
+      },
+      onExit: () => {
+        exits++;
+      },
+      onDriveEddy: () => {
+        eddies++;
+      },
+      onPropWash: (wx: number, wz: number, dirX: number, dirZ: number, throttle: number) => {
+        propWashes.push({ wx, wz, dirX, dirZ, throttle });
+      },
+    };
+
+    const dt = 0.02;
+    for (let i = 0; i < 100; i++) {
+      boat.step(dt, i * dt, 1, 0, 1, callbacks);
+    }
+
+    expect(catches).toBe(0);
+    expect(exits).toBe(0);
+    expect(eddies).toBe(0);
+    expect(propWashes.length).toBeGreaterThan(10);
+    expect(propWashes[0].dirX).toBeCloseTo(-1, 3);
+    expect(propWashes[0].dirZ).toBeCloseTo(0, 3);
+    expect(propWashes[0].throttle).toBeGreaterThan(0.15);
+
+    // Steering deflects rudderAngle and coasting relaxes it back toward 0
+    boat.step(dt, 2.02, 0, 1, 1, callbacks);
+    expect(boat.rudderAngle).toBeGreaterThan(0.05);
+    for (let i = 0; i < 60; i++) {
+      boat.step(dt, 2.1 + i * dt, 0, 0, 0, callbacks);
+    }
+    expect(Math.abs(boat.rudderAngle)).toBeLessThan(0.05);
+  });
+
+  it('damps Quiet Launch motorThrottle cleanly to 0 when moored', () => {
+    const boat = new BoatSimulation();
+    boat.autoDrift = false;
+    boat.activeCraft = 'quiet_launch';
+    boat.motorThrottle = 0.9;
+    boat.vx = 80;
+    boat.vz = 0;
+
+    const dt = 0.02;
+    for (let i = 0; i < 75; i++) {
+      boat.step(dt, i * dt, 1, 0, 1, noopCallbacks, [], {
+        currentVx: 0,
+        currentVz: 0,
+        moored: true,
+      });
+    }
+
+    expect(boat.motorThrottle).toBe(0);
+    expect(boat.motorActive).toBe(false);
+
+    // Idle while moored also damps slip velocity cleanly
+    for (let i = 0; i < 50; i++) {
+      boat.step(dt, 2 + i * dt, 0, 0, 0, noopCallbacks, [], {
+        currentVx: 10,
+        currentVz: 10,
+        moored: true,
+      });
+    }
+    expect(Math.hypot(boat.vx, boat.vz)).toBeLessThan(0.5);
+  });
 });

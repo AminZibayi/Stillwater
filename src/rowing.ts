@@ -1,4 +1,5 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
+import type { CraftType } from './persistence';
 
 export type StrokePhase = 'rest' | 'catch' | 'drive' | 'release' | 'recovery' | 'switch';
 export type LanternChoreoStage = 'idle' | 'retrieve' | 'kindle' | 'lower' | 'reclaim';
@@ -57,9 +58,12 @@ export interface BladeEventCallbacks {
   onCatch: (wx: number, wz: number, side: number, dirX: number, dirZ: number) => void;
   onExit: (wx: number, wz: number, side: number, dirX: number, dirZ: number) => void;
   onDriveEddy: (wx: number, wz: number, spin: number) => void;
+  onPropWash?: (wx: number, wz: number, dirX: number, dirZ: number, throttle: number) => void;
   onLanternTouchWater?: (wx: number, wz: number) => void;
   onLanternReclaimed?: () => void;
 }
+
+export type RowingCallbacks = BladeEventCallbacks;
 
 export function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -205,6 +209,9 @@ export class BoatSimulation {
   public facing = 1;
   public facingVisual = 1;
   public autoDrift = true;
+  public activeCraft: CraftType = 'skiff';
+  public motorThrottle = 0;
+  public rudderAngle = 0;
 
   public strokeT = 0.24;
   public strokeSide = 1;
@@ -237,6 +244,7 @@ export class BoatSimulation {
   };
 
   private eddyTimer = 0;
+  private propWashTimer = 0;
   private stuckTimer = 0;
   private driftBiasAngle = 0;
   private prevStepVx = 42;
@@ -246,6 +254,10 @@ export class BoatSimulation {
 
   constructor() {
     this.rig = this.computePaddleRig3D();
+  }
+
+  public get motorActive(): boolean {
+    return this.activeCraft === 'quiet_launch' && this.motorThrottle > 0.15;
   }
 
   public attachRapierBody(rapier: typeof RAPIER, world: RAPIER.World): void {
@@ -485,64 +497,126 @@ export class BoatSimulation {
     }
 
     const isRowing = mag > 0.08;
-    if (isRowing) {
-      const targetHeading = Math.atan2(dirZ, dirX);
-      let diff = targetHeading - this.heading;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.heading += diff * Math.min(1, dt * 4.2);
-      if (Math.abs(dirX) > 0.12) this.facing = dirX >= 0 ? 1 : -1;
+    const isQuietLaunch = this.activeCraft === 'quiet_launch';
+    let rig: PaddleRig3D;
 
-      this.strokeWeight = lerp(this.strokeWeight, 1, Math.min(1, dt * 5));
-      this.strokeT += dt * (0.42 + mag * 0.16);
-      if (this.strokeT >= 1) {
-        this.strokeT -= 1;
-        this.strokeSide *= -1;
+    if (isQuietLaunch) {
+      // Keep manual stroke state quiescent; no oar catch/exit/eddy callbacks fire
+      this.eddyTimer = 0;
+      this.strokeWeight = lerp(this.strokeWeight, 0, Math.min(1, dt * 6));
+      this.bladeWasInWater = false;
+
+      const targetThrottle = isRowing && !inLanternRitual && !env?.moored ? clamp(mag, 0, 1) : 0;
+      const rampRate = targetThrottle > this.motorThrottle ? 2.4 : 4.5;
+      this.motorThrottle = lerp(this.motorThrottle, targetThrottle, Math.min(1, dt * rampRate));
+      if (targetThrottle <= 0.005 && this.motorThrottle < 0.005) {
+        this.motorThrottle = 0;
+      }
+
+      if (isRowing) {
+        const targetHeading = Math.atan2(dirZ, dirX);
+        let diff = targetHeading - this.heading;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.heading += diff * Math.min(1, dt * 2.75);
+        this.rudderAngle = lerp(this.rudderAngle, clamp(diff * 1.4, -1, 1), Math.min(1, dt * 6));
+        if (Math.abs(dirX) > 0.12) this.facing = dirX >= 0 ? 1 : -1;
+      } else {
+        this.rudderAngle = lerp(this.rudderAngle, 0, Math.min(1, dt * 5));
+      }
+      this.facingVisual = lerp(this.facingVisual, this.facing, Math.min(1, dt * 6.5));
+
+      rig = this.computePaddleRig3D();
+      this.rig = rig;
+
+      if (this.motorThrottle > 0.005) {
+        const accel = 395 * this.motorThrottle;
+        this.vx += Math.cos(this.heading) * accel * dt;
+        this.vz += Math.sin(this.heading) * accel * dt;
+      }
+      this.surge = lerp(this.surge, this.motorThrottle * 0.65, Math.min(1, dt * 6));
+
+      if (this.motorThrottle > 0.15) {
+        this.propWashTimer -= dt;
+        if (this.propWashTimer <= 0) {
+          const sternX = this.x - this.facingVisual * 44;
+          const sternZ = this.z + 4;
+          callbacks.onPropWash?.(
+            sternX,
+            sternZ,
+            -Math.cos(this.heading),
+            -Math.sin(this.heading),
+            this.motorThrottle,
+          );
+          this.propWashTimer = 0.12;
+        }
+      } else {
+        this.propWashTimer = 0;
       }
     } else {
-      this.strokeWeight = lerp(this.strokeWeight, 0, Math.min(1, dt * 3.8));
-      this.surge = lerp(this.surge, 0, Math.min(1, dt * 5));
-    }
-    this.facingVisual = lerp(this.facingVisual, this.facing, Math.min(1, dt * 6.5));
+      this.motorThrottle = 0;
+      this.rudderAngle = 0;
+      this.propWashTimer = 0;
 
-    const rig = this.computePaddleRig3D();
-    this.rig = rig;
+      if (isRowing) {
+        const targetHeading = Math.atan2(dirZ, dirX);
+        let diff = targetHeading - this.heading;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.heading += diff * Math.min(1, dt * 4.2);
+        if (Math.abs(dirX) > 0.12) this.facing = dirX >= 0 ? 1 : -1;
 
-    if (rig.inWater && !this.bladeWasInWater) {
-      this.heaveVel += 11;
-      callbacks.onCatch(
-        rig.worldBladeX,
-        rig.worldBladeZ,
-        this.strokeSide,
-        -Math.cos(this.heading),
-        -Math.sin(this.heading),
-      );
-    } else if (!rig.inWater && this.bladeWasInWater) {
-      const sx = -Math.cos(this.heading) * 0.85 - Math.sin(this.heading) * this.strokeSide * 0.35;
-      const sz = -Math.sin(this.heading) * 0.85 + Math.cos(this.heading) * this.strokeSide * 0.35;
-      callbacks.onExit(rig.worldBladeX, rig.worldBladeZ, this.strokeSide, sx, sz);
-    }
-    this.bladeWasInWater = rig.inWater;
-
-    // Pulse-based propulsion during Drive + Asymmetrical Yaw Torque
-    if (isRowing && rig.phase === 'drive') {
-      const driveP = clamp((this.strokeT - 0.13) / 0.39, 0, 1);
-      const power = Math.sin(driveP * Math.PI) ** 1.25;
-      this.surge = power;
-
-      const accel = (255 + mag * 175) * power;
-      this.yawVel += -this.strokeSide * 0.58 * power * dt;
-      const effH = this.heading + this.yawOffset;
-      this.vx += Math.cos(effH) * accel * dt;
-      this.vz += Math.sin(effH) * accel * dt;
-
-      this.eddyTimer -= dt;
-      if (this.eddyTimer <= 0) {
-        callbacks.onDriveEddy(rig.worldBladeX, rig.worldBladeZ, this.facing * this.strokeSide);
-        this.eddyTimer = 0.14;
+        this.strokeWeight = lerp(this.strokeWeight, 1, Math.min(1, dt * 5));
+        this.strokeT += dt * (0.42 + mag * 0.16);
+        if (this.strokeT >= 1) {
+          this.strokeT -= 1;
+          this.strokeSide *= -1;
+        }
+      } else {
+        this.strokeWeight = lerp(this.strokeWeight, 0, Math.min(1, dt * 3.8));
+        this.surge = lerp(this.surge, 0, Math.min(1, dt * 5));
       }
-    } else {
-      this.surge = lerp(this.surge, 0, Math.min(1, dt * 6));
+      this.facingVisual = lerp(this.facingVisual, this.facing, Math.min(1, dt * 6.5));
+
+      rig = this.computePaddleRig3D();
+      this.rig = rig;
+
+      if (rig.inWater && !this.bladeWasInWater) {
+        this.heaveVel += 11;
+        callbacks.onCatch(
+          rig.worldBladeX,
+          rig.worldBladeZ,
+          this.strokeSide,
+          -Math.cos(this.heading),
+          -Math.sin(this.heading),
+        );
+      } else if (!rig.inWater && this.bladeWasInWater) {
+        const sx = -Math.cos(this.heading) * 0.85 - Math.sin(this.heading) * this.strokeSide * 0.35;
+        const sz = -Math.sin(this.heading) * 0.85 + Math.cos(this.heading) * this.strokeSide * 0.35;
+        callbacks.onExit(rig.worldBladeX, rig.worldBladeZ, this.strokeSide, sx, sz);
+      }
+      this.bladeWasInWater = rig.inWater;
+
+      // Pulse-based propulsion during Drive + Asymmetrical Yaw Torque
+      if (isRowing && rig.phase === 'drive') {
+        const driveP = clamp((this.strokeT - 0.13) / 0.39, 0, 1);
+        const power = Math.sin(driveP * Math.PI) ** 1.25;
+        this.surge = power;
+
+        const accel = (255 + mag * 175) * power;
+        this.yawVel += -this.strokeSide * 0.58 * power * dt;
+        const effH = this.heading + this.yawOffset;
+        this.vx += Math.cos(effH) * accel * dt;
+        this.vz += Math.sin(effH) * accel * dt;
+
+        this.eddyTimer -= dt;
+        if (this.eddyTimer <= 0) {
+          callbacks.onDriveEddy(rig.worldBladeX, rig.worldBladeZ, this.facing * this.strokeSide);
+          this.eddyTimer = 0.14;
+        }
+      } else {
+        this.surge = lerp(this.surge, 0, Math.min(1, dt * 6));
+      }
     }
 
     // Keel tracking restores asymmetrical yaw smoothly
@@ -555,8 +629,12 @@ export class BoatSimulation {
       this.vz += env.currentVz * dt * 0.45;
     }
 
-    // Exponential hydrodynamic drag deceleration
-    const dragMul = env?.dragMul ?? 1.0;
+    // Exponential hydrodynamic drag deceleration (lower coasting drag for Quiet Launch)
+    const baseDragMul = env?.dragMul ?? 1.0;
+    const dragMul =
+      isQuietLaunch && this.motorThrottle <= 0.05 && !env?.moored
+        ? baseDragMul * 0.68
+        : baseDragMul;
     const speed = Math.hypot(this.vx, this.vz);
     if (speed > 0.01) {
       let decay = Math.exp(-((1.42 + speed * 0.0042) * dragMul) * dt);
@@ -597,6 +675,11 @@ export class BoatSimulation {
       tGaze = 0.14;
       tRoll = reaching ? 0.055 : 0.025;
       tPitch = 0.015;
+    } else if (isQuietLaunch) {
+      tLean = -0.08;
+      tTwist = 0.28 + this.rudderAngle * 0.14;
+      tRoll = this.rudderAngle * 0.045 * Math.min(1, speed / 90);
+      tPitch = -0.03 * this.motorThrottle;
     } else if (isRowing) {
       if (rig.phase === 'catch') {
         const p = easeInOutCubic(this.strokeT / 0.13);
@@ -635,7 +718,7 @@ export class BoatSimulation {
       }
     }
 
-    const weight = inLanternRitual ? 1 : this.strokeWeight;
+    const weight = inLanternRitual || isQuietLaunch ? 1 : this.strokeWeight;
     this.torsoLean = lerp(this.torsoLean, tLean * weight, Math.min(1, dt * 8.5));
     this.torsoTwist = lerp(this.torsoTwist, tTwist * weight, Math.min(1, dt * 8.5));
     this.shoulderDrop = lerp(this.shoulderDrop, tDrop * weight, Math.min(1, dt * 8.5));
