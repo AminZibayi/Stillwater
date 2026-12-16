@@ -4,6 +4,7 @@ import rawMessages from '../messages/en.json?raw';
 import { BIOME_LIST } from './biomes';
 import { BOAT_SKINS, COSTUMES, DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES } from './cosmetics';
 import {
+  STATIC_MESSAGES,
   formatNumber,
   getBiomeName,
   getBoatSkinCopy,
@@ -79,7 +80,7 @@ describe('i18n facade', () => {
     }
   });
 
-  it('has a messages/en.json entry for every data-i18n* key in index.html', () => {
+  it('has wired messages for every data-i18n* key in index.html', () => {
     const messages = JSON.parse(rawMessages) as Record<string, unknown>;
     const keys = new Set<string>();
     const attrPattern = /\bdata-i18n(?:-[a-z-]+)?="([^"]+)"/g;
@@ -90,6 +91,7 @@ describe('i18n facade', () => {
     }
 
     expect(keys.size).toBeGreaterThan(0);
+    expect([...Object.keys(STATIC_MESSAGES)].sort()).toEqual([...keys].sort());
     for (const key of keys) {
       const value = messages[key];
       expect(typeof value, `missing message for ${key}`).toBe('string');
@@ -99,8 +101,7 @@ describe('i18n facade', () => {
 
   it('formats numbers through Intl using the active locale', () => {
     const formatted = formatNumber(1234.5, { minimumFractionDigits: 1 });
-    expect(formatted.length).toBeGreaterThan(0);
-    expect(formatted).not.toBe('1234.5');
+    expect(formatted).toBe('1,234.5');
   });
 });
 

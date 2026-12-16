@@ -346,7 +346,7 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   return formatter.format(value);
 }
 
-const STATIC_MESSAGES = {
+export const STATIC_MESSAGES = {
   meta_page_title: m.meta_page_title,
   meta_brand_title: m.meta_brand_title,
   hud_sanctuary_progress_title: m.hud_sanctuary_progress_title,
@@ -447,29 +447,29 @@ function resolveStaticMessage(key: string): string | null {
 export function hydrateStaticDom(root: ParentNode = document): void {
   document.title = m.meta_page_title();
 
-  for (const el of root.querySelectorAll<HTMLElement>('[data-i18n]')) {
-    const key = el.dataset.i18n;
+  for (const el of root.querySelectorAll('[data-i18n]')) {
+    const key = el.getAttribute('data-i18n');
     if (!key) continue;
     const value = resolveStaticMessage(key);
     if (value !== null) el.textContent = value;
   }
 
-  for (const el of root.querySelectorAll<HTMLElement>('[data-i18n-aria]')) {
-    const key = el.dataset.i18nAria;
+  for (const el of root.querySelectorAll('[data-i18n-aria]')) {
+    const key = el.getAttribute('data-i18n-aria');
     if (!key) continue;
     const value = resolveStaticMessage(key);
     if (value !== null) el.setAttribute('aria-label', value);
   }
 
-  for (const el of root.querySelectorAll<HTMLElement>('[data-i18n-title]')) {
-    const key = el.dataset.i18nTitle;
+  for (const el of root.querySelectorAll('[data-i18n-title]')) {
+    const key = el.getAttribute('data-i18n-title');
     if (!key) continue;
     const value = resolveStaticMessage(key);
     if (value !== null) el.setAttribute('title', value);
   }
 
-  for (const el of root.querySelectorAll<HTMLImageElement>('[data-i18n-alt]')) {
-    const key = el.dataset.i18nAlt;
+  for (const el of root.querySelectorAll('[data-i18n-alt]')) {
+    const key = el.getAttribute('data-i18n-alt');
     if (!key) continue;
     const value = resolveStaticMessage(key);
     if (value !== null) el.setAttribute('alt', value);

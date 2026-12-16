@@ -1059,16 +1059,16 @@ export class HudController {
         label.textContent = m.journal_chart_boathouse();
         pierGroup.appendChild(label);
       } else {
-        pierGroup.appendChild(
-          svgEl('circle', {
-            cx: pier.x.toFixed(1),
-            cy: pier.y.toFixed(1),
-            r: '2.6',
-            fill: 'none',
-            stroke: '#5c4738',
-            'stroke-width': '1.2',
-          }),
-        );
+        const marker = svgEl('circle', {
+          cx: pier.x.toFixed(1),
+          cy: pier.y.toFixed(1),
+          r: '2.6',
+          fill: 'none',
+          stroke: '#5c4738',
+          'stroke-width': '1.2',
+        });
+        marker.appendChild(svgEl('title', {})).textContent = m.journal_chart_outpost_pier();
+        pierGroup.appendChild(marker);
       }
     }
     svg.appendChild(pierGroup);
