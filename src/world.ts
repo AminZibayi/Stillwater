@@ -13,10 +13,60 @@ import {
 } from './biomes';
 import { type IslandObstacle, clamp, lerp } from './rowing';
 import { createRadialGlowTexture } from './textures';
-import { CHUNK_SIZE, ISO_SQUASH, type PondPalette, rgbToHex, worldToIso } from './theme';
+import {
+  CHUNK_SIZE,
+  ISO_SQUASH,
+  type PondPalette,
+  type RGB,
+  lerpRgb,
+  rgbToHex,
+  worldToIso,
+} from './theme';
 import type { WakeSample } from './vfx';
 
 const INK = 0x10161b;
+
+function mixColor(baseHex: number, tintRgb: RGB, t: number): number {
+  const r = (baseHex >> 16) & 255;
+  const g = (baseHex >> 8) & 255;
+  const b = baseHex & 255;
+  return rgbToHex(lerpRgb([r, g, b], tintRgb, t));
+}
+
+export const SIGNATURE_PROP_PHYSICS: Record<
+  SignaturePropType,
+  { solid: boolean; colliderRadius: number; pillarOffsetX?: number }
+> = {
+  wind_chime_post: { solid: false, colliderRadius: 0 },
+  willow_canopy: { solid: false, colliderRadius: 0 },
+  giant_lotus_altar: { solid: false, colliderRadius: 0 },
+  bell_buoy: { solid: false, colliderRadius: 0 },
+  shrine_plinth: { solid: true, colliderRadius: 24 },
+  offering_rock: { solid: true, colliderRadius: 28 },
+  ruined_boardwalk: { solid: true, colliderRadius: 22, pillarOffsetX: 18 },
+  sun_cairn: { solid: true, colliderRadius: 22 },
+  mirror_torii: { solid: true, colliderRadius: 13, pillarOffsetX: 62 },
+  hollow_stump: { solid: true, colliderRadius: 26 },
+};
+
+export const BOATHOUSE_LAYOUT = {
+  x: -195,
+  z: -180,
+  isletX: -192,
+  isletZ: -182,
+  cabinX: -192,
+  cabinZ: -182,
+  pierX: -129,
+  pierZ: -127,
+  slipX: -68,
+  slipZ: -70,
+  slipRadius: 62,
+  colliders: [
+    { x: -192, z: -182, r: 56 },
+    { x: -142, z: -140, r: 24 },
+    { x: -116, z: -114, r: 22 },
+  ],
+} as const;
 
 export interface FrogState {
   present: boolean;
@@ -161,10 +211,20 @@ export interface BiomeSignatureProp {
   type: SignaturePropType;
   x: number;
   z: number;
+  ox: number;
+  oz: number;
+  vx: number;
+  vz: number;
+  bend: number;
+  bendVel: number;
   phase: number;
   colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
   container: Container;
   gfx: Graphics;
+  surfaceGfx?: Graphics;
+  airContainer?: Container;
+  airGfx?: Graphics;
+  extraContainers?: { container: Container; gfx: Graphics; x: number; z: number }[];
   lightPool?: Sprite;
 }
 
@@ -184,6 +244,14 @@ export interface MooringPier {
   bulbGfx: Graphics;
   glow: GlowFilter;
   lightPool: Sprite;
+  slipGfx: Graphics;
+  isletContainer?: Container;
+  isletGfx?: Graphics;
+  isletPts?: { x: number; y: number }[];
+  isletRocks?: { dx: number; dy: number; rx: number; ry: number }[];
+  isletTufts?: { dx: number; dy: number; h: number; phase: number }[];
+  cabinContainer?: Container;
+  cabinGfx?: Graphics;
 }
 
 export interface MooringPierInfo {
@@ -486,6 +554,13 @@ export class PondWorld {
     }
     if (ch.signatureProp) {
       ch.signatureProp.container.destroy({ children: true });
+      ch.signatureProp.surfaceGfx?.destroy();
+      ch.signatureProp.airContainer?.destroy({ children: true });
+      if (ch.signatureProp.extraContainers) {
+        for (const extra of ch.signatureProp.extraContainers) {
+          extra.container.destroy({ children: true });
+        }
+      }
       ch.signatureProp.lightPool?.destroy();
       if (physicsWorld) {
         for (const col of ch.signatureProp.colliders) {
@@ -495,6 +570,9 @@ export class PondWorld {
     }
     if (ch.pier) {
       ch.pier.container.destroy({ children: true });
+      ch.pier.isletContainer?.destroy({ children: true });
+      ch.pier.cabinContainer?.destroy({ children: true });
+      ch.pier.slipGfx.destroy();
       ch.pier.lightPool.destroy();
       if (physicsWorld) {
         for (const col of ch.pier.colliders) {
@@ -597,7 +675,13 @@ export class PondWorld {
       const x = ox + 150 + rng() * (CHUNK_SIZE - 300);
       const z = oz + 150 + rng() * (CHUNK_SIZE - 300);
       if (Math.hypot(x, z) < 240) continue;
-      if (cx === 0 && cz === 0 && Math.hypot(x + 155, z + 145) < 220) continue;
+      if (
+        cx === 0 &&
+        cz === 0 &&
+        Math.hypot(x - BOATHOUSE_LAYOUT.isletX, z - BOATHOUSE_LAYOUT.isletZ) < 245
+      ) {
+        continue;
+      }
       if (cx === 0 && cz === 0 && Math.hypot(x - 340, z + 210) < 180) continue;
       if (islands.some((isl) => Math.hypot(x - isl.x, z - isl.z) < isl.r + 125)) continue;
       makeIsland(x, z, 40 + rng() * 26);
@@ -615,7 +699,14 @@ export class PondWorld {
         const px = cxp + (rng() - 0.5) * 68;
         const pz = czp + (rng() - 0.5) * 56;
         if (islands.some((isl) => Math.hypot(px - isl.x, pz - isl.z) < isl.r + 28)) continue;
-        if (cx === 0 && cz === 0 && Math.hypot(px + 155, pz + 145) < 130) continue;
+        if (
+          cx === 0 &&
+          cz === 0 &&
+          (Math.hypot(px - BOATHOUSE_LAYOUT.isletX, pz - BOATHOUSE_LAYOUT.isletZ) < 145 ||
+            Math.hypot(px - BOATHOUSE_LAYOUT.slipX, pz - BOATHOUSE_LAYOUT.slipZ) < 75)
+        ) {
+          continue;
+        }
 
         const container = new Container();
         const gfx = new Graphics();
@@ -668,7 +759,14 @@ export class PondWorld {
     for (let r = 0; r < reedCount; r++) {
       const rx = ox + 85 + rng() * (CHUNK_SIZE - 170);
       const rz = oz + 85 + rng() * (CHUNK_SIZE - 170);
-      if (cx === 0 && cz === 0 && Math.hypot(rx + 155, rz + 145) < 130) continue;
+      if (
+        cx === 0 &&
+        cz === 0 &&
+        (Math.hypot(rx - BOATHOUSE_LAYOUT.isletX, rz - BOATHOUSE_LAYOUT.isletZ) < 145 ||
+          Math.hypot(rx - BOATHOUSE_LAYOUT.slipX, rz - BOATHOUSE_LAYOUT.slipZ) < 75)
+      ) {
+        continue;
+      }
       if (islands.some((isl) => Math.hypot(rx - isl.x, rz - isl.z) < isl.r + 18)) continue;
       const count = 3 + Math.floor(rng() * 3);
       const stalks = Array.from({ length: count }, (_, idx) => ({
@@ -1566,9 +1664,15 @@ export class PondWorld {
       }
 
       if (ch.signatureProp) {
-        this.renderSignatureProp(
+        this.updateAndRenderSignatureProp(
           ch.signatureProp,
+          dt,
           nowSec,
+          boatX,
+          boatZ,
+          boatVx,
+          boatVz,
+          wake,
           isVisible(ch.signatureProp.x, ch.signatureProp.z),
           palette,
           lanternGlowMul,
@@ -1989,10 +2093,37 @@ export class PondWorld {
     rapier: typeof RAPIER | null,
     physicsWorld: RAPIER.World | null,
   ): MooringPier {
-    const x = -155;
-    const z = -145;
-    const slipX = -82;
-    const slipZ = -78;
+    const rng = alea('origin-boathouse-islet-v1');
+    const r = 58;
+    const isletPts: { x: number; y: number }[] = [];
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      const wob = 0.86 + rng() * 0.24;
+      isletPts.push({ x: Math.cos(a) * r * wob, y: Math.sin(a) * r * ISO_SQUASH * wob });
+    }
+    const isletRocks = [
+      { dx: -24, dy: -6, rx: 7.5, ry: 4.4 },
+      { dx: 18, dy: -9, rx: 6.0, ry: 3.6 },
+    ];
+    const isletTufts = Array.from({ length: 5 }, (_, i) => ({
+      dx: -32 + i * 15 + (rng() - 0.5) * 4,
+      dy: -10 + (rng() - 0.5) * 14,
+      h: 12 + rng() * 9,
+      phase: rng() * Math.PI * 2,
+    }));
+
+    const isletContainer = new Container();
+    const isletGfx = new Graphics();
+    isletContainer.addChild(isletGfx);
+    isletContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.isletZ - 24);
+    this.entityLayer.addChild(isletContainer);
+
+    const cabinContainer = new Container();
+    const cabinGfx = new Graphics();
+    cabinContainer.addChild(cabinGfx);
+    cabinContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.cabinZ + 6);
+    this.entityLayer.addChild(cabinContainer);
+
     const container = new Container();
     const gfx = new Graphics();
     const bulbGfx = new Graphics();
@@ -2000,39 +2131,38 @@ export class PondWorld {
     bulbGfx.filters = [glow];
     container.addChild(gfx);
     container.addChild(bulbGfx);
-    container.zIndex = Math.round(z);
+    container.zIndex = Math.round(BOATHOUSE_LAYOUT.pierZ + 12);
     this.entityLayer.addChild(container);
+
+    const slipGfx = new Graphics();
+    this.surfaceLayer.addChild(slipGfx);
 
     const lightPool = new Sprite(this.glowPoolTex);
     lightPool.anchor.set(0.5);
     lightPool.blendMode = 'add';
-    lightPool.scale.set(2.3, 1.5);
+    lightPool.scale.set(2.4, 1.55);
     lightPool.alpha = 0.36;
     this.lightLayer.addChild(lightPool);
 
     const colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[] = [];
-    const addBoxCollider = (cx: number, cz: number, hw: number, hh: number, r: number): void => {
+    for (const c of BOATHOUSE_LAYOUT.colliders) {
       let body: RAPIER.RigidBody | undefined;
       if (rapier && physicsWorld) {
-        body = physicsWorld.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(cx, cz));
-        physicsWorld.createCollider(rapier.ColliderDesc.cuboid(hw, hh), body);
+        body = physicsWorld.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(c.x, c.z));
+        physicsWorld.createCollider(rapier.ColliderDesc.ball(c.r), body);
       }
-      colliders.push({ x: cx, z: cz, r, body });
-    };
-
-    // Boathouse foundation & L-pier gangway colliders (registered in getActiveIslands too)
-    addBoxCollider(-162, -152, 26, 18, 30);
-    addBoxCollider(-126, -118, 12, 22, 22);
+      colliders.push({ x: c.x, z: c.z, r: c.r, body });
+    }
 
     return {
       id: 'pier:boathouse',
       kind: 'boathouse',
       name: 'Origin Boathouse',
-      x,
-      z,
-      slipX,
-      slipZ,
-      slipRadius: 64,
+      x: BOATHOUSE_LAYOUT.pierX,
+      z: BOATHOUSE_LAYOUT.pierZ,
+      slipX: BOATHOUSE_LAYOUT.slipX,
+      slipZ: BOATHOUSE_LAYOUT.slipZ,
+      slipRadius: BOATHOUSE_LAYOUT.slipRadius,
       restored: this.boathouseRestored,
       colliders,
       container,
@@ -2040,6 +2170,14 @@ export class PondWorld {
       bulbGfx,
       glow,
       lightPool,
+      slipGfx,
+      isletContainer,
+      isletGfx,
+      isletPts,
+      isletRocks,
+      isletTufts,
+      cabinContainer,
+      cabinGfx,
     };
   }
 
@@ -2061,13 +2199,13 @@ export class PondWorld {
     let placed = false;
 
     for (let attempt = 0; attempt < 18; attempt++) {
-      const candX = ox + 200 + rng() * (CHUNK_SIZE - 400);
-      const candZ = oz + 200 + rng() * (CHUNK_SIZE - 400);
-      if (Math.hypot(candX - lanX, candZ - lanZ) < 120) continue;
-      if (signatureProp && Math.hypot(candX - signatureProp.x, candZ - signatureProp.z) < 110) {
+      const candX = ox + 210 + rng() * (CHUNK_SIZE - 420);
+      const candZ = oz + 210 + rng() * (CHUNK_SIZE - 420);
+      if (Math.hypot(candX - lanX, candZ - lanZ) < 125) continue;
+      if (signatureProp && Math.hypot(candX - signatureProp.x, candZ - signatureProp.z) < 120) {
         continue;
       }
-      if (islands.some((isl) => Math.hypot(candX - isl.x, candZ - isl.z) < isl.r + 80)) continue;
+      if (islands.some((isl) => Math.hypot(candX - isl.x, candZ - isl.z) < isl.r + 88)) continue;
       px = candX;
       pz = candZ;
       placed = true;
@@ -2082,20 +2220,24 @@ export class PondWorld {
     bulbGfx.filters = [glow];
     container.addChild(gfx);
     container.addChild(bulbGfx);
-    container.zIndex = Math.round(pz);
+    container.zIndex = Math.round(pz + 4);
     this.entityLayer.addChild(container);
+
+    const slipGfx = new Graphics();
+    this.surfaceLayer.addChild(slipGfx);
 
     const lightPool = new Sprite(this.glowPoolTex);
     lightPool.anchor.set(0.5);
     lightPool.blendMode = 'add';
-    lightPool.scale.set(1.65, 1.1);
+    lightPool.scale.set(1.75, 1.15);
     lightPool.alpha = 0.28;
     this.lightLayer.addChild(lightPool);
 
     let body: RAPIER.RigidBody | undefined;
+    const colR = 30;
     if (rapier && physicsWorld) {
       body = physicsWorld.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(px, pz));
-      physicsWorld.createCollider(rapier.ColliderDesc.cuboid(18, 12), body);
+      physicsWorld.createCollider(rapier.ColliderDesc.ball(colR), body);
     }
 
     return {
@@ -2104,16 +2246,17 @@ export class PondWorld {
       name: `${biomeName} Pier`,
       x: px,
       z: pz,
-      slipX: px + 44,
-      slipZ: pz + 32,
+      slipX: px + 56,
+      slipZ: pz + 40,
       slipRadius: 58,
       restored: false,
-      colliders: [{ x: px, z: pz, r: 24, body }],
+      colliders: [{ x: px, z: pz, r: colR, body }],
       container,
       gfx,
       bulbGfx,
       glow,
       lightPool,
+      slipGfx,
     };
   }
 
@@ -2128,125 +2271,257 @@ export class PondWorld {
   ): void {
     pier.container.visible = vis;
     pier.lightPool.visible = vis;
+    pier.slipGfx.visible = vis;
+    if (pier.isletContainer) pier.isletContainer.visible = vis;
+    if (pier.cabinContainer) pier.cabinContainer.visible = vis;
     if (!vis) return;
 
     const iso = worldToIso(pier.x, pier.z);
     const slipIso = worldToIso(pier.slipX, pier.slipZ);
     pier.container.position.set(iso.x, iso.y);
-    pier.container.zIndex = Math.round(pier.z);
+    pier.container.zIndex = Math.round(
+      pier.kind === 'boathouse' ? BOATHOUSE_LAYOUT.pierZ + 12 : pier.z + 4,
+    );
 
     const lanHex = rgbToHex(palette.lanternGlow);
     const bankHex = rgbToHex(palette.bank);
     const mossHex = rgbToHex(palette.bankMoss);
     const rimHex = rgbToHex(palette.bankRim);
+    const reedHiHex = rgbToHex(palette.reedHi);
     const rippleHex = rgbToHex(palette.ripple);
     const breath = 0.94 + Math.sin(nowSec * 2.0 + pier.x * 0.02) * 0.06;
 
+    // Theme-harmonized architectural tones
+    const cedarMain = mixColor(0x7d583e, palette.bank, 0.24);
+    const cedarLight = mixColor(0x956c4d, palette.bankRim, 0.16);
+    const cedarDark = mixColor(0x523927, palette.bank, 0.34);
+    const shingleRoof = mixColor(0x3f4954, palette.bank, 0.32);
+    const slateTrim = mixColor(0x2d3640, palette.water, 0.28);
+    const awningColor = mixColor(pier.restored ? 0xd9cfb4 : 0x9c927d, palette.bankRim, 0.22);
+
     pier.glow.color = lanHex;
     pier.glow.outerStrength = (pier.kind === 'boathouse' ? 1.85 : 1.55) * breath * lanternGlowMul;
-    pier.lightPool.position.set(iso.x + 14, iso.y - 6);
+    pier.lightPool.position.set(iso.x + 12, iso.y - 6);
     pier.lightPool.tint = lanHex;
-    pier.lightPool.alpha = (pier.kind === 'boathouse' ? 0.34 : 0.25) * breath * lanternGlowMul;
+    pier.lightPool.alpha = (pier.kind === 'boathouse' ? 0.34 : 0.26) * breath * lanternGlowMul;
+
+    // Docking slip indicator stays flat on surfaceLayer underneath the boat hull
+    const sg = pier.slipGfx;
+    sg.clear();
+    const slipDist = Math.hypot(boatX - pier.slipX, boatZ - pier.slipZ);
+    if (slipDist < 260) {
+      const pulse = 1 + Math.sin(nowSec * 2.2) * 0.06;
+      const slipAlpha = clamp(1 - slipDist / 260, 0.18, 0.56);
+      sg.ellipse(slipIso.x, slipIso.y, 24 * pulse, 13.5 * pulse).stroke({
+        width: 1.15,
+        color: slipDist <= pier.slipRadius ? lanHex : rippleHex,
+        alpha: slipAlpha,
+      });
+    }
 
     const g = pier.gfx;
     const bg = pier.bulbGfx;
     g.clear();
     bg.clear();
 
-    // Subtle docking slip water ring when skiff approaches within 240 units
-    const slipDist = Math.hypot(boatX - pier.slipX, boatZ - pier.slipZ);
-    if (slipDist < 240) {
-      const sx = slipIso.x - iso.x;
-      const sy = slipIso.y - iso.y;
-      const pulse = 1 + Math.sin(nowSec * 2.2) * 0.06;
-      const slipAlpha = clamp(1 - slipDist / 240, 0.15, 0.55);
-      g.ellipse(sx, sy, 22 * pulse, 12.5 * pulse).stroke({
-        width: 1.05,
-        color: slipDist <= pier.slipRadius ? lanHex : rippleHex,
-        alpha: slipAlpha,
-      });
-    }
-
     if (pier.kind === 'boathouse') {
-      // Crescent mossy islet behind the boathouse
-      g.ellipse(-18, -14, 46, 25).fill(bankHex).stroke({ width: 1.5, color: rimHex, alpha: 0.78 });
-      g.ellipse(-20, -16, 33, 17).fill(mossHex).stroke({ width: 1.05, color: INK, alpha: 0.55 });
-
-      // L-shaped weathered cedar pier planks extending SE toward docking slip
-      g.ellipse(18, 12, 18, 9).stroke({ width: 0.9, color: rippleHex, alpha: 0.34 });
-      g.poly([10, -2, 34, 10, 22, 22, -2, 10], true)
-        .fill(0x7c593e)
-        .stroke({ width: 1.35, color: INK, join: 'round' });
-      g.poly([22, 8, 44, 20, 35, 29, 13, 17], true)
-        .fill(0x886245)
-        .stroke({ width: 1.3, color: INK, join: 'round' });
-
-      // Plank seams & submerged pilings with gentle lapping rings
-      for (const [px, py] of [
-        [8, 11],
-        [24, 19],
-        [36, 26],
-      ]) {
-        g.ellipse(px, py + 4, 6.5, 3).stroke({ width: 0.85, color: rippleHex, alpha: 0.36 });
-        g.roundRect(px - 2, py - 4, 4, 7, 1)
-          .fill(0x563c29)
-          .stroke({ width: 1.0, color: INK });
+      // 1. Organic crescent islet matching pond island language (zIndex behind cabin & boat)
+      if (pier.isletContainer && pier.isletGfx && pier.isletPts) {
+        const iIso = worldToIso(BOATHOUSE_LAYOUT.isletX, BOATHOUSE_LAYOUT.isletZ);
+        pier.isletContainer.position.set(iIso.x, iIso.y);
+        pier.isletContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.isletZ - 24);
+        const ig = pier.isletGfx;
+        ig.clear();
+        const rimPulse = 1.07 + Math.sin(nowSec * 1.3 + BOATHOUSE_LAYOUT.isletX * 0.02) * 0.016;
+        this.traceSmoothClosedLoop(
+          ig,
+          pier.isletPts.map((p) => ({ x: p.x * rimPulse, y: p.y * rimPulse + 2 })),
+        );
+        ig.stroke({ width: 1.15, color: rippleHex, alpha: 0.34 });
+        this.traceSmoothClosedLoop(ig, pier.isletPts);
+        ig.fill(bankHex).stroke({ width: 1.65, color: rimHex, alpha: 0.82 });
+        this.traceSmoothClosedLoop(
+          ig,
+          pier.isletPts.map((p) => ({ x: p.x * 0.76, y: p.y * 0.74 - 2.2 })),
+        );
+        ig.fill(mossHex).stroke({ width: 1.1, color: INK, alpha: 0.55 });
+        for (const rk of pier.isletRocks ?? []) {
+          ig.ellipse(rk.dx, rk.dy - 2, rk.rx, rk.ry)
+            .fill(mixColor(0x4c5860, palette.bank, 0.25))
+            .stroke({ width: 1.05, color: INK });
+        }
+        const wind = Math.sin(nowSec * 1.5) * 2.1;
+        for (const tf of pier.isletTufts ?? []) {
+          const tipX = tf.dx + wind + Math.sin(nowSec * 1.9 + tf.phase) * 1.1;
+          ig.moveTo(tf.dx, tf.dy)
+            .quadraticCurveTo(tf.dx + wind * 0.4, tf.dy - tf.h * 0.55, tipX, tf.dy - tf.h)
+            .stroke({ width: 1.25, color: reedHiHex, cap: 'round' });
+        }
       }
 
-      // Boathouse timber cabin & pitched shingle roof
-      g.roundRect(-30, -28, 36, 22, 2).fill(0x6e4f38).stroke({ width: 1.4, color: INK });
-      // Warm open slip doorway
-      g.roundRect(-8, -22, 11, 14, 1.5).fill(0x2a221c).stroke({ width: 1.1, color: INK });
-      // Canvas awning (brighter sage-cream trim when restored)
-      g.poly([-33, -27, 9, -27, 14, -20, -28, -20], true)
-        .fill(pier.restored ? 0xd8cdb2 : 0x9b8f78)
-        .stroke({ width: 1.2, color: INK, join: 'round' });
-      // Pitched shingle roof
-      g.poly([-34, -28, -12, -45, 11, -28], true)
-        .fill(0x414a52)
+      // 2. Proportioned timber Boathouse Cabin (68px wide, pitched roof -54px)
+      if (pier.cabinContainer && pier.cabinGfx) {
+        const cIso = worldToIso(BOATHOUSE_LAYOUT.cabinX, BOATHOUSE_LAYOUT.cabinZ);
+        pier.cabinContainer.position.set(cIso.x, cIso.y);
+        pier.cabinContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.cabinZ + 6);
+        const cg = pier.cabinGfx;
+        cg.clear();
+
+        // Foundation shadow & timber sills
+        cg.ellipse(0, 3, 38, 12).fill({ color: 0x060b10, alpha: 0.26 });
+        cg.roundRect(-34, -34, 68, 34, 2.5)
+          .fill(cedarMain)
+          .stroke({ width: 1.5, color: INK, join: 'round' });
+        for (const sy of [-25, -16, -7]) {
+          cg.moveTo(-33, sy).lineTo(33, sy).stroke({ width: 0.9, color: cedarDark, alpha: 0.65 });
+        }
+        // Open boat-slip doorway & warm lantern-lit window
+        cg.roundRect(-6, -26, 20, 25, 2).fill(0x1f1916).stroke({ width: 1.25, color: INK });
+        cg.roundRect(-26, -24, 12, 10, 1.5).fill(slateTrim).stroke({ width: 1.15, color: INK });
+        cg.roundRect(-24, -22, 8, 6, 1).fill({ color: lanHex, alpha: 0.78 });
+
+        // Sloped canvas porch awning
+        cg.poly([-38, -33, 38, -33, 44, -23, -32, -23], true)
+          .fill(awningColor)
+          .stroke({ width: 1.3, color: INK, join: 'round' });
+
+        // Pitched shingle roof with ridge beam
+        cg.poly([-40, -34, 0, -56, 40, -34], true)
+          .fill(shingleRoof)
+          .stroke({ width: 1.55, color: INK, join: 'round' });
+        cg.moveTo(-18, -44)
+          .lineTo(18, -44)
+          .stroke({ width: 1.0, color: rimHex, alpha: 0.35, cap: 'round' });
+      }
+
+      // 3. Sturdy L-shaped Cedar Pier Decking (~24px wide, 4 pilings, 3 bollards, 2 lanterns)
+      const relX = (wx: number): number => wx - BOATHOUSE_LAYOUT.pierX;
+      const relY = (wz: number): number => (wz - BOATHOUSE_LAYOUT.pierZ) * ISO_SQUASH;
+      const neckX = relX(-146);
+      const neckY = relY(-144);
+      const elbowX = relX(-124);
+      const elbowY = relY(-122);
+      const headX = relX(-106);
+      const headY = relY(-112);
+
+      // Submerged pilings & lapping water rings
+      for (const [px, py] of [
+        [neckX - 6, neckY + 9],
+        [elbowX - 8, elbowY + 11],
+        [headX - 6, headY + 11],
+        [headX + 12, headY + 6],
+      ]) {
+        g.ellipse(px, py + 4, 7.5, 3.4).stroke({ width: 0.9, color: rippleHex, alpha: 0.38 });
+        g.roundRect(px - 2.4, py - 6, 4.8, 10, 1.2)
+          .fill(cedarDark)
+          .stroke({ width: 1.1, color: INK });
+      }
+
+      // Pier deck polygons
+      g.poly(
+        [
+          neckX - 10,
+          neckY - 8,
+          elbowX + 8,
+          elbowY - 12,
+          elbowX + 12,
+          elbowY + 8,
+          neckX - 6,
+          neckY + 10,
+        ],
+        true,
+      )
+        .fill(cedarMain)
+        .stroke({ width: 1.45, color: INK, join: 'round' });
+      g.poly(
+        [
+          elbowX - 6,
+          elbowY - 8,
+          headX + 14,
+          headY - 8,
+          headX + 16,
+          headY + 10,
+          elbowX - 4,
+          elbowY + 10,
+        ],
+        true,
+      )
+        .fill(cedarLight)
         .stroke({ width: 1.45, color: INK, join: 'round' });
 
-      // Two warm iron lantern posts on pier (GlowFilter strictly on bulbGfx!)
+      // Individual deck plank lines
+      for (let t = 0.2; t <= 0.85; t += 0.22) {
+        const px = lerp(elbowX - 2, headX + 12, t);
+        const py = lerp(elbowY - 8, headY - 8, t);
+        g.moveTo(px, py)
+          .lineTo(px + 2, py + 17)
+          .stroke({ width: 0.9, color: cedarDark, alpha: 0.65 });
+      }
+
+      // 3 Cedar mooring bollards
+      for (const [bx, by] of [
+        [elbowX - 2, elbowY - 5],
+        [headX + 2, headY - 4],
+        [headX + 12, headY + 4],
+      ]) {
+        g.roundRect(bx - 2.4, by - 7, 4.8, 7.5, 1.4)
+          .fill(cedarDark)
+          .stroke({ width: 1.05, color: INK });
+      }
+
+      // 2 Iron lantern posts (GlowFilter strictly on bulbGfx!)
       for (const [lx, ly] of [
-        [10, -4],
-        [36, 15],
+        [neckX + 4, neckY - 4],
+        [headX + 11, headY - 5],
       ]) {
         g.moveTo(lx, ly + 4)
-          .lineTo(lx, ly - 15)
-          .stroke({ width: 1.4, color: INK, cap: 'round' });
-        g.rect(lx - 3, ly - 19, 6, 5)
-          .fill(0x2a333b)
+          .lineTo(lx, ly - 18)
+          .stroke({ width: 1.5, color: INK, cap: 'round' });
+        g.rect(lx - 3.2, ly - 22, 6.4, 5.2)
+          .fill(slateTrim)
           .stroke({ width: 1.05, color: INK });
-        bg.roundRect(lx - 2, ly - 18, 4, 3.5, 1).fill({ color: lanHex, alpha: 0.94 });
+        bg.roundRect(lx - 2.1, ly - 21, 4.2, 3.6, 1).fill({ color: lanHex, alpha: 0.95 });
       }
     } else {
-      // Outpost Mooring Pier: weathered wooden dock on pilings + single warm lantern
-      g.ellipse(0, 6, 26, 12).stroke({ width: 0.9, color: rippleHex, alpha: 0.34 });
+      // Outpost Mooring Pier: proportional 60px wide x 22px deep deck on 4 pilings
+      g.ellipse(0, 7, 36, 15).stroke({ width: 0.95, color: rippleHex, alpha: 0.34 });
       for (const [px, py] of [
-        [-14, 6],
-        [0, 10],
-        [15, 7],
+        [-22, 8],
+        [-6, 12],
+        [10, 10],
+        [24, 6],
       ]) {
-        g.roundRect(px - 2, py - 2, 4, 8, 1)
-          .fill(0x523927)
-          .stroke({ width: 1.0, color: INK });
+        g.ellipse(px, py + 4, 6.5, 3).stroke({ width: 0.85, color: rippleHex, alpha: 0.34 });
+        g.roundRect(px - 2.4, py - 5, 4.8, 10, 1.2)
+          .fill(cedarDark)
+          .stroke({ width: 1.05, color: INK });
       }
-      g.poly([-20, -4, 18, -8, 24, 5, -14, 9], true)
-        .fill(0x7c593e)
-        .stroke({ width: 1.35, color: INK, join: 'round' });
-      for (const ox of [-10, 0, 10]) {
-        g.moveTo(ox, -5)
-          .lineTo(ox + 4, 7)
-          .stroke({ width: 0.85, color: INK, alpha: 0.55 });
+      g.poly([-30, -5, 26, -10, 32, 7, -24, 12], true)
+        .fill(cedarMain)
+        .stroke({ width: 1.45, color: INK, join: 'round' });
+      g.poly([-28, -5, 26, -10, 27, -6, -27, -1], true)
+        .fill(cedarLight)
+        .stroke({ width: 1.0, color: INK, alpha: 0.65 });
+      for (const ox of [-18, -8, 2, 12, 21]) {
+        g.moveTo(ox, -7)
+          .lineTo(ox + 4, 9)
+          .stroke({ width: 0.9, color: cedarDark, alpha: 0.6 });
       }
-      // Bollard + lantern post
-      g.roundRect(-12, -8, 4.5, 6, 1.2).fill(0x4a3525).stroke({ width: 1.0, color: INK });
-      g.moveTo(14, -4)
-        .lineTo(14, -22)
-        .lineTo(19, -22)
-        .stroke({ width: 1.35, color: INK, join: 'round', cap: 'round' });
-      g.rect(16, -21, 5.5, 5).fill(0x2a333b).stroke({ width: 1.0, color: INK });
-      bg.roundRect(17, -20, 3.5, 3.2, 1).fill({ color: lanHex, alpha: 0.92 });
+      // 2 Bollards + overhanging iron lantern post (bulb-only glow!)
+      for (const [bx, by] of [
+        [-20, -4],
+        [22, 2],
+      ]) {
+        g.roundRect(bx - 2.4, by - 7, 4.8, 7.5, 1.4)
+          .fill(cedarDark)
+          .stroke({ width: 1.05, color: INK });
+      }
+      g.moveTo(18, -6)
+        .lineTo(18, -26)
+        .lineTo(25, -26)
+        .stroke({ width: 1.45, color: INK, join: 'round', cap: 'round' });
+      g.rect(22, -25, 6, 5.2).fill(slateTrim).stroke({ width: 1.05, color: INK });
+      bg.roundRect(23, -24, 4, 3.5, 1).fill({ color: lanHex, alpha: 0.94 });
     }
   }
 
@@ -2270,9 +2545,14 @@ export class PondWorld {
       const candX = isOrigin && attempt === 0 ? 195 : ox + 210 + rng() * (CHUNK_SIZE - 420);
       const candZ = isOrigin && attempt === 0 ? 165 : oz + 210 + rng() * (CHUNK_SIZE - 420);
       if (isOrigin && Math.hypot(candX, candZ) < 210) continue;
-      if (isOrigin && Math.hypot(candX + 155, candZ + 145) < 240) continue;
-      if (Math.hypot(candX - lanX, candZ - lanZ) < 115) continue;
-      if (islands.some((isl) => Math.hypot(candX - isl.x, candZ - isl.z) < isl.r + 75)) continue;
+      if (
+        isOrigin &&
+        Math.hypot(candX - BOATHOUSE_LAYOUT.isletX, candZ - BOATHOUSE_LAYOUT.isletZ) < 250
+      ) {
+        continue;
+      }
+      if (Math.hypot(candX - lanX, candZ - lanZ) < 120) continue;
+      if (islands.some((isl) => Math.hypot(candX - isl.x, candZ - isl.z) < isl.r + 85)) continue;
       px = candX;
       pz = candZ;
       placed = true;
@@ -2283,9 +2563,48 @@ export class PondWorld {
     const container = new Container();
     const gfx = new Graphics();
     container.addChild(gfx);
+
+    let surfaceGfx: Graphics | undefined;
+    let airContainer: Container | undefined;
+    let airGfx: Graphics | undefined;
+    let extraContainers:
+      | { container: Container; gfx: Graphics; x: number; z: number }[]
+      | undefined;
+
     if (type === 'willow_canopy') {
       this.airLayer.addChild(container);
+    } else if (type === 'giant_lotus_altar') {
+      // Floating surface altar stays cleanly beneath boat hull
+      surfaceGfx = new Graphics();
+      this.surfaceLayer.addChild(surfaceGfx);
+      container.visible = false;
+      this.entityLayer.addChild(container);
+    } else if (type === 'mirror_torii') {
+      // Reflection pool on surfaceLayer, twin pillars z-sorted independently, lintel overhead on airLayer
+      surfaceGfx = new Graphics();
+      this.surfaceLayer.addChild(surfaceGfx);
+      container.visible = false;
+      this.entityLayer.addChild(container);
+
+      const offset = SIGNATURE_PROP_PHYSICS.mirror_torii.pillarOffsetX ?? 62;
+      extraContainers = [-offset, offset].map((dx) => {
+        const pc = new Container();
+        const pg = new Graphics();
+        pc.addChild(pg);
+        pc.zIndex = Math.round(pz);
+        this.entityLayer.addChild(pc);
+        return { container: pc, gfx: pg, x: px + dx, z: pz };
+      });
+
+      airContainer = new Container();
+      airGfx = new Graphics();
+      airContainer.addChild(airGfx);
+      this.airLayer.addChild(airContainer);
     } else {
+      if (type === 'shrine_plinth') {
+        surfaceGfx = new Graphics();
+        this.surfaceLayer.addChild(surfaceGfx);
+      }
       container.zIndex = Math.round(pz);
       this.entityLayer.addChild(container);
     }
@@ -2300,21 +2619,14 @@ export class PondWorld {
       colliders.push({ x: cx, z: cz, r, body });
     };
 
-    if (type === 'mirror_torii') {
-      addCollider(px - 28, pz, 11);
-      addCollider(px + 28, pz, 11);
-    } else if (type !== 'willow_canopy') {
-      const radii: Record<Exclude<SignaturePropType, 'willow_canopy' | 'mirror_torii'>, number> = {
-        wind_chime_post: 16,
-        shrine_plinth: 22,
-        offering_rock: 24,
-        giant_lotus_altar: 20,
-        bell_buoy: 16,
-        ruined_boardwalk: 24,
-        sun_cairn: 18,
-        hollow_stump: 22,
-      };
-      addCollider(px, pz, radii[type]);
+    const spec = SIGNATURE_PROP_PHYSICS[type];
+    if (spec.solid) {
+      if (spec.pillarOffsetX) {
+        addCollider(px - spec.pillarOffsetX, pz, spec.colliderRadius);
+        addCollider(px + spec.pillarOffsetX, pz, spec.colliderRadius);
+      } else {
+        addCollider(px, pz, spec.colliderRadius);
+      }
     }
 
     let lightPool: Sprite | undefined;
@@ -2327,41 +2639,146 @@ export class PondWorld {
       lightPool = new Sprite(this.glowPoolTex);
       lightPool.anchor.set(0.5);
       lightPool.blendMode = 'add';
-      lightPool.scale.set(1.85, 1.2);
+      lightPool.scale.set(1.9, 1.25);
       lightPool.alpha = 0.24;
       this.lightLayer.addChild(lightPool);
     }
 
-    return { type, x: px, z: pz, phase: rng() * Math.PI * 2, colliders, container, gfx, lightPool };
+    return {
+      type,
+      x: px,
+      z: pz,
+      ox: 0,
+      oz: 0,
+      vx: 0,
+      vz: 0,
+      bend: 0,
+      bendVel: 0,
+      phase: rng() * Math.PI * 2,
+      colliders,
+      container,
+      gfx,
+      surfaceGfx,
+      airContainer,
+      airGfx,
+      extraContainers,
+      lightPool,
+    };
   }
 
-  private renderSignatureProp(
+  private updateAndRenderSignatureProp(
     prop: BiomeSignatureProp,
+    dt: number,
     nowSec: number,
+    boatX: number,
+    boatZ: number,
+    boatVx: number,
+    boatVz: number,
+    wake: WakeSample[],
     vis: boolean,
     palette: PondPalette,
     lanternGlowMul: number,
   ): void {
-    prop.container.visible = vis;
+    // Non-blocking floating / flexible spring physics
+    if (prop.type === 'giant_lotus_altar' || prop.type === 'bell_buoy') {
+      const px = prop.x + prop.ox;
+      const pz = prop.z + prop.oz;
+      const d = Math.hypot(boatX - px, boatZ - pz);
+      const pushR = prop.type === 'bell_buoy' ? 54 : 46;
+      if (d < pushR && d > 0.1) {
+        const nx = (px - boatX) / d;
+        const nz = (pz - boatZ) / d;
+        const pen = pushR - d;
+        const f = prop.type === 'bell_buoy' ? pen * 8.5 : pen * 3.5;
+        prop.vx += nx * f * dt + (prop.type === 'bell_buoy' ? boatVx * 0.8 * dt : 0);
+        prop.vz += nz * f * dt + (prop.type === 'bell_buoy' ? boatVz * 0.8 * dt : 0);
+        if (prop.type === 'bell_buoy') {
+          prop.bendVel += (nx >= 0 ? 1 : -1) * pen * 0.45 * dt;
+        }
+      }
+      if (d < 230) {
+        for (let i = 0; i < wake.length; i += 3) {
+          const wk = wake[i];
+          const spread = 10 + wk.age * (24 + wk.speed * 0.22);
+          const wd = Math.hypot(px - wk.x, pz - wk.z);
+          if (Math.abs(wd - spread) < 24 && wd > 1) {
+            const push = (1 - wk.age / wk.maxAge) * clamp(wk.speed / 55, 0.2, 1.2) * 22;
+            prop.vx += ((px - wk.x) / wd) * push * dt;
+            prop.vz += ((pz - wk.z) / wd) * push * dt;
+            prop.bendVel += (wk.x < px ? 1 : -1) * push * 0.12 * dt;
+            break;
+          }
+        }
+      }
+      const k = prop.type === 'bell_buoy' ? 4.5 : 5.2;
+      const damp = prop.type === 'bell_buoy' ? 2.8 : 3.4;
+      prop.vx += (-prop.ox * k - prop.vx * damp) * dt;
+      prop.vz += (-prop.oz * k - prop.vz * damp) * dt;
+      prop.ox += prop.vx * dt;
+      prop.oz += prop.vz * dt;
+      prop.bendVel += (-prop.bend * 18 - prop.bendVel * 3.8) * dt;
+      prop.bend += prop.bendVel * dt;
+    } else if (prop.type === 'wind_chime_post') {
+      const d = Math.hypot(boatX - prop.x, boatZ - prop.z);
+      let targetBend = 0;
+      if (d < 92) {
+        targetBend = (boatX < prop.x ? 1 : -1) * (92 - d) * 0.24;
+      } else if (d < 240 && wake.length > 0) {
+        for (let wi = 0; wi < wake.length; wi += 3) {
+          const wk = wake[wi];
+          const spread = 10 + wk.age * (26 + wk.speed * 0.25);
+          if (Math.abs(Math.hypot(prop.x - wk.x, prop.z - wk.z) - spread) < 24) {
+            targetBend = (wk.x < prop.x ? 1 : -1) * (1 - wk.age / wk.maxAge) * 6.5;
+            break;
+          }
+        }
+      }
+      prop.bendVel += ((targetBend - prop.bend) * 24 - prop.bendVel * 4.2) * dt;
+      prop.bend += prop.bendVel * dt;
+    }
+
+    const curX = prop.x + prop.ox;
+    const curZ = prop.z + prop.oz;
+
+    prop.container.visible =
+      vis && prop.type !== 'giant_lotus_altar' && prop.type !== 'mirror_torii';
+    if (prop.surfaceGfx) prop.surfaceGfx.visible = vis;
+    if (prop.airContainer) prop.airContainer.visible = vis;
+    if (prop.extraContainers) {
+      for (const extra of prop.extraContainers) {
+        extra.container.visible = vis;
+      }
+    }
     if (prop.lightPool) prop.lightPool.visible = vis;
     if (!vis) return;
 
-    const iso = worldToIso(prop.x, prop.z);
+    const iso = worldToIso(curX, curZ);
     prop.container.position.set(iso.x, iso.y);
     if (prop.type !== 'willow_canopy') {
-      prop.container.zIndex = Math.round(prop.z);
+      prop.container.zIndex = Math.round(curZ);
     }
     const g = prop.gfx;
     g.clear();
 
     const rippleHex = rgbToHex(palette.ripple);
     const reedHex = rgbToHex(palette.reedStem);
+    const reedHiHex = rgbToHex(palette.reedHi);
     const mossHex = rgbToHex(palette.bankMoss);
+    const rimHex = rgbToHex(palette.bankRim);
     const lilyHex = rgbToHex(palette.lily);
+    const lilyHiHex = rgbToHex(palette.lilyHi);
     const lotusHex = rgbToHex(palette.lotus);
     const lotusInnerHex = rgbToHex(palette.lotusInner);
     const lanHex = rgbToHex(palette.lanternGlow);
-    const sway = Math.sin(nowSec * 1.5 + prop.phase) * 2.8;
+
+    const woodTone = mixColor(0x6d4f39, palette.bank, 0.25);
+    const woodDarkTone = mixColor(0x4a3526, palette.bank, 0.34);
+    const stoneTone = mixColor(0x4a5660, palette.bank, 0.28);
+    const stoneHiTone = mixColor(0x62707a, palette.waveStroke, 0.25);
+    const slateDarkTone = mixColor(0x323b44, palette.bank, 0.32);
+    const brassTone = mixColor(0xd8a852, palette.lanternGlow, 0.3);
+    const bambooTone = mixColor(0xb8a678, palette.reedHi, 0.32);
+    const sway = Math.sin(nowSec * 1.5 + prop.phase) * 2.6;
 
     if (prop.lightPool) {
       prop.lightPool.position.set(iso.x, iso.y - 8);
@@ -2371,117 +2788,182 @@ export class PondWorld {
 
     switch (prop.type) {
       case 'wind_chime_post': {
-        g.ellipse(0, 2, 16, 7).stroke({ width: 0.9, color: rippleHex, alpha: 0.35 });
-        for (const dx of [-7, 0, 7]) {
+        g.ellipse(0, 2, 17, 7.5).stroke({ width: 0.9, color: rippleHex, alpha: 0.34 });
+        for (const [idx, dx] of [-8, 0, 8].entries()) {
+          const h = 34 + (idx === 1 ? 7 : 0);
+          const tip = dx + prop.bend + sway;
           g.moveTo(dx, 2)
-            .quadraticCurveTo(dx + sway * 0.4, -15, dx + sway, -30)
-            .stroke({ width: 1.7, color: reedHex, cap: 'round' });
-          g.roundRect(dx + sway - 1.6, -24, 3.2, 8.5, 1)
-            .fill(0xd6c39a)
+            .quadraticCurveTo(dx + (prop.bend + sway) * 0.4, -h * 0.5, tip, -h)
+            .stroke({ width: 1.6, color: reedHex, cap: 'round' });
+          g.roundRect(tip - 1.8, -h + 5, 3.6, 9, 1)
+            .fill(bambooTone)
             .stroke({ width: 0.95, color: INK });
+          g.moveTo(tip, -h + 2)
+            .lineTo(tip, -h + 5)
+            .stroke({ width: 0.8, color: reedHiHex });
         }
         break;
       }
       case 'shrine_plinth': {
-        g.ellipse(0, 2, 24, 13).stroke({ width: 1.0, color: rippleHex, alpha: 0.35 });
-        g.ellipse(0, 0, 19, 10)
-          .fill({ color: 0x3b4752, alpha: 0.85 })
-          .stroke({ width: 1.35, color: INK });
-        g.ellipse(0, -4, 12, 6.5).fill(mossHex).stroke({ width: 1.2, color: INK });
-        g.roundRect(-5, -13, 10, 9, 1.5).fill(0x525e68).stroke({ width: 1.2, color: INK });
+        if (prop.surfaceGfx) {
+          const sg = prop.surfaceGfx;
+          sg.clear();
+          sg.ellipse(iso.x, iso.y + 2, 32, 17.5).stroke({
+            width: 1.0,
+            color: rippleHex,
+            alpha: 0.34,
+          });
+          sg.ellipse(iso.x, iso.y + 1, 27, 14.5)
+            .fill({ color: stoneTone, alpha: 0.72 })
+            .stroke({ width: 1.2, color: INK, alpha: 0.7 });
+        }
+        g.ellipse(0, 0, 21, 11.2).fill(stoneTone).stroke({ width: 1.4, color: INK });
+        g.ellipse(0, -4.5, 14, 7.5).fill(mossHex).stroke({ width: 1.15, color: INK });
+        g.roundRect(-7, -16, 14, 11.5, 1.8).fill(stoneHiTone).stroke({ width: 1.25, color: INK });
+        g.roundRect(-9, -18.5, 18, 3.5, 1.2).fill(stoneTone).stroke({ width: 1.1, color: INK });
         break;
       }
       case 'offering_rock': {
-        g.ellipse(0, 2, 23, 12.5).stroke({ width: 1.0, color: rippleHex, alpha: 0.32 });
-        g.ellipse(0, 0, 20, 10.5).fill(0x4b565e).stroke({ width: 1.45, color: INK });
-        g.ellipse(-2, -4.5, 14, 7.2).fill(mossHex).stroke({ width: 1.15, color: INK });
-        g.ellipse(3, -5, 5, 2.6).fill(0x3a434a).stroke({ width: 0.95, color: INK });
+        g.ellipse(0, 2, 29, 16).stroke({ width: 1.0, color: rippleHex, alpha: 0.34 });
+        g.ellipse(0, 0, 26, 14).fill(stoneTone).stroke({ width: 1.5, color: INK });
+        g.ellipse(-2, -5.5, 18, 9.2).fill(mossHex).stroke({ width: 1.2, color: INK });
+        g.ellipse(4, -6, 6.5, 3.3).fill(slateDarkTone).stroke({ width: 1.0, color: INK });
         break;
       }
       case 'willow_canopy': {
-        const breeze = Math.sin(nowSec * 1.1 + prop.phase) * 5;
-        for (let i = -4; i <= 4; i++) {
-          const bx = i * 9;
-          const by = -44 + Math.abs(i) * 2.2;
+        const breeze = Math.sin(nowSec * 1.1 + prop.phase) * 5.5;
+        for (let i = -5; i <= 5; i++) {
+          const bx = i * 10.5;
+          const by = -54 + Math.abs(i) * 2.4;
+          const tipX = bx + breeze + i * 1.5;
+          const tipY = by + 48;
           g.moveTo(bx, by)
-            .quadraticCurveTo(bx + breeze * 0.5, by + 20, bx + breeze + i * 1.2, by + 40)
-            .stroke({ width: 1.5, color: mossHex, alpha: 0.72, cap: 'round' });
-          g.ellipse(bx + breeze * 0.65, by + 22, 3.5, 1.8).fill({ color: lilyHex, alpha: 0.55 });
+            .quadraticCurveTo(bx + breeze * 0.5, by + 24, tipX, tipY)
+            .stroke({ width: 1.65, color: mossHex, alpha: 0.76, cap: 'round' });
+          g.ellipse(bx + breeze * 0.65, by + 26, 4.2, 2.0).fill({ color: lilyHex, alpha: 0.58 });
+          g.ellipse(tipX - 1, tipY - 4, 3.4, 1.7).fill({ color: reedHiHex, alpha: 0.52 });
         }
         break;
       }
       case 'giant_lotus_altar': {
-        g.ellipse(0, 2, 26, 15).fill(lilyHex).stroke({ width: 1.35, color: INK });
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2 + nowSec * 0.04;
-          g.ellipse(Math.cos(a) * 10, -3 + Math.sin(a) * 5.2, 7.5, 4.0)
-            .fill(lotusHex)
-            .stroke({ width: 1.05, color: INK });
-        }
-        for (let i = 0; i < 5; i++) {
-          const a = (i / 5) * Math.PI * 2 + 0.3;
-          g.ellipse(Math.cos(a) * 5, -5.5 + Math.sin(a) * 2.8, 4.6, 2.6)
-            .fill(lotusInnerHex)
+        if (prop.surfaceGfx) {
+          const sg = prop.surfaceGfx;
+          sg.clear();
+          sg.ellipse(iso.x, iso.y + 3, 36, 21).fill({ color: 0x060b10, alpha: 0.24 });
+          sg.ellipse(iso.x, iso.y + 1, 34, 19.5)
+            .fill(lilyHex)
+            .stroke({ width: 1.4, color: INK });
+          sg.ellipse(iso.x - 4, iso.y - 1, 18, 10).fill({ color: lilyHiHex, alpha: 0.32 });
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2 + nowSec * 0.04;
+            sg.ellipse(iso.x + Math.cos(a) * 13, iso.y - 3 + Math.sin(a) * 6.8, 9.2, 4.8)
+              .fill(lotusHex)
+              .stroke({ width: 1.1, color: INK });
+          }
+          for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2 + 0.3;
+            sg.ellipse(iso.x + Math.cos(a) * 6.5, iso.y - 6 + Math.sin(a) * 3.4, 5.6, 3.2)
+              .fill(lotusInnerHex)
+              .stroke({ width: 0.95, color: INK });
+          }
+          sg.circle(iso.x, iso.y - 7, 3.6)
+            .fill(brassTone)
             .stroke({ width: 0.95, color: INK });
         }
-        g.circle(0, -6.5, 3.2).fill(0xf4d272).stroke({ width: 0.9, color: INK });
         break;
       }
       case 'bell_buoy': {
-        const tilt = Math.sin(nowSec * 2.0 + prop.phase) * 2.4;
-        g.ellipse(0, 2, 15, 7.5).stroke({ width: 1.0, color: rippleHex, alpha: 0.38 });
-        g.ellipse(0, 0, 12, 6.2).fill(0x7c5338).stroke({ width: 1.35, color: INK });
-        g.moveTo(-6, -1)
-          .lineTo(tilt, -22)
-          .lineTo(6, -1)
-          .stroke({ width: 1.4, color: INK, join: 'round' });
-        g.circle(tilt, -14, 3.2).fill(0xd8a852).stroke({ width: 1.05, color: INK });
+        const tilt = clamp(prop.bend * 0.6, -5, 5) + Math.sin(nowSec * 2.1 + prop.phase) * 2.2;
+        const bob = Math.sin(nowSec * 2.4 + prop.phase) * 1.4;
+        g.ellipse(0, 2, 16.5, 8.2).stroke({ width: 1.0, color: rippleHex, alpha: 0.38 });
+        g.ellipse(0, bob, 13.5, 6.8).fill(woodTone).stroke({ width: 1.4, color: INK });
+        g.ellipse(0, bob - 1.5, 8.5, 4.0)
+          .fill(woodDarkTone)
+          .stroke({ width: 0.95, color: INK });
+        g.moveTo(-7, bob - 1)
+          .lineTo(tilt, bob - 25)
+          .lineTo(7, bob - 1)
+          .stroke({ width: 1.5, color: INK, join: 'round' });
+        g.circle(tilt, bob - 16, 3.6)
+          .fill(brassTone)
+          .stroke({ width: 1.1, color: INK });
         break;
       }
       case 'ruined_boardwalk': {
-        g.ellipse(0, 2, 26, 13).stroke({ width: 0.95, color: rippleHex, alpha: 0.3 });
+        g.ellipse(0, 2, 34, 15).stroke({ width: 0.95, color: rippleHex, alpha: 0.32 });
         for (let i = -2; i <= 2; i++) {
-          const px = i * 9;
+          const px = i * 12;
           const pz = (i % 2) * 3;
-          g.roundRect(px - 2.2, pz - 14, 4.4, 15, 1)
-            .fill(0x5c4738)
-            .stroke({ width: 1.15, color: INK });
+          g.roundRect(px - 2.6, pz - 16, 5.2, 17, 1.2)
+            .fill(woodDarkTone)
+            .stroke({ width: 1.2, color: INK });
         }
-        g.roundRect(-20, -6, 38, 5, 1.5).fill(0x6e5442).stroke({ width: 1.2, color: INK });
+        g.roundRect(-28, -7, 56, 6.5, 1.5).fill(woodTone).stroke({ width: 1.3, color: INK });
         break;
       }
       case 'sun_cairn': {
-        g.ellipse(0, 2, 18, 9).stroke({ width: 0.95, color: rippleHex, alpha: 0.35 });
-        g.ellipse(0, 0, 14, 7.2).fill(0x525d66).stroke({ width: 1.35, color: INK });
-        g.ellipse(0, -5.5, 9.5, 4.6).fill(0x64707a).stroke({ width: 1.2, color: INK });
-        g.ellipse(0, -10.5, 6.2, 3.2).fill(0x76838d).stroke({ width: 1.1, color: INK });
-        g.ellipse(0, -14.5, 3.5, 2.0).fill(0x8896a0).stroke({ width: 1.0, color: INK });
+        g.ellipse(0, 2, 22, 11).stroke({ width: 0.95, color: rippleHex, alpha: 0.35 });
+        g.ellipse(0, 0, 18, 9.2).fill(stoneTone).stroke({ width: 1.4, color: INK });
+        g.ellipse(0, -6.5, 12.5, 6.0).fill(stoneHiTone).stroke({ width: 1.25, color: INK });
+        g.ellipse(0, -13, 8.5, 4.2).fill(stoneTone).stroke({ width: 1.15, color: INK });
+        g.ellipse(0, -18.5, 5.2, 2.8).fill(stoneHiTone).stroke({ width: 1.05, color: INK });
+        g.ellipse(0, -23, 3.0, 1.8).fill(rimHex).stroke({ width: 0.95, color: INK });
         break;
       }
       case 'mirror_torii': {
-        g.ellipse(0, 2, 24, 11).stroke({ width: 0.95, color: rippleHex, alpha: 0.38 });
-        for (const px of [-24, 24]) {
-          g.roundRect(px - 3.5, -34, 7, 36, 1.5)
-            .fill(0x3a434c)
-            .stroke({ width: 1.35, color: INK });
+        if (prop.surfaceGfx) {
+          const sg = prop.surfaceGfx;
+          sg.clear();
+          sg.ellipse(iso.x, iso.y + 2, 54, 22).stroke({
+            width: 1.05,
+            color: rippleHex,
+            alpha: 0.4,
+          });
+          sg.ellipse(iso.x, iso.y + 1, 44, 17).fill({
+            color: rgbToHex(palette.waveStroke),
+            alpha: 0.16,
+          });
         }
-        g.roundRect(-30, -28, 60, 4.5, 1.5).fill(0x4b555f).stroke({ width: 1.25, color: INK });
-        g.moveTo(-34, -35)
-          .quadraticCurveTo(0, -39, 34, -35)
-          .lineTo(31, -31)
-          .quadraticCurveTo(0, -34, -31, -31)
-          .closePath()
-          .fill(0x323b44)
-          .stroke({ width: 1.35, color: INK });
+        const offset = SIGNATURE_PROP_PHYSICS.mirror_torii.pillarOffsetX ?? 62;
+        if (prop.extraContainers) {
+          for (const extra of prop.extraContainers) {
+            const pIso = worldToIso(extra.x, extra.z);
+            extra.container.position.set(pIso.x, pIso.y);
+            extra.container.zIndex = Math.round(extra.z);
+            const pg = extra.gfx;
+            pg.clear();
+            pg.ellipse(0, 2, 11, 5.2).stroke({ width: 0.95, color: rippleHex, alpha: 0.38 });
+            pg.ellipse(0, 0, 8.5, 4.2).fill(slateDarkTone).stroke({ width: 1.25, color: INK });
+            pg.roundRect(-4.2, -42, 8.4, 43, 1.6)
+              .fill(stoneTone)
+              .stroke({ width: 1.45, color: INK });
+          }
+        }
+        if (prop.airContainer && prop.airGfx) {
+          prop.airContainer.position.set(iso.x, iso.y);
+          const ag = prop.airGfx;
+          ag.clear();
+          const span = offset + 12;
+          ag.roundRect(-span + 4, -36, (span - 4) * 2, 5.2, 1.5)
+            .fill(stoneHiTone)
+            .stroke({ width: 1.35, color: INK });
+          ag.moveTo(-span - 5, -45)
+            .quadraticCurveTo(0, -51, span + 5, -45)
+            .lineTo(span + 1, -39.5)
+            .quadraticCurveTo(0, -44.5, -span - 1, -39.5)
+            .closePath()
+            .fill(slateDarkTone)
+            .stroke({ width: 1.45, color: INK, join: 'round' });
+        }
         break;
       }
       case 'hollow_stump': {
-        g.ellipse(0, 2, 22, 11).stroke({ width: 0.95, color: rippleHex, alpha: 0.32 });
-        g.ellipse(0, 0, 18, 9.5).fill(0x5d4534).stroke({ width: 1.4, color: INK });
-        g.roundRect(-12, -16, 24, 17, 4).fill(0x6c513d).stroke({ width: 1.35, color: INK });
-        g.ellipse(0, -15.5, 11, 5.2).fill(0x463327).stroke({ width: 1.2, color: INK });
-        g.ellipse(0, -15, 5.5, 2.6).fill({ color: lanHex, alpha: 0.72 });
-        g.ellipse(-10, -4, 6, 3).fill(mossHex).stroke({ width: 0.95, color: INK });
+        g.ellipse(0, 2, 26, 13.5).stroke({ width: 0.95, color: rippleHex, alpha: 0.34 });
+        g.ellipse(0, 0, 23, 12).fill(woodDarkTone).stroke({ width: 1.45, color: INK });
+        g.roundRect(-16, -21, 32, 22, 5).fill(woodTone).stroke({ width: 1.4, color: INK });
+        g.ellipse(0, -20.5, 14.5, 6.8).fill(woodDarkTone).stroke({ width: 1.25, color: INK });
+        g.ellipse(0, -20, 7.2, 3.4).fill({ color: lanHex, alpha: 0.78 });
+        g.ellipse(-13, -5, 7.5, 3.8).fill(mossHex).stroke({ width: 1.0, color: INK });
         break;
       }
     }
