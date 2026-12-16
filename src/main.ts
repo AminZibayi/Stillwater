@@ -4,6 +4,7 @@ import { PondAtmosphere } from './atmosphere';
 import { PondAudioEngine } from './audio';
 import { getBiomeAtWorld, getBiomeCurrentAt, getBiomeDragAt } from './biomes';
 import { BoatRenderer } from './boatRenderer';
+import { evaluateCosmeticUnlocks } from './cosmetics';
 import { addUnique, loadSave, resetSave, saveState } from './persistence';
 import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
 import {
@@ -50,6 +51,7 @@ async function bootstrap(): Promise<void> {
   boat.attachRapierBody(RAPIER, physicsWorld);
 
   const boatRenderer = new BoatRenderer();
+  boatRenderer.setCosmetics(save.equippedCostume, save.equippedBoatSkin);
   const vfx = new PondVfx();
   const atmosphere = new PondAtmosphere();
   const waterFilter = new WaterSurfaceFilter();
@@ -98,12 +100,26 @@ async function bootstrap(): Promise<void> {
     wishLanterns: save.stats.wishLanternsReleased,
   };
 
+  const checkUnlocks = (): void => {
+    const { newCostumes, newSkins } = evaluateCosmeticUnlocks(save);
+    if (newCostumes.length > 0 || newSkins.length > 0) {
+      const names = [...newCostumes.map((c) => c.name), ...newSkins.map((s) => s.name)];
+      hud.showDiscovery(`Unlocked · ${names[0]}`);
+      hud.syncSaveView(save);
+      saveState(save);
+    }
+  };
+
   const persistNow = (): void => {
     save.stats.frogsLeaped = journal.frogsLeaped;
     save.stats.fishBreached = journal.fishBreached;
     save.stats.dragonfliesPerched = journal.dragonfliesPerched;
     save.stats.wishLanternsReleased = journal.wishLanterns;
+    evaluateCosmeticUnlocks(save);
     saveState(save);
+    if (hud.isOverlayOpen()) {
+      hud.syncSaveView(save);
+    }
   };
 
   let clickTarget: { x: number; z: number } | null = null;
@@ -213,10 +229,33 @@ async function bootstrap(): Promise<void> {
       resetSave();
       window.location.reload();
     },
+    onPreviewCosmetics: (costumeId, skinId) => {
+      boatRenderer.setPreviewCosmetics(costumeId, skinId);
+    },
+    onClearPreviewCosmetics: () => {
+      boatRenderer.clearPreviewCosmetics();
+    },
+    onEquipCostume: (costumeId) => {
+      if (!save.unlockedCostumes.includes(costumeId)) return;
+      save.equippedCostume = costumeId;
+      boatRenderer.clearPreviewCosmetics();
+      boatRenderer.setCosmetics(save.equippedCostume, save.equippedBoatSkin);
+      hud.syncSaveView(save);
+      persistNow();
+    },
+    onEquipBoatSkin: (skinId) => {
+      if (!save.unlockedBoatSkins.includes(skinId)) return;
+      save.equippedBoatSkin = skinId;
+      boatRenderer.clearPreviewCosmetics();
+      boatRenderer.setCosmetics(save.equippedCostume, save.equippedBoatSkin);
+      hud.syncSaveView(save);
+      persistNow();
+    },
   });
   hud.updateSanctuaries(world.litSanctuaries.size);
   hud.updateJournal(journal);
   hud.updateBiomeLabel(getBiomeAtWorld(boat.x, boat.z).name);
+  hud.syncSaveView(save);
   hud.setAudioActive(true);
   void audio.startByDefault().then((on) => {
     hud.setAudioActive(on);
@@ -265,6 +304,10 @@ async function bootstrap(): Promise<void> {
       void audio.toggle().then((on) => hud.setAudioActive(on));
     } else if (k === 'h') {
       hud.toggleZen();
+    } else if (k === 'j') {
+      hud.toggleJournal();
+    } else if (k === 'e') {
+      hud.toggleWardrobe();
     } else if (k === '?') {
       hud.toggleDrawer('help');
     } else if (e.key === 'Escape') {
@@ -381,10 +424,11 @@ async function bootstrap(): Promise<void> {
     const moored = Boolean(nearestPier?.inSlip && mag < 0.08 && !boat.autoDrift && preSpeed < 42);
 
     if (moored && !wasMoored && nearestPier) {
-      hud.setMooringStatus(`Moored · ${nearestPier.name}`);
+      hud.setMooringStatus(nearestPier.name);
       persistNow();
     } else if (!moored && wasMoored) {
       hud.setMooringStatus(null);
+      boatRenderer.clearPreviewCosmetics();
     }
     wasMoored = moored;
 
@@ -392,6 +436,7 @@ async function bootstrap(): Promise<void> {
       activeBiomeId = biome.id;
       hud.showDiscovery(biome.name);
       addUnique(save.discoveredBiomes, biome.name);
+      checkUnlocks();
       persistNow();
     }
 
@@ -479,7 +524,10 @@ async function bootstrap(): Promise<void> {
     );
 
     // Render editorial hand-inked skiff + rower + choreographed wish lantern
-    const lanternWarmth = world.getNearestLanternWarmth(boat.x, boat.z);
+    const lanternWarmth = Math.max(
+      world.getNearestLanternWarmth(boat.x, boat.z),
+      boatRenderer.getActiveBoatSkin().ambientWarmth ?? 0,
+    );
     boatRenderer.render(boat, palette, elapsed, lanternWarmth);
 
     // Update theme-specific atmospheric details & GPU water shader
@@ -551,6 +599,7 @@ async function bootstrap(): Promise<void> {
     autosaveTimer -= dt;
     if (autosaveTimer <= 0) {
       autosaveTimer = 10;
+      checkUnlocks();
       persistNow();
     }
 

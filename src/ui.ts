@@ -1,5 +1,7 @@
 import gsap from 'gsap';
 import type { VolumeChannel } from './audio';
+import { BOAT_SKINS, COSTUMES, DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES } from './cosmetics';
+import type { StillwaterSaveV1 } from './persistence';
 import type { RGB, TimeOfDay, WeatherMode } from './theme';
 
 export interface HudCallbacks {
@@ -12,6 +14,10 @@ export interface HudCallbacks {
   onRingChime: () => void;
   onReleaseWishLantern: () => void;
   onResetJourney?: () => void;
+  onPreviewCosmetics?: (costumeId: string | null, skinId: string | null) => void;
+  onClearPreviewCosmetics?: () => void;
+  onEquipCostume?: (costumeId: string) => void;
+  onEquipBoatSkin?: (skinId: string) => void;
 }
 
 export interface PondJournalStats {
@@ -33,10 +39,29 @@ export class HudController {
   private readonly muteBtn = document.getElementById('muteBtn') as HTMLButtonElement;
   private readonly muteTip = document.getElementById('muteTip') as HTMLElement;
   private readonly settingsBtn = document.getElementById('settingsBtn') as HTMLButtonElement;
+  private readonly journalBtn = document.getElementById('journalBtn') as HTMLButtonElement;
   private readonly helpBtn = document.getElementById('helpBtn') as HTMLButtonElement;
   private readonly zenBtn = document.getElementById('zenBtn') as HTMLButtonElement;
   private readonly settingsDrawer = document.getElementById('settingsDrawer') as HTMLElement;
   private readonly helpDrawer = document.getElementById('helpDrawer') as HTMLElement;
+  private readonly wardrobeDrawer = document.getElementById('wardrobeDrawer') as HTMLElement;
+  private readonly wardrobePierName = document.getElementById('wardrobePierName') as HTMLElement;
+  private readonly wardrobeCostumeList = document.getElementById(
+    'wardrobeCostumeList',
+  ) as HTMLElement;
+  private readonly wardrobeSkinList = document.getElementById('wardrobeSkinList') as HTMLElement;
+  private readonly journalDrawer = document.getElementById('journalDrawer') as HTMLElement;
+  private readonly journalNotesGrid = document.getElementById('journalNotesGrid') as HTMLElement;
+  private readonly journalTallyBar = document.getElementById('journalTallyBar') as HTMLElement;
+  private readonly journalStampsGrid = document.getElementById('journalStampsGrid') as HTMLElement;
+  private readonly postcardDetail = document.getElementById('postcardDetail') as HTMLElement;
+  private readonly chartMapImg = document.getElementById('chartMapImg') as HTMLImageElement;
+  private readonly chartModeToggle = document.getElementById(
+    'chartModeToggle',
+  ) as HTMLButtonElement;
+  private readonly sanctuaryMapOverlay = document.getElementById(
+    'sanctuaryMapOverlay',
+  ) as HTMLElement;
   private readonly firstHint = document.getElementById('firstHint') as HTMLElement;
   private readonly compassWrap = document.getElementById('compassWrap') as HTMLElement;
   private readonly compassBtn = document.getElementById('compassBtn') as HTMLButtonElement;
@@ -50,7 +75,7 @@ export class HudController {
   private readonly resetJourneyBtn = document.getElementById(
     'resetJourneyBtn',
   ) as HTMLButtonElement;
-  private readonly mooringPill = document.getElementById('mooringPill') as HTMLElement;
+  private readonly mooringPill = document.getElementById('mooringPill') as HTMLButtonElement;
 
   private readonly statFrogs = document.getElementById('statFrogs') as HTMLElement;
   private readonly statFish = document.getElementById('statFish') as HTMLElement;
@@ -60,6 +85,10 @@ export class HudController {
   private hintDismissed = false;
   private dayCycleActive = false;
   private bannerTween: gsap.core.Tween | null = null;
+  private latestSave: StillwaterSaveV1 | null = null;
+  private mooredPierName: string | null = null;
+  private selectedBottleIdx = 0;
+  private chartParchmentMode = false;
 
   constructor(private readonly cb: HudCallbacks) {
     this.wireControls();
@@ -78,10 +107,53 @@ export class HudController {
 
     this.settingsBtn.addEventListener('click', () => this.toggleDrawer('settings'));
     this.helpBtn.addEventListener('click', () => this.toggleDrawer('help'));
+    this.journalBtn.addEventListener('click', () => this.toggleJournal());
     document
       .getElementById('closeSettingsBtn')
       ?.addEventListener('click', () => this.closeDrawers());
     document.getElementById('closeHelpBtn')?.addEventListener('click', () => this.closeDrawers());
+    document
+      .getElementById('closeWardrobeBtn')
+      ?.addEventListener('click', () => this.closeWardrobe());
+    document
+      .getElementById('closeJournalBtn')
+      ?.addEventListener('click', () => this.toggleJournal(false));
+
+    this.mooringPill.addEventListener('click', () => {
+      if (this.mooredPierName) {
+        this.toggleWardrobe();
+      }
+    });
+
+    const journalTabs = document.querySelectorAll<HTMLButtonElement>('#journalDrawer .journal-tab');
+    const panes: Record<string, HTMLElement | null> = {
+      notes: document.getElementById('tabFieldNotes'),
+      postcards: document.getElementById('tabPostcards'),
+      chart: document.getElementById('tabSanctuary'),
+    };
+    for (const tabBtn of journalTabs) {
+      tabBtn.addEventListener('click', () => {
+        const target = tabBtn.dataset.tab ?? 'notes';
+        for (const other of journalTabs) {
+          const active = other === tabBtn;
+          other.classList.toggle('active', active);
+          other.setAttribute('aria-selected', String(active));
+        }
+        for (const [k, pane] of Object.entries(panes)) {
+          pane?.classList.toggle('active', k === target);
+        }
+      });
+    }
+
+    this.chartModeToggle.addEventListener('click', () => {
+      this.chartParchmentMode = !this.chartParchmentMode;
+      this.chartMapImg.src = this.chartParchmentMode
+        ? '/assets/map/sanctuary_chart_parchment.webp'
+        : '/assets/map/sanctuary_chart_illustrated.webp';
+      this.chartModeToggle.textContent = this.chartParchmentMode
+        ? 'Illustrated chart'
+        : 'Minimal parchment';
+    });
 
     this.zenBtn.addEventListener('click', () => this.toggleZen());
     this.zenRestoreBtn.addEventListener('click', () => this.toggleZen(false));
@@ -216,13 +288,325 @@ export class HudController {
     this.biomeLabel.textContent = name;
   }
 
-  public setMooringStatus(label: string | null): void {
-    if (label) {
-      this.mooringPill.textContent = label;
+  public setMooringStatus(pierName: string | null): void {
+    this.mooredPierName = pierName;
+    if (pierName) {
+      this.mooringPill.textContent = `Moored · ${pierName} — Wardrobe (E)`;
       this.mooringPill.classList.remove('hidden');
     } else {
       this.mooringPill.textContent = '';
       this.mooringPill.classList.add('hidden');
+      this.closeWardrobe();
+    }
+  }
+
+  public syncSaveView(save: StillwaterSaveV1): void {
+    this.latestSave = save;
+    this.renderWardrobe(save);
+    this.renderJournal(save);
+  }
+
+  public toggleWardrobe(force?: boolean): void {
+    if (!this.mooredPierName) {
+      this.closeWardrobe();
+      return;
+    }
+    const open = force ?? !this.wardrobeDrawer.classList.contains('open');
+    if (!open) {
+      this.closeWardrobe();
+      return;
+    }
+    this.closeDrawers();
+    this.wardrobePierName.textContent = this.mooredPierName;
+    if (this.latestSave) this.renderWardrobe(this.latestSave);
+    this.wardrobeDrawer.classList.add('open');
+    gsap.fromTo(
+      this.wardrobeDrawer,
+      { opacity: 0, y: -6 },
+      { opacity: 1, y: 0, duration: 0.24, ease: 'power2.out', clearProps: 'transform,opacity' },
+    );
+  }
+
+  public closeWardrobe(): void {
+    this.wardrobeDrawer.classList.remove('open');
+    this.cb.onClearPreviewCosmetics?.();
+  }
+
+  public toggleJournal(force?: boolean): void {
+    const open = force ?? !this.journalDrawer.classList.contains('open');
+    if (!open) {
+      this.journalDrawer.classList.remove('open');
+      this.journalBtn.classList.remove('active');
+      this.journalBtn.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    this.closeDrawers();
+    if (this.latestSave) this.renderJournal(this.latestSave);
+    this.journalDrawer.classList.add('open');
+    this.journalBtn.classList.add('active');
+    this.journalBtn.setAttribute('aria-expanded', 'true');
+    gsap.fromTo(
+      this.journalDrawer,
+      { opacity: 0, y: -8 },
+      { opacity: 1, y: 0, duration: 0.24, ease: 'power2.out', clearProps: 'transform,opacity' },
+    );
+  }
+
+  public isOverlayOpen(): boolean {
+    return (
+      this.settingsDrawer.classList.contains('open') ||
+      this.helpDrawer.classList.contains('open') ||
+      this.wardrobeDrawer.classList.contains('open') ||
+      this.journalDrawer.classList.contains('open')
+    );
+  }
+
+  private renderWardrobe(save: StillwaterSaveV1): void {
+    this.renderWardrobeGroup(
+      this.wardrobeCostumeList,
+      COSTUMES.map((c) => ({
+        id: c.id,
+        name: c.name,
+        swatch: `#${c.palette.torso.toString(16).padStart(6, '0')}`,
+        tagline: c.tagline,
+        clue: c.unlockClue,
+        unlocked: save.unlockedCostumes.includes(c.id),
+        equipped: save.equippedCostume === c.id,
+      })),
+      (id) => this.cb.onPreviewCosmetics?.(id, null),
+      (id) => this.cb.onEquipCostume?.(id),
+    );
+
+    this.renderWardrobeGroup(
+      this.wardrobeSkinList,
+      BOAT_SKINS.map((s) => ({
+        id: s.id,
+        name: s.name,
+        swatch: `#${s.palette.hull.toString(16).padStart(6, '0')}`,
+        tagline: s.tagline,
+        clue: s.unlockClue,
+        unlocked: save.unlockedBoatSkins.includes(s.id),
+        equipped: save.equippedBoatSkin === s.id,
+      })),
+      (id) => this.cb.onPreviewCosmetics?.(null, id),
+      (id) => this.cb.onEquipBoatSkin?.(id),
+    );
+  }
+
+  private renderWardrobeGroup(
+    host: HTMLElement,
+    items: {
+      id: string;
+      name: string;
+      swatch: string;
+      tagline: string;
+      clue: string;
+      unlocked: boolean;
+      equipped: boolean;
+    }[],
+    onPreview: (id: string) => void,
+    onEquip: (id: string) => void,
+  ): void {
+    host.replaceChildren();
+    host.onmouseleave = () => this.cb.onClearPreviewCosmetics?.();
+
+    for (const item of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wardrobe-item';
+      if (item.equipped) btn.classList.add('wardrobe-active');
+      if (!item.unlocked) btn.classList.add('wardrobe-locked');
+
+      const swatch = document.createElement('span');
+      swatch.className = 'wardrobe-swatch';
+      swatch.style.backgroundColor = item.swatch;
+
+      const body = document.createElement('div');
+      body.className = 'wardrobe-item-body';
+
+      const title = document.createElement('div');
+      title.className = 'wardrobe-item-title';
+      title.textContent = item.name;
+      const badge = document.createElement('span');
+      badge.className = 'wardrobe-badge';
+      badge.textContent = item.equipped ? 'Equipped' : item.unlocked ? 'Unlocked' : 'Locked';
+      title.appendChild(badge);
+
+      const desc = document.createElement('div');
+      desc.className = 'wardrobe-clue';
+      desc.textContent = item.unlocked ? item.tagline : item.clue;
+
+      body.append(title, desc);
+      btn.append(swatch, body);
+
+      if (item.unlocked) {
+        btn.addEventListener('mouseenter', () => onPreview(item.id));
+        btn.addEventListener('focus', () => onPreview(item.id));
+        btn.addEventListener('click', () => onEquip(item.id));
+      }
+      host.appendChild(btn);
+    }
+  }
+
+  private renderJournal(save: StillwaterSaveV1): void {
+    // Tab 1: Field Notes (16 watercolor vignettes)
+    this.journalNotesGrid.replaceChildren();
+    for (const entry of JOURNAL_NOTES) {
+      const unlocked =
+        entry.kind === 'biome'
+          ? save.discoveredBiomes.includes(entry.biomeName ?? entry.title)
+          : save.journalSightings.includes(entry.id);
+
+      const card = document.createElement('article');
+      card.className = 'journal-card';
+
+      const img = document.createElement('img');
+      img.className = unlocked ? 'journal-thumb' : 'journal-thumb locked';
+      img.src = entry.image;
+      img.alt = entry.title;
+      img.loading = 'lazy';
+
+      const title = document.createElement('div');
+      title.className = 'journal-card-title';
+      title.textContent = entry.title;
+
+      const sub = document.createElement('div');
+      sub.className = 'journal-card-sub';
+      sub.textContent = unlocked ? entry.subtitle : 'Undiscovered';
+
+      const note = document.createElement('div');
+      note.className = 'journal-card-note';
+      note.textContent = unlocked ? entry.note : entry.clue;
+
+      card.append(img, title, sub, note);
+      this.journalNotesGrid.appendChild(card);
+    }
+
+    this.journalTallyBar.replaceChildren();
+    const tallies = [
+      `${save.discoveredBiomes.length}/10 biomes`,
+      `${save.litSanctuaries.length} sanctuaries`,
+      `${Math.round(save.stats.totalDistanceM)}m rowed`,
+      `${Math.round(save.stats.totalStillnessSec)}s stillness`,
+      `${save.stats.wishLanternsReleased} lanterns`,
+    ];
+    for (const text of tallies) {
+      const span = document.createElement('span');
+      span.textContent = text;
+      this.journalTallyBar.appendChild(span);
+    }
+
+    // Tab 2: Drift-Bottle Postcards & Stamps (10 entries)
+    this.journalStampsGrid.replaceChildren();
+    DRIFT_BOTTLE_CATALOG.forEach((bottle, idx) => {
+      const found =
+        save.bottlesFound.includes(bottle.id) || save.bottlesCompleted.includes(bottle.id);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = idx === this.selectedBottleIdx ? 'stamp-btn active' : 'stamp-btn';
+
+      const img = document.createElement('img');
+      img.className = found ? 'stamp-img' : 'stamp-img locked';
+      img.src = bottle.stampImage;
+      img.alt = bottle.stampName;
+      img.loading = 'lazy';
+
+      const lbl = document.createElement('span');
+      lbl.className = 'stamp-label';
+      lbl.textContent = found ? bottle.title : `${bottle.number} · ${bottle.biomeName}`;
+
+      btn.append(img, lbl);
+      btn.addEventListener('click', () => {
+        this.selectedBottleIdx = idx;
+        this.renderJournal(save);
+      });
+      this.journalStampsGrid.appendChild(btn);
+    });
+
+    const activeBottle = DRIFT_BOTTLE_CATALOG[this.selectedBottleIdx] ?? DRIFT_BOTTLE_CATALOG[0];
+    const activeFound =
+      save.bottlesFound.includes(activeBottle.id) ||
+      save.bottlesCompleted.includes(activeBottle.id);
+    const activeCompleted = save.bottlesCompleted.includes(activeBottle.id);
+
+    this.postcardDetail.replaceChildren();
+    this.postcardDetail.className = activeFound ? 'postcard-stage' : 'postcard-stage locked';
+    this.postcardDetail.style.backgroundImage = activeFound
+      ? `url("${activeBottle.postcardBg}")`
+      : 'none';
+
+    const stampPreview = document.createElement('img');
+    stampPreview.className = activeFound
+      ? 'postcard-stamp-preview'
+      : 'postcard-stamp-preview locked';
+    stampPreview.src = activeBottle.stampImage;
+    stampPreview.alt = activeBottle.stampName;
+
+    const copy = document.createElement('div');
+    copy.className = 'postcard-copy';
+    const pTitle = document.createElement('div');
+    pTitle.className = 'postcard-title';
+    pTitle.textContent = `${activeBottle.number}. ${activeBottle.title} · ${activeBottle.biomeName}`;
+
+    const pQuote = document.createElement('div');
+    pQuote.className = 'postcard-quote';
+    pQuote.textContent = activeFound
+      ? `"${activeBottle.postcardNote}"`
+      : `Somewhere in ${activeBottle.biomeName}, a corked bottle drifts quietly near the reeds.`;
+
+    const pHint = document.createElement('div');
+    pHint.className = 'postcard-hint';
+    pHint.textContent = activeCompleted
+      ? `Keepsake Stamp Earned: ${activeBottle.stampName}`
+      : activeFound
+        ? activeBottle.objectiveHint
+        : 'Explore the biome shoreline to discover this bottle.';
+
+    copy.append(pTitle, pQuote, pHint);
+    this.postcardDetail.append(copy, stampPreview);
+
+    // Tab 3: Dead-Reckoning Sanctuary Chart
+    this.sanctuaryMapOverlay.replaceChildren();
+    const origin = document.createElement('div');
+    origin.className = 'chart-origin-mark';
+    origin.textContent = 'Boathouse (0, 0)';
+    this.sanctuaryMapOverlay.appendChild(origin);
+
+    const biomeAnchors: Record<string, [number, number]> = {
+      'Lantern Cove': [50, 56],
+      'Whispering Reeds': [28, 34],
+      'Mossy Shallows': [34, 70],
+      'Willow Drift': [70, 32],
+      'Lotus Basin': [74, 62],
+      'Silver Bend': [80, 46],
+      'Quiet Marsh': [22, 62],
+      'Dragonfly Reach': [54, 24],
+      'Moonlit Inlet': [48, 80],
+      'Cattail Hollow': [24, 48],
+    };
+
+    for (const biomeName of save.discoveredBiomes) {
+      const pos = biomeAnchors[biomeName];
+      if (!pos) continue;
+      const tag = document.createElement('div');
+      tag.className = 'chart-biome-tag';
+      tag.style.left = `${pos[0]}%`;
+      tag.style.top = `${pos[1]}%`;
+      tag.textContent = biomeName;
+      this.sanctuaryMapOverlay.appendChild(tag);
+    }
+
+    for (const id of save.litSanctuaries) {
+      const m = /^lan:(-?\d+),(-?\d+)$/.exec(id);
+      if (!m) continue;
+      const cx = Number(m[1]);
+      const cz = Number(m[2]);
+      const dot = document.createElement('span');
+      dot.className = 'chart-sanctuary-dot';
+      dot.style.left = `${Math.max(8, Math.min(92, 50 + cx * 8))}%`;
+      dot.style.top = `${Math.max(10, Math.min(90, 50 + cz * 8))}%`;
+      dot.title = `Sanctuary (${cx}, ${cz})`;
+      this.sanctuaryMapOverlay.appendChild(dot);
     }
   }
 
@@ -257,6 +641,8 @@ export class HudController {
     if (isOpen) {
       target.classList.remove('open');
     } else {
+      this.closeWardrobe();
+      this.toggleJournal(false);
       target.classList.add('open');
       const btn = which === 'settings' ? this.settingsBtn : this.helpBtn;
       btn.classList.add('active');
@@ -272,10 +658,15 @@ export class HudController {
   public closeDrawers(): void {
     this.settingsDrawer.classList.remove('open');
     this.helpDrawer.classList.remove('open');
+    this.wardrobeDrawer.classList.remove('open');
+    this.journalDrawer.classList.remove('open');
     this.settingsBtn.classList.remove('active');
     this.helpBtn.classList.remove('active');
+    this.journalBtn.classList.remove('active');
     this.settingsBtn.setAttribute('aria-expanded', 'false');
     this.helpBtn.setAttribute('aria-expanded', 'false');
+    this.journalBtn.setAttribute('aria-expanded', 'false');
+    this.cb.onClearPreviewCosmetics?.();
   }
 
   public toggleZen(force?: boolean): void {

@@ -33,7 +33,7 @@
         <span class="meta-sep" aria-hidden="true"></span>
         <span class="sources-badge" id="activeSourcesBadge" title="Nearby living sounds and lanterns">0 nearby</span>
       </div>
-      <div class="mooring-pill hidden" id="mooringPill" aria-live="polite"></div>
+      <button type="button" class="mooring-pill hidden" id="mooringPill" aria-live="polite"></button>
     </div>
 
     <div class="top-controls" role="toolbar" aria-label="Pond controls">
@@ -55,6 +55,15 @@
           <path class="audio-slash" d="M4.5 4.5 L19.5 19.5" stroke-width="1.4"/>
         </svg>
         <span class="motif-tip" id="muteTip">Spatial Audio (On)</span>
+      </button>
+
+      <button class="motif-btn" id="journalBtn" aria-label="Illustrated Field Journal" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4.5 6.5 Q8.2 5.2 12 6.8 Q15.8 5.2 19.5 6.5 V18.5 Q15.8 17.2 12 18.8 Q8.2 17.2 4.5 18.5 Z"/>
+          <path d="M12 6.8 V18.8"/>
+          <path d="M7 10 H9.8 M7 13 H9.8 M14.2 10 H17" stroke-width="1.2"/>
+        </svg>
+        <span class="motif-tip">Field Journal (J)</span>
       </button>
 
       <button class="motif-btn" id="settingsBtn" aria-label="Atmosphere" aria-expanded="false">
@@ -190,6 +199,8 @@
       <li><span>Echo water chime</span><em>Space</em></li>
       <li><span>Kindle &amp; release lantern</span><em>L</em></li>
       <li><span>Reclaim drifting lantern</span><em>Click lantern</em></li>
+      <li><span>Illustrated Field Journal</span><em>J</em></li>
+      <li><span>Pier Wardrobe (when moored)</span><em>E</em></li>
       <li><span>Quiet Zen view</span><em>H</em></li>
     </ul>
     <div class="botanical-tally">
@@ -205,6 +216,74 @@
       </div>
     </div>
   </aside>
+
+  <!-- Physical Pier-Only Wardrobe (Live BoatRenderer preview on moored boat) -->
+  <aside class="ink-sheet wardrobe-sheet" id="wardrobeDrawer" aria-label="Pier Wardrobe">
+    <div class="sheet-header">
+      <div>
+        <span class="sheet-title">Pier Wardrobe</span>
+        <div class="wardrobe-pier-sub" id="wardrobePierName">Origin Boathouse</div>
+      </div>
+      <button class="sheet-close" id="closeWardrobeBtn" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="wardrobe-scroll">
+      <div class="sheet-group">
+        <div class="sheet-label">Rower Attire (7)</div>
+        <div class="wardrobe-list" id="wardrobeCostumeList"></div>
+      </div>
+
+      <div class="sheet-group">
+        <div class="sheet-label">Skiff Craft (7)</div>
+        <div class="wardrobe-list" id="wardrobeSkinList"></div>
+      </div>
+
+      <div class="wardrobe-launch-card" id="wardrobeLaunchCard">
+        <div class="wardrobe-launch-title">The Quiet Launch</div>
+        <div class="wardrobe-clue">Restore the Origin Boathouse · 15 Sanctuaries &amp; 3 Drift-Bottle Stories</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Read-Only 3-Tab Illustrated Field Journal -->
+  <section class="journal-modal" id="journalDrawer" role="dialog" aria-modal="true" aria-label="Illustrated Field Journal">
+    <div class="journal-header">
+      <div class="journal-title-wrap">
+        <span class="sheet-title">Illustrated Field Journal</span>
+        <span class="journal-sub">Read-only naturalist log · outfitting takes place at Boathouse &amp; Outpost Piers</span>
+      </div>
+      <button class="sheet-close" id="closeJournalBtn" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="journal-tabs" role="tablist">
+      <button class="journal-tab active" data-tab="notes" role="tab" aria-selected="true">Field Notes</button>
+      <button class="journal-tab" data-tab="postcards" role="tab" aria-selected="false">Postcards</button>
+      <button class="journal-tab" data-tab="chart" role="tab" aria-selected="false">Sanctuary</button>
+    </div>
+
+    <div class="journal-body">
+      <div class="journal-pane active" id="tabFieldNotes">
+        <div class="journal-grid" id="journalNotesGrid"></div>
+        <div class="journal-tally-bar" id="journalTallyBar"></div>
+      </div>
+
+      <div class="journal-pane" id="tabPostcards">
+        <div class="stamps-grid" id="journalStampsGrid"></div>
+        <div class="postcard-stage" id="postcardDetail"></div>
+      </div>
+
+      <div class="journal-pane" id="tabSanctuary">
+        <div class="chart-toolbar">
+          <span class="chart-caption">Dead-reckoning ink chart centered on Origin Boathouse (0, 0)</span>
+          <button type="button" class="chart-toggle-btn" id="chartModeToggle">Minimal parchment</button>
+        </div>
+        <div class="chart-stage">
+          <img class="chart-map-img" id="chartMapImg" src="/assets/map/sanctuary_chart_illustrated.webp" alt="Sanctuary Chart" />
+          <div class="chart-overlay" id="sanctuaryMapOverlay"></div>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <div class="first-hint" id="firstHint">Click anywhere to row</div>
 
