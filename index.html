@@ -124,6 +124,11 @@
         <span class="ink-dot"></span>
         <span>Gentle passing of hours</span>
       </button>
+      <div class="pace-row" id="diurnalPaceGroup" role="group" aria-label="Day cycle speed">
+        <button type="button" class="pace-btn" data-pace="swift">45s · Swift</button>
+        <button type="button" class="pace-btn active" data-pace="standard">90s · Calm</button>
+        <button type="button" class="pace-btn" data-pace="deep">180s · Deep</button>
+      </div>
     </div>
 
     <div class="sheet-group">
@@ -142,6 +147,11 @@
           <span>Fireflies</span>
         </button>
       </div>
+    </div>
+
+    <div class="sheet-group">
+      <div class="sheet-label">Water Chime</div>
+      <div class="chime-row" id="chimeGroup" role="group" aria-label="Water chime timbre"></div>
     </div>
 
     <div class="sheet-group">
@@ -274,7 +284,7 @@
 
       <div class="journal-pane" id="tabSanctuary">
         <div class="chart-toolbar">
-          <span class="chart-caption">Dead-reckoning ink chart centered on Origin Boathouse (0, 0)</span>
+          <span class="chart-caption">Closed-loop sanctuary chart centered on Origin Boathouse (0, 0)</span>
           <button type="button" class="chart-toggle-btn" id="chartModeToggle">Minimal parchment</button>
         </div>
         <div class="chart-stage">

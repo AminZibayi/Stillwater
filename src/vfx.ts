@@ -1,4 +1,5 @@
 import { Container, Graphics, Particle, ParticleContainer, type Texture } from 'pixi.js';
+import { toroidalDelta } from './biomes';
 import { clamp, lerp } from './rowing';
 import { createRadialGlowTexture } from './textures';
 import { ISO_SQUASH, type PondPalette, type WeatherMode, rgbToHex, worldToIso } from './theme';
@@ -46,6 +47,19 @@ interface Eddy {
   spin: number;
 }
 
+interface FloatingPetal {
+  x: number;
+  z: number;
+  h: number;
+  vx: number;
+  vz: number;
+  vh: number;
+  age: number;
+  maxAge: number;
+  rot: number;
+  tint: number;
+}
+
 interface ScreenRainDrop {
   x: number;
   y: number;
@@ -86,6 +100,7 @@ export class PondVfx {
   private readonly ripples: Ripple[] = [];
   private readonly droplets: Droplet[] = [];
   private readonly eddies: Eddy[] = [];
+  private readonly petals: FloatingPetal[] = [];
   private readonly screenRain: ScreenRainDrop[] = [];
   private readonly fireflies: FireflySlot[] = [];
 
@@ -218,7 +233,30 @@ export class PondVfx {
     this.spawnRipple(wx, wz, 102, 2.1, 1.15, 0.55, colorHex);
   }
 
-  /** Shifts all world-space trails, ripples, eddies, and splash droplets across toroidal wrap. */
+  /** Emits celebratory golden ripples and slow drifting petals for rituals & blooms. */
+  public spawnGoldenPetals(wx: number, wz: number): void {
+    this.spawnRipple(wx, wz, 195, 3.0, 1.9, 0.82, 0xf2c27c);
+    this.spawnRipple(wx, wz, 128, 2.3, 1.3, 0.64, 0xf5dcb0);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const spd = 16 + Math.random() * 24;
+      this.petals.push({
+        x: wx + Math.cos(a) * 8,
+        z: wz + Math.sin(a) * 6,
+        h: 6 + Math.random() * 10,
+        vx: Math.cos(a) * spd,
+        vz: Math.sin(a) * spd * 0.75,
+        vh: 26 + Math.random() * 22,
+        age: 0,
+        maxAge: 2.2 + Math.random() * 1.1,
+        rot: Math.random() * Math.PI * 2,
+        tint: i % 3 === 0 ? 0xf6cf7c : 0xeebcc4,
+      });
+    }
+    while (this.petals.length > 48) this.petals.shift();
+  }
+
+  /** Shifts all world-space trails, ripples, eddies, petals, and splash droplets across toroidal wrap. */
   public shiftOrigin(shiftX: number, shiftZ: number): void {
     for (const w of this.wake) {
       w.x += shiftX;
@@ -235,6 +273,10 @@ export class PondVfx {
     for (const ed of this.eddies) {
       ed.x += shiftX;
       ed.z += shiftZ;
+    }
+    for (const pt of this.petals) {
+      pt.x += shiftX;
+      pt.z += shiftZ;
     }
   }
 
@@ -255,6 +297,7 @@ export class PondVfx {
     weather: WeatherMode,
     palette: PondPalette,
     onRaindropPlink?: (wx: number, wz: number) => void,
+    fireflyTarget?: { x: number; z: number } | null,
   ): void {
     const speed = Math.hypot(boatVx, boatVz);
     const wakeHex = rgbToHex(palette.wake);
@@ -393,6 +436,26 @@ export class PondVfx {
       og.circle(iso.x, iso.y - dr.h, dr.size).fill({ color: wakeHex, alpha });
     }
 
+    for (let i = this.petals.length - 1; i >= 0; i--) {
+      const pt = this.petals[i];
+      pt.age += dt;
+      if (pt.age >= pt.maxAge) {
+        this.petals.splice(i, 1);
+        continue;
+      }
+      pt.x += (pt.vx + Math.sin(nowSec * 2.4 + pt.rot) * 9) * dt;
+      pt.z += pt.vz * dt;
+      pt.vx *= Math.exp(-1.1 * dt);
+      pt.vz *= Math.exp(-1.1 * dt);
+      pt.vh = Math.max(-12, pt.vh - 36 * dt);
+      pt.h = Math.max(0, pt.h + pt.vh * dt);
+      const life = 1 - pt.age / pt.maxAge;
+      const iso = worldToIso(pt.x, pt.z);
+      og.ellipse(iso.x, iso.y - pt.h, 3.1, 1.7)
+        .fill({ color: pt.tint, alpha: clamp(life * 1.3, 0, 0.92) })
+        .stroke({ width: 0.7, color: 0x10161b, alpha: clamp(life * 0.8, 0, 0.65) });
+    }
+
     // 7. Two-layer Rain Overhaul: screen-space diagonal streaks + overcast wash + world-space surface rings
     const isRaining = weather === 'rain';
     this.rainOvercastAlpha = lerp(
@@ -441,9 +504,28 @@ export class PondVfx {
 
     // 8. Smooth radial-gradient fireflies evenly dispersed across viewport spatial grid
     const showFireflies = weather === 'fireflies' || weather === 'calm';
-    for (const ff of this.fireflies) {
-      const wx = camX + ff.gridOffX + Math.sin(nowSec * ff.driftFreq + ff.phase) * 46;
-      const wz = camZ + ff.gridOffZ + Math.cos(nowSec * ff.driftFreq * 0.8 + ff.phase) * 34;
+    let guideDirX = 0;
+    let guideDirZ = 0;
+    if (fireflyTarget) {
+      const gdx = toroidalDelta(camX, fireflyTarget.x);
+      const gdz = toroidalDelta(camZ, fireflyTarget.z);
+      const gd = Math.hypot(gdx, gdz);
+      if (gd > 24) {
+        guideDirX = gdx / gd;
+        guideDirZ = gdz / gd;
+      }
+    }
+    for (let idx = 0; idx < this.fireflies.length; idx++) {
+      const ff = this.fireflies[idx];
+      let wx = camX + ff.gridOffX + Math.sin(nowSec * ff.driftFreq + ff.phase) * 46;
+      let wz = camZ + ff.gridOffZ + Math.cos(nowSec * ff.driftFreq * 0.8 + ff.phase) * 34;
+      if (fireflyTarget && (guideDirX !== 0 || guideDirZ !== 0) && idx % 3 === 0) {
+        // Gentle luminous ribbon gliding subtly toward nearest unlit stone sanctuary
+        const flowPhase = ((nowSec * 0.24 + (idx % 12) / 12) % 1) * 180 - 40;
+        const ribbonWave = Math.sin(nowSec * 1.4 + idx) * 26;
+        wx += guideDirX * flowPhase - guideDirZ * ribbonWave;
+        wz += guideDirZ * flowPhase + guideDirX * ribbonWave;
+      }
       const iso = worldToIso(wx, wz);
       ff.particle.x = iso.x;
       ff.particle.y = iso.y - 26 - Math.sin(nowSec * 1.2 + ff.phase) * 10;

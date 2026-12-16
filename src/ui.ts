@@ -1,8 +1,10 @@
 import gsap from 'gsap';
-import type { VolumeChannel } from './audio';
+import type { ChimeTimbre as AudioChimeTimbre, VolumeChannel } from './audio';
 import { BOAT_SKINS, COSTUMES, DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES } from './cosmetics';
+import { CHIME_TIMBRES } from './missions';
 import type { StillwaterSaveV1 } from './persistence';
 import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
+import type { DiurnalPace } from './scenarios';
 import type { RGB, TimeOfDay, WeatherMode } from './theme';
 
 export interface HudCallbacks {
@@ -10,7 +12,10 @@ export interface HudCallbacks {
   onToggleAudio: () => Promise<boolean>;
   onChangeTime: (time: TimeOfDay) => void;
   onToggleDayCycle: (enabled: boolean) => void;
+  onChangeDiurnalPace?: (pace: DiurnalPace) => void;
   onChangeWeather: (weather: WeatherMode) => void;
+  onEquipChime?: (chimeId: AudioChimeTimbre) => void;
+  onSelectActiveBottle?: (bottleId: string | null) => void;
   onChangeVolume: (channel: VolumeChannel, value: number) => void;
   onRingChime: () => void;
   onReleaseWishLantern: () => void;
@@ -73,6 +78,7 @@ export class HudController {
   private readonly btnWishLantern = document.getElementById('btnWishLantern') as HTMLButtonElement;
   private readonly zenRestoreBtn = document.getElementById('zenRestoreBtn') as HTMLButtonElement;
   private readonly dayCycleToggle = document.getElementById('dayCycleToggle') as HTMLButtonElement;
+  private readonly chimeGroup = document.getElementById('chimeGroup') as HTMLElement;
   private readonly resetJourneyBtn = document.getElementById(
     'resetJourneyBtn',
   ) as HTMLButtonElement;
@@ -210,6 +216,17 @@ export class HudController {
       });
     }
 
+    const paceBtns = document.querySelectorAll<HTMLButtonElement>('#diurnalPaceGroup .pace-btn');
+    for (const btn of paceBtns) {
+      btn.addEventListener('click', () => {
+        const pace = btn.dataset.pace as DiurnalPace | undefined;
+        if (!pace) return;
+        for (const other of paceBtns) other.classList.remove('active');
+        btn.classList.add('active');
+        this.cb.onChangeDiurnalPace?.(pace);
+      });
+    }
+
     // Wire custom dot-and-ripple ink volume tracks (pointer drag + keyboard arrows)
     const rows = document.querySelectorAll<HTMLElement>('.ink-track-row');
     for (const row of rows) {
@@ -303,8 +320,49 @@ export class HudController {
 
   public syncSaveView(save: StillwaterSaveV1): void {
     this.latestSave = save;
+    this.renderChimeSelector(save);
     this.renderWardrobe(save);
     this.renderJournal(save);
+  }
+
+  public setCompassGlint(intensity: number): void {
+    const active = intensity > 0.05;
+    this.compassNeedle.classList.toggle('glint', active);
+    this.compassNeedle.style.filter = active
+      ? `drop-shadow(0 0 ${(4 + intensity * 7).toFixed(1)}px rgba(242, 194, 124, ${(0.55 + intensity * 0.45).toFixed(2)}))`
+      : '';
+  }
+
+  private renderChimeSelector(save: StillwaterSaveV1): void {
+    if (!this.chimeGroup) return;
+    this.chimeGroup.replaceChildren();
+    for (const chime of CHIME_TIMBRES) {
+      const unlocked = save.unlockedChimes.includes(chime.id);
+      const equipped = save.equippedChime === chime.id;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = equipped ? 'chime-btn active' : 'chime-btn';
+      btn.disabled = !unlocked;
+      btn.title = chime.description;
+
+      const title = document.createElement('span');
+      title.textContent = chime.name;
+      const sub = document.createElement('span');
+      sub.className = 'chime-sub';
+      sub.textContent = equipped
+        ? 'Equipped'
+        : unlocked
+          ? 'Ready'
+          : `At ${chime.requiredStamps} stamps`;
+
+      btn.append(title, sub);
+      if (unlocked) {
+        btn.addEventListener('click', () => {
+          this.cb.onEquipChime?.(chime.id as AudioChimeTimbre);
+        });
+      }
+      this.chimeGroup.appendChild(btn);
+    }
   }
 
   public toggleWardrobe(force?: boolean): void {
@@ -487,6 +545,7 @@ export class HudController {
     const tallies = [
       `${save.discoveredBiomes.length}/10 biomes`,
       `${save.litSanctuaries.length} sanctuaries`,
+      `${save.journalStamps.length}/10 stamps`,
       `${Math.round(save.stats.totalDistanceM)}m rowed`,
       `${Math.round(save.stats.totalStillnessSec)}s stillness`,
       `${save.stats.wishLanternsReleased} lanterns`,
@@ -502,9 +561,12 @@ export class HudController {
     DRIFT_BOTTLE_CATALOG.forEach((bottle, idx) => {
       const found =
         save.bottlesFound.includes(bottle.id) || save.bottlesCompleted.includes(bottle.id);
+      const isTracked =
+        save.activeBottleId === bottle.id && !save.bottlesCompleted.includes(bottle.id);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = idx === this.selectedBottleIdx ? 'stamp-btn active' : 'stamp-btn';
+      if (isTracked) btn.classList.add('tracked');
 
       const img = document.createElement('img');
       img.className = found ? 'stamp-img' : 'stamp-img locked';
@@ -564,6 +626,17 @@ export class HudController {
         : 'Explore the biome shoreline to discover this bottle.';
 
     copy.append(pTitle, pQuote, pHint);
+    if (activeFound && !activeCompleted) {
+      const isTracked = save.activeBottleId === activeBottle.id;
+      const trackBtn = document.createElement('button');
+      trackBtn.type = 'button';
+      trackBtn.className = isTracked ? 'postcard-track-btn active' : 'postcard-track-btn';
+      trackBtn.textContent = isTracked ? 'Tracking · Compass glint active' : 'Follow compass glint';
+      trackBtn.addEventListener('click', () => {
+        this.cb.onSelectActiveBottle?.(isTracked ? null : activeBottle.id);
+      });
+      copy.appendChild(trackBtn);
+    }
     this.postcardDetail.append(copy, stampPreview);
 
     // Tab 3: Accurate Fog-of-War Dead-Reckoning Sanctuary Chart (SVG cartography)

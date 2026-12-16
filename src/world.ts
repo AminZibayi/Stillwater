@@ -13,6 +13,12 @@ import {
   hasOutpostPier,
   wrapChunk,
 } from './biomes';
+import {
+  type DriftBottlePlacement,
+  type NearbySanctuaryInfo,
+  type NearbySignaturePropInfo,
+  getDriftBottleSpawnPlan,
+} from './missions';
 import { type IslandObstacle, clamp, lerp } from './rowing';
 import { createRadialGlowTexture } from './textures';
 import {
@@ -248,9 +254,20 @@ export interface WishLantern {
   vz: number;
   age: number;
   phase: number;
+  orbitTarget?: { x: number; z: number; angle: number };
   container: Container;
   gfx: Graphics;
   lightPool: Sprite;
+}
+
+export interface GoldenKoiVisitor {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  age: number;
+  maxAge: number;
+  phase: number;
 }
 
 export interface BiomeSignatureProp {
@@ -264,6 +281,10 @@ export interface BiomeSignatureProp {
   bend: number;
   bendVel: number;
   phase: number;
+  lotusAwakenedCount?: number;
+  heronPresent?: boolean;
+  heronFlightT?: number;
+  heronReturnTimer?: number;
   colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
   container: Container;
   gfx: Graphics;
@@ -312,6 +333,16 @@ export interface MooringPierInfo {
   inSlip: boolean;
 }
 
+export interface DriftBottleActor {
+  id: string;
+  x: number;
+  z: number;
+  phase: number;
+  container: Container;
+  gfx: Graphics;
+  glow: Sprite;
+}
+
 export interface PondChunk {
   key: string;
   cx: number;
@@ -328,6 +359,7 @@ export interface PondChunk {
   lantern: StoneLantern;
   signatureProp?: BiomeSignatureProp;
   pier?: MooringPier;
+  driftBottle?: DriftBottleActor;
   fish: PondFish[];
   leaves: DriftingLeaf[];
   dragonflies: Dragonfly[];
@@ -342,6 +374,7 @@ export interface WorldCallbacks {
   onReedRustle: (wx: number, wz: number) => void;
   onDragonflyPerch: () => void;
   onWishLanternReclaim?: (wx: number, wz: number) => void;
+  onBottleCollected?: (bottleId: string, wx: number, wz: number) => void;
 }
 
 export class PondWorld {
@@ -356,6 +389,7 @@ export class PondWorld {
   public readonly discovered = new Set<string>(['0,0']);
   public readonly litSanctuaries = new Set<string>(['lan:0,0']);
   public readonly wishLanterns: WishLantern[] = [];
+  public readonly goldenKoi: GoldenKoiVisitor[] = [];
   public boathouseRestored = false;
 
   private readonly noise2D = createNoise2D(alea('stillwater-pond-v8'));
@@ -365,6 +399,8 @@ export class PondWorld {
   private readonly surfaceGfx = new Graphics();
   private readonly dragonflyGfx = new Graphics();
   private readonly glowPoolTex: Texture;
+  private readonly bottlePlanByChunk = new Map<string, DriftBottlePlacement>();
+  private readonly collectedBottles = new Set<string>();
 
   constructor() {
     this.horizonLayer.addChild(this.horizonGfx);
@@ -376,6 +412,24 @@ export class PondWorld {
 
     // True continuous exponential-falloff radial gradient texture (zero banding!)
     this.glowPoolTex = createRadialGlowTexture(160);
+
+    for (const plan of getDriftBottleSpawnPlan()) {
+      this.bottlePlanByChunk.set(`${plan.cx},${plan.cz}`, plan);
+    }
+  }
+
+  public setCollectedBottles(ids: readonly string[]): void {
+    this.collectedBottles.clear();
+    for (const id of ids) {
+      this.collectedBottles.add(id);
+    }
+    for (const ch of this.chunks.values()) {
+      if (ch.driftBottle && this.collectedBottles.has(ch.driftBottle.id)) {
+        ch.driftBottle.container.destroy({ children: true });
+        ch.driftBottle.glow.destroy();
+        ch.driftBottle = undefined;
+      }
+    }
   }
 
   public getActiveIslands(): IslandObstacle[] {
@@ -445,7 +499,180 @@ export class PondWorld {
     for (const wl of this.wishLanterns) {
       wl.x += shiftX;
       wl.z += shiftZ;
+      if (wl.orbitTarget) {
+        wl.orbitTarget.x += shiftX;
+        wl.orbitTarget.z += shiftZ;
+      }
     }
+    for (const koi of this.goldenKoi) {
+      koi.x += shiftX;
+      koi.z += shiftZ;
+    }
+  }
+
+  /** Spawns a serene golden koi gliding alongside the skiff for stillness/rain encounters. */
+  public spawnGoldenKoi(boatX: number, boatZ: number): void {
+    if (this.goldenKoi.length >= 2) this.goldenKoi.shift();
+    const angle = Math.random() * Math.PI * 2;
+    this.goldenKoi.push({
+      x: boatX + Math.cos(angle) * 58,
+      z: boatZ + Math.sin(angle) * 44,
+      vx: Math.cos(angle + 1.4) * 18,
+      vz: Math.sin(angle + 1.4) * 14,
+      age: 0,
+      maxAge: 11,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  /** Guides the nearest free dragonfly to perch smoothly on the boat's bow during stillness. */
+  public triggerStillnessDragonfly(boatX: number, boatZ: number, boatFacing: number): boolean {
+    const bowX = boatX + boatFacing * 40;
+    const bowZ = boatZ - 2;
+    for (const ch of this.chunks.values()) {
+      for (const df of ch.dragonflies) {
+        if (df.state === 'perched') return false;
+      }
+    }
+    let nearest: Dragonfly | null = null;
+    let bestDist = 420;
+    for (const ch of this.chunks.values()) {
+      for (const df of ch.dragonflies) {
+        const d = Math.hypot(df.x - bowX, df.z - bowZ);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = df;
+        }
+      }
+    }
+    if (!nearest) return false;
+    nearest.state = 'glide';
+    nearest.landingPadIndex = -1;
+    nearest.targetX = bowX;
+    nearest.targetZ = bowZ;
+    nearest.perchCooldown = 0;
+    nearest.stateTimer = 5.0;
+    return true;
+  }
+
+  /** Anchors a drifting wish lantern into a calm circular orbit around an altar or stump. */
+  public orbitWishLantern(wl: WishLantern, centerX: number, centerZ: number): void {
+    if (wl.orbitTarget) return;
+    wl.orbitTarget = {
+      x: centerX,
+      z: centerZ,
+      angle: Math.atan2(wl.z - centerZ, wl.x - centerX),
+    };
+  }
+
+  public getNearestUnlitLantern(wx: number, wz: number): { x: number; z: number } | null {
+    let best: { x: number; z: number } | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const ch of this.chunks.values()) {
+      if (ch.lantern.lit) continue;
+      const d = Math.hypot(ch.lantern.x - wx, ch.lantern.z - wz);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { x: ch.lantern.x, z: ch.lantern.z };
+      }
+    }
+    return best;
+  }
+
+  public getNearbySignatureProp(
+    wx: number,
+    wz: number,
+    maxDist = 175,
+  ): {
+    type: SignaturePropType;
+    canonKey: string;
+    x: number;
+    z: number;
+    dist: number;
+  } | null {
+    let best: {
+      type: SignaturePropType;
+      canonKey: string;
+      x: number;
+      z: number;
+      dist: number;
+    } | null = null;
+    for (const ch of this.chunks.values()) {
+      const prop = ch.signatureProp;
+      if (!prop) continue;
+      const dist = Math.hypot(prop.x - wx, prop.z - wz);
+      if (dist <= maxDist && (!best || dist < best.dist)) {
+        best = { type: prop.type, canonKey: ch.canonKey, x: prop.x, z: prop.z, dist };
+      }
+    }
+    return best;
+  }
+
+  public getNearbySignatureProps(wx: number, wz: number, maxDist = 260): NearbySignaturePropInfo[] {
+    const out: NearbySignaturePropInfo[] = [];
+    for (const ch of this.chunks.values()) {
+      const prop = ch.signatureProp;
+      if (!prop) continue;
+      if (Math.hypot(prop.x - wx, prop.z - wz) <= maxDist) {
+        out.push({
+          type: prop.type,
+          x: prop.x,
+          z: prop.z,
+          biomeId: ch.biome.id,
+          chunkKey: ch.canonKey,
+        });
+      }
+    }
+    return out;
+  }
+
+  public getNearestSanctuaryInfo(
+    wx: number,
+    wz: number,
+    maxDist = 480,
+  ): NearbySanctuaryInfo | null {
+    let best: NearbySanctuaryInfo | null = null;
+    let bestDist = maxDist;
+    for (const ch of this.chunks.values()) {
+      const d = Math.hypot(ch.lantern.x - wx, ch.lantern.z - wz);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = {
+          id: ch.lantern.id,
+          x: ch.lantern.x,
+          z: ch.lantern.z,
+          biomeId: ch.biome.id,
+        };
+      }
+    }
+    return best;
+  }
+
+  /** Awakens one concentric lotus bud near (wx, wz) inside Lotus Basin; returns bloom info. */
+  public awakenLotusBudNear(
+    wx: number,
+    wz: number,
+    radius = 165,
+  ): { canonKey: string; count: number; newlyBloomed: boolean; x: number; z: number } | null {
+    for (const ch of this.chunks.values()) {
+      const prop = ch.signatureProp;
+      if (!prop || prop.type !== 'giant_lotus_altar') continue;
+      if (Math.hypot(prop.x - wx, prop.z - wz) <= radius) {
+        const prev = prop.lotusAwakenedCount ?? 0;
+        if (prev < 5) {
+          prop.lotusAwakenedCount = prev + 1;
+          return {
+            canonKey: ch.canonKey,
+            count: prop.lotusAwakenedCount,
+            newlyBloomed: prop.lotusAwakenedCount === 5,
+            x: prop.x,
+            z: prop.z,
+          };
+        }
+        return { canonKey: ch.canonKey, count: 5, newlyBloomed: false, x: prop.x, z: prop.z };
+      }
+    }
+    return null;
   }
 
   public getNearestMooringPier(boatX: number, boatZ: number): MooringPierInfo | null {
@@ -647,6 +874,10 @@ export class PondWorld {
           if (col.body) physicsWorld.removeRigidBody(col.body);
         }
       }
+    }
+    if (ch.driftBottle) {
+      ch.driftBottle.container.destroy({ children: true });
+      ch.driftBottle.glow.destroy();
     }
   }
 
@@ -1017,6 +1248,36 @@ export class PondWorld {
           )
         : undefined;
 
+    // 11. Drift-Bottle Story Relic (if this canonical chunk holds an uncollected bottle)
+    let driftBottle: DriftBottleActor | undefined;
+    const bottlePlan = this.bottlePlanByChunk.get(canonKey);
+    if (bottlePlan && !this.collectedBottles.has(bottlePlan.bottleId)) {
+      const bx = ox + (bottlePlan.x - canonicalCx * CHUNK_SIZE);
+      const bz = oz + (bottlePlan.z - canonicalCz * CHUNK_SIZE);
+      const bContainer = new Container();
+      const bGfx = new Graphics();
+      bContainer.addChild(bGfx);
+      bContainer.zIndex = Math.round(bz);
+      this.entityLayer.addChild(bContainer);
+
+      const bGlow = new Sprite(this.glowPoolTex);
+      bGlow.anchor.set(0.5);
+      bGlow.blendMode = 'add';
+      bGlow.scale.set(0.9, 0.58);
+      bGlow.alpha = 0.24;
+      this.lightLayer.addChild(bGlow);
+
+      driftBottle = {
+        id: bottlePlan.bottleId,
+        x: bx,
+        z: bz,
+        phase: rng() * Math.PI * 2,
+        container: bContainer,
+        gfx: bGfx,
+        glow: bGlow,
+      };
+    }
+
     return {
       key,
       cx,
@@ -1047,6 +1308,7 @@ export class PondWorld {
       },
       signatureProp,
       pier,
+      driftBottle,
       fish,
       leaves,
       dragonflies,
@@ -1076,6 +1338,15 @@ export class PondWorld {
     }
 
     for (const ch of this.chunks.values()) {
+      // 0b. Drift bottle click
+      if (ch.driftBottle) {
+        const db = ch.driftBottle;
+        if (Math.hypot(wx - db.x, wz - db.z) < 48 && Math.hypot(boatX - db.x, boatZ - db.z) < 240) {
+          this.collectDriftBottleActor(ch, cb);
+          return true;
+        }
+      }
+
       // 1. Stone lantern click
       const lan = ch.lantern;
       if (Math.hypot(wx - lan.x, wz - lan.z) < 52) {
@@ -1110,16 +1381,21 @@ export class PondWorld {
   }
 
   /** Water chime echoes off nearby lanterns & startles fish into leaping. */
-  public triggerChimeWave(wx: number, wz: number, cb: WorldCallbacks): void {
+  public triggerChimeWave(wx: number, wz: number, cb: WorldCallbacks, rangeMul = 1.0): void {
+    const echoRadius = 480 * rangeMul;
     for (const ch of this.chunks.values()) {
       const lan = ch.lantern;
       const dist = Math.hypot(lan.x - wx, lan.z - wz);
-      if (dist < 480) {
+      if (dist < echoRadius) {
         const delayMs = Math.round(clamp(dist * 1.4, 140, 720));
         setTimeout(() => {
           if (!this.chunks.has(ch.key)) return;
-          lan.lit = true;
-          lan.glowBoost = 1.15;
+          for (const other of this.chunks.values()) {
+            if (other.lantern.id === lan.id) {
+              other.lantern.lit = true;
+              other.lantern.glowBoost = 1.15;
+            }
+          }
           this.litSanctuaries.add(lan.id);
           cb.onLanternLit(lan);
         }, delayMs);
@@ -1160,6 +1436,24 @@ export class PondWorld {
       }
     }
     return count + this.wishLanterns.length;
+  }
+
+  private collectDriftBottleActor(ch: PondChunk, cb: WorldCallbacks): void {
+    const db = ch.driftBottle;
+    if (!db) return;
+    const { id, x, z } = db;
+    this.collectedBottles.add(id);
+    db.container.destroy({ children: true });
+    db.glow.destroy();
+    ch.driftBottle = undefined;
+    for (const other of this.chunks.values()) {
+      if (other.driftBottle?.id === id) {
+        other.driftBottle.container.destroy({ children: true });
+        other.driftBottle.glow.destroy();
+        other.driftBottle = undefined;
+      }
+    }
+    cb.onBottleCollected?.(id, x, z);
   }
 
   private triggerFrogLeap(pad: LilyPad, dx: number, dz: number, cb: WorldCallbacks): void {
@@ -1206,6 +1500,8 @@ export class PondWorld {
     cb: WorldCallbacks,
     lanternGlowMul = 1.0,
     horizonCamX = camX,
+    fishVisibilityMul = 1.0,
+    fishBreachFreqMul = 1.0,
   ): void {
     const cullX = viewW * 0.65 + 160;
     const cullZ = (viewH * 0.65) / ISO_SQUASH + 200;
@@ -1694,8 +1990,13 @@ export class PondWorld {
             f.vx += ((f.homeX - f.x) * 0.14 + Math.cos(nowSec * 0.55 + f.phase * 0.1) * 14) * dt;
             f.vz += ((f.homeZ - f.z) * 0.14 + Math.sin(nowSec * 0.48 + f.phase * 0.1) * 10) * dt;
             // Occasional autonomous flip-flop breach while visible on the pond
-            if (f.nextJumpTimer <= 0 && isVisible(f.x, f.z) && dist < 520) {
-              f.nextJumpTimer = 7 + Math.random() * 13;
+            if (
+              f.nextJumpTimer <= 0 &&
+              isVisible(f.x, f.z) &&
+              dist < 520 &&
+              Math.random() < fishBreachFreqMul * 0.85
+            ) {
+              f.nextJumpTimer = (7 + Math.random() * 13) / Math.max(0.5, fishBreachFreqMul);
               this.triggerFishBreach(f, cb);
             }
           }
@@ -1725,12 +2026,13 @@ export class PondWorld {
             const tailTipX = iso.x - ca * f.size * 1.55 + sa * wag;
             const tailTipY = iso.y - sa * f.size * 1.55 - ca * wag;
 
+            const bodyAlpha = clamp(0.76 * fishVisibilityMul, 0.5, 0.96);
             // Tapered teardrop silhouette
             sg.moveTo(noseX, noseY)
               .quadraticCurveTo(midLeftX, midLeftY, tailBaseX, tailBaseY)
               .quadraticCurveTo(midRightX, midRightY, noseX, noseY)
               .closePath()
-              .fill({ color: fishBodyHex, alpha: 0.76 })
+              .fill({ color: fishBodyHex, alpha: bodyAlpha })
               .stroke({ width: 0.9, color: rgbToHex(palette.waveStroke), alpha: 0.55 });
 
             // Wagging tail fin
@@ -1775,6 +2077,95 @@ export class PondWorld {
           lanternGlowMul,
         );
       }
+
+      if (ch.driftBottle) {
+        const db = ch.driftBottle;
+        const bDist = Math.hypot(boatX - db.x, boatZ - db.z);
+        if (bDist < 72) {
+          this.collectDriftBottleActor(ch, cb);
+        } else {
+          const vis = isVisible(db.x, db.z);
+          db.container.visible = vis;
+          db.glow.visible = vis;
+          if (vis) {
+            const bob = Math.sin(nowSec * 1.9 + db.phase) * 1.6;
+            const iso = worldToIso(db.x, db.z);
+            db.container.position.set(iso.x, iso.y + bob);
+            db.container.zIndex = Math.round(db.z);
+            db.glow.position.set(iso.x, iso.y - 2);
+            db.glow.tint = lanHex;
+            db.glow.alpha = (0.2 + Math.sin(nowSec * 2.5 + db.phase) * 0.08) * lanternGlowMul;
+
+            const dg = db.gfx;
+            dg.clear();
+            dg.ellipse(0, 2.5, 13, 6.2).stroke({
+              width: 0.95,
+              color: rippleHex,
+              alpha: 0.38 + Math.sin(nowSec * 2.2 + db.phase) * 0.12,
+            });
+            // Tilted sea-glass bottle with rolled parchment & cork
+            dg.moveTo(-7, 2)
+              .lineTo(4, -5.5)
+              .lineTo(8, -2.5)
+              .lineTo(-3, 5.5)
+              .closePath()
+              .fill({ color: 0x6ea69e, alpha: 0.85 })
+              .stroke({ width: 1.15, color: INK, join: 'round' });
+            dg.moveTo(-3.5, 1.8)
+              .lineTo(2.5, -2.2)
+              .stroke({ width: 2.3, color: 0xf0e4ca, cap: 'round' });
+            dg.circle(7, -4.5, 2.0).fill(0xb98552).stroke({ width: 0.95, color: INK });
+          }
+        }
+      }
+    }
+
+    // 2.5 Transient Golden Koi visitors (from Stillness / Raindrop Sanctuary encounters)
+    for (let i = this.goldenKoi.length - 1; i >= 0; i--) {
+      const koi = this.goldenKoi[i];
+      koi.age += dt;
+      if (koi.age >= koi.maxAge) {
+        this.goldenKoi.splice(i, 1);
+        continue;
+      }
+      // Graceful slow orbit around the skiff
+      const relX = koi.x - boatX;
+      const relZ = koi.z - boatZ;
+      const rDist = Math.hypot(relX, relZ) || 1;
+      const tangX = -relZ / rDist;
+      const tangZ = relX / rDist;
+      const radPull = (64 - rDist) * 0.35;
+      koi.vx = lerp(koi.vx, tangX * 24 + (relX / rDist) * radPull, Math.min(1, dt * 2.4));
+      koi.vz = lerp(koi.vz, tangZ * 18 + (relZ / rDist) * radPull, Math.min(1, dt * 2.4));
+      koi.x += koi.vx * dt;
+      koi.z += koi.vz * dt;
+      koi.phase += dt * 4.2;
+
+      if (isVisible(koi.x, koi.z)) {
+        const life = Math.min(1, koi.age * 1.2) * clamp((koi.maxAge - koi.age) / 1.8, 0, 1);
+        const iso = worldToIso(koi.x, koi.z);
+        const ang = Math.atan2(koi.vz * ISO_SQUASH, koi.vx);
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const wag = Math.sin(koi.phase * 2) * 3.4;
+        const size = 13;
+        sg.moveTo(iso.x + ca * size, iso.y + sa * size)
+          .quadraticCurveTo(
+            iso.x + ca * 3 - sa * 5.2,
+            iso.y + sa * 3 + ca * 5.2,
+            iso.x - ca * size * 0.85 + sa * wag * 0.4,
+            iso.y - sa * size * 0.85 - ca * wag * 0.4,
+          )
+          .quadraticCurveTo(
+            iso.x + ca * 3 + sa * 5.2,
+            iso.y + sa * 3 - ca * 5.2,
+            iso.x + ca * size,
+            iso.y + sa * size,
+          )
+          .closePath()
+          .fill({ color: 0xe6ab52, alpha: 0.88 * life })
+          .stroke({ width: 1.0, color: 0xf9e5ab, alpha: 0.72 * life });
+      }
     }
 
     // 3. Floating Paper Wish Lanterns with fluid boat sweep/push & solid collision separation
@@ -1783,45 +2174,68 @@ export class PondWorld {
       const wl = this.wishLanterns[i];
       wl.age += dt;
 
-      // Biome water current + gentle decay of boat-imparted sweep velocity
-      const wlCur = getBiomeCurrentAt(wl.x, wl.z, nowSec);
-      const baseVx = 1.8 + wlCur.vx * 0.55 + Math.sin(nowSec * 0.65 + wl.phase) * 2.2;
-      const baseVz = -0.8 + wlCur.vz * 0.55 + Math.cos(nowSec * 0.55 + wl.phase) * 1.8;
-      wl.vx = lerp(wl.vx, baseVx, Math.min(1, dt * 1.4));
-      wl.vz = lerp(wl.vz, baseVz, Math.min(1, dt * 1.4));
+      if (wl.orbitTarget) {
+        // Gentle tranquil spiral orbit around offering rock / hollow stump
+        wl.orbitTarget.angle += dt * 0.65;
+        const ox = wl.orbitTarget.x + Math.cos(wl.orbitTarget.angle) * 44;
+        const oz = wl.orbitTarget.z + Math.sin(wl.orbitTarget.angle) * 36;
+        wl.x = lerp(wl.x, ox, Math.min(1, dt * 2.2));
+        wl.z = lerp(wl.z, oz, Math.min(1, dt * 2.2));
+        wl.vx = 0;
+        wl.vz = 0;
+      } else {
+        // Biome water current + gentle decay of boat-imparted sweep velocity
+        const wlCur = getBiomeCurrentAt(wl.x, wl.z, nowSec);
+        const baseVx = 1.8 + wlCur.vx * 0.55 + Math.sin(nowSec * 0.65 + wl.phase) * 2.2;
+        const baseVz = -0.8 + wlCur.vz * 0.55 + Math.cos(nowSec * 0.55 + wl.phase) * 1.8;
+        wl.vx = lerp(wl.vx, baseVx, Math.min(1, dt * 1.4));
+        wl.vz = lerp(wl.vz, baseVz, Math.min(1, dt * 1.4));
 
-      // Boat wake gently nudges nearby wish lanterns
-      if (Math.hypot(boatX - wl.x, boatZ - wl.z) < 220) {
-        for (let wi = 0; wi < wake.length; wi += 3) {
-          const wk = wake[wi];
-          const spread = 10 + wk.age * (24 + wk.speed * 0.22);
-          const wd = Math.hypot(wl.x - wk.x, wl.z - wk.z);
-          if (Math.abs(wd - spread) < 22 && wd > 1) {
-            const push = (1 - wk.age / wk.maxAge) * clamp(wk.speed / 55, 0.2, 1.2) * 26;
-            wl.vx += ((wl.x - wk.x) / wd) * push * dt;
-            wl.vz += ((wl.z - wk.z) / wd) * push * dt;
+        // Boat wake gently nudges nearby wish lanterns
+        if (Math.hypot(boatX - wl.x, boatZ - wl.z) < 220) {
+          for (let wi = 0; wi < wake.length; wi += 3) {
+            const wk = wake[wi];
+            const spread = 10 + wk.age * (24 + wk.speed * 0.22);
+            const wd = Math.hypot(wl.x - wk.x, wl.z - wk.z);
+            if (Math.abs(wd - spread) < 22 && wd > 1) {
+              const push = (1 - wk.age / wk.maxAge) * clamp(wk.speed / 55, 0.2, 1.2) * 26;
+              wl.vx += ((wl.x - wk.x) / wd) * push * dt;
+              wl.vz += ((wl.z - wk.z) / wd) * push * dt;
+              break;
+            }
+          }
+        }
+
+        wl.x += wl.vx * dt;
+        wl.z += wl.vz * dt;
+
+        // Smooth suction into tranquil orbit when approaching an offering rock or hollow stump
+        for (const ch of this.chunks.values()) {
+          const prop = ch.signatureProp;
+          if (!prop || (prop.type !== 'offering_rock' && prop.type !== 'hollow_stump')) continue;
+          if (Math.hypot(wl.x - prop.x, wl.z - prop.z) < 65) {
+            this.orbitWishLantern(wl, prop.x, prop.z);
             break;
           }
         }
       }
 
-      wl.x += wl.vx * dt;
-      wl.z += wl.vz * dt;
-
       // Prevent boat from passing through wish lanterns: smoothly sweep/push them aside
-      const bdx = wl.x - boatX;
-      const bdz = wl.z - boatZ;
-      const bDist = Math.hypot(bdx, bdz);
-      const boatMinDist = 42;
-      if (bDist < boatMinDist) {
-        const nx = bDist > 0.01 ? bdx / bDist : boatFacing;
-        const nz = bDist > 0.01 ? bdz / bDist : 1;
-        const pen = boatMinDist - bDist;
-        wl.x += nx * pen;
-        wl.z += nz * pen;
-        // Impart smooth sweeping momentum from the hull
-        wl.vx += nx * (36 + pen * 3.5) + boatVx * 0.35;
-        wl.vz += nz * (36 + pen * 3.5) + boatVz * 0.35;
+      if (!wl.orbitTarget) {
+        const bdx = wl.x - boatX;
+        const bdz = wl.z - boatZ;
+        const bDist = Math.hypot(bdx, bdz);
+        const boatMinDist = 42;
+        if (bDist < boatMinDist) {
+          const nx = bDist > 0.01 ? bdx / bDist : boatFacing;
+          const nz = bDist > 0.01 ? bdz / bDist : 1;
+          const pen = boatMinDist - bDist;
+          wl.x += nx * pen;
+          wl.z += nz * pen;
+          // Impart smooth sweeping momentum from the hull
+          wl.vx += nx * (36 + pen * 3.5) + boatVx * 0.35;
+          wl.vz += nz * (36 + pen * 3.5) + boatVz * 0.35;
+        }
       }
 
       // Slide wish lanterns cleanly around islands & stone lanterns (never overlap!)
@@ -2751,6 +3165,10 @@ export class PondWorld {
       bend: 0,
       bendVel: 0,
       phase: rng() * Math.PI * 2,
+      lotusAwakenedCount: type === 'giant_lotus_altar' ? 0 : undefined,
+      heronPresent: type === 'ruined_boardwalk' ? true : undefined,
+      heronFlightT: type === 'ruined_boardwalk' ? 0 : undefined,
+      heronReturnTimer: type === 'ruined_boardwalk' ? 0 : undefined,
       colliders,
       container,
       gfx,
@@ -3079,15 +3497,70 @@ export class PondWorld {
           };
 
           const blossomY = iso.y - 3.5;
+          const awakened = prop.lotusAwakenedCount ?? 0;
+          const bloomScale = awakened >= 5 ? 1.24 : 1.0;
+
+          // 5 concentric lotus buds arranged around the Giant Center Lotus
+          for (let b = 0; b < 5; b++) {
+            const ba = (b / 5) * Math.PI * 2 + prop.phase * 0.4;
+            const bx = iso.x + Math.cos(ba) * 60;
+            const by = iso.y + Math.sin(ba) * 60 * ISO_SQUASH;
+            const isOpen = b < awakened;
+
+            sg.ellipse(bx, by + 1.8, 10.5, 6.2)
+              .fill(lilyHex)
+              .stroke({ width: 1.0, color: INK });
+            if (isOpen) {
+              for (let p = 0; p < 5; p++) {
+                drawRadialPetal(
+                  bx,
+                  by - 1.5,
+                  (p / 5) * Math.PI * 2 + ba,
+                  1.5,
+                  6.2,
+                  2.3,
+                  lotusInnerHex,
+                );
+              }
+              sg.circle(bx, by - 1.8, 2.1)
+                .fill(0xf5cf72)
+                .stroke({ width: 0.75, color: INK });
+            } else {
+              // Closed green-tipped pink bud
+              sg.moveTo(bx, by - 7.5)
+                .quadraticCurveTo(bx + 3.8, by - 2.5, bx, by + 0.5)
+                .quadraticCurveTo(bx - 3.8, by - 2.5, bx, by - 7.5)
+                .closePath()
+                .fill(lotusHex)
+                .stroke({ width: 0.9, color: INK });
+            }
+          }
+
+          if (awakened >= 5) {
+            sg.ellipse(iso.x, iso.y, 44, 44 * ISO_SQUASH).stroke({
+              width: 1.25,
+              color: 0xf4cf76,
+              alpha: 0.46 + Math.sin(nowSec * 2.2) * 0.14,
+            });
+          }
+
           for (let i = 0; i < 8; i++) {
             const a = (i / 8) * Math.PI * 2 + nowSec * 0.03;
-            drawRadialPetal(iso.x, blossomY, a, 3.5, 16.5, 5.2, lotusHex);
+            drawRadialPetal(iso.x, blossomY, a, 3.5, 16.5 * bloomScale, 5.2 * bloomScale, lotusHex);
           }
           for (let i = 0; i < 6; i++) {
             const a = (i / 6) * Math.PI * 2 + 0.3 + nowSec * 0.03;
-            drawRadialPetal(iso.x, blossomY - 1.5, a, 2.2, 11.2, 3.8, lotusInnerHex);
+            drawRadialPetal(
+              iso.x,
+              blossomY - 1.5,
+              a,
+              2.2,
+              11.2 * bloomScale,
+              3.8 * bloomScale,
+              lotusInnerHex,
+            );
           }
-          sg.ellipse(iso.x, blossomY - 2.2, 4.4, 3.0)
+          sg.ellipse(iso.x, blossomY - 2.2, 4.4 * bloomScale, 3.0 * bloomScale)
             .fill(brassTone)
             .stroke({ width: 0.95, color: INK });
         }
@@ -3120,6 +3593,52 @@ export class PondWorld {
             .stroke({ width: 1.2, color: INK });
         }
         g.roundRect(-28, -7, 56, 6.5, 1.5).fill(woodTone).stroke({ width: 1.3, color: INK });
+
+        // Patient Wading Heron silhouette perched quietly on the ruined boardwalk
+        const bDist = Math.hypot(boatX - prop.x, boatZ - prop.z);
+        const bSpd = Math.hypot(boatVx, boatVz);
+        if (prop.heronPresent && bDist < 120 && bSpd >= 26) {
+          prop.heronPresent = false;
+          prop.heronFlightT = 0.01;
+          prop.heronReturnTimer = 18;
+        } else if (!prop.heronPresent) {
+          if ((prop.heronFlightT ?? 0) > 0 && (prop.heronFlightT ?? 0) < 1.8) {
+            prop.heronFlightT = (prop.heronFlightT ?? 0) + dt;
+          } else {
+            prop.heronReturnTimer = Math.max(0, (prop.heronReturnTimer ?? 0) - dt);
+            if ((prop.heronReturnTimer ?? 0) <= 0 && bDist > 260) {
+              prop.heronPresent = true;
+              prop.heronFlightT = 0;
+            }
+          }
+        }
+
+        if (prop.heronPresent) {
+          const headBob = Math.sin(nowSec * 1.1 + prop.phase) * 0.8;
+          g.moveTo(8, -7)
+            .lineTo(8, -16)
+            .moveTo(11, -7)
+            .lineTo(10, -15)
+            .stroke({ width: 1.15, color: INK, cap: 'round' });
+          g.ellipse(9, -18, 5.5, 3.2).fill(0x7c8a96).stroke({ width: 1.1, color: INK });
+          g.moveTo(11, -19)
+            .quadraticCurveTo(15, -26, 13, -31 + headBob)
+            .stroke({ width: 2.3, color: 0x9aa8b4, cap: 'round' });
+          g.circle(13, -31.5 + headBob, 2.2)
+            .fill(0xb8c4cf)
+            .stroke({ width: 0.9, color: INK });
+          g.moveTo(14.5, -31.5 + headBob)
+            .lineTo(20.5, -30.5 + headBob)
+            .stroke({ width: 1.2, color: 0xd4a45c, cap: 'round' });
+        } else if ((prop.heronFlightT ?? 0) > 0 && (prop.heronFlightT ?? 0) < 1.8) {
+          const ft = prop.heronFlightT ?? 0;
+          const fx = 10 + ft * 42;
+          const fy = -22 - ft * 28;
+          const wing = Math.sin(ft * 11) * 8;
+          g.moveTo(fx - 9, fy + wing)
+            .quadraticCurveTo(fx, fy - 4, fx + 9, fy + wing)
+            .stroke({ width: 1.6, color: 0x9aa8b4, cap: 'round' });
+        }
         break;
       }
       case 'sun_cairn': {
