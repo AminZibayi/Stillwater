@@ -2,11 +2,20 @@ import { describe, expect, it } from 'vitest';
 import {
   BIOMES,
   BIOME_LIST,
+  WORLD_CHUNKS,
+  WORLD_HALF,
+  WORLD_MAX_CHUNK,
+  WORLD_MIN_CHUNK,
+  WORLD_SIZE,
   getBiomeAt,
   getBiomeAtWorld,
   getBiomeCurrentAt,
   getBiomeDragAt,
   hasOutpostPier,
+  toroidalDelta,
+  toroidalDistance,
+  wrapChunk,
+  wrapWorldCoord,
 } from './biomes';
 import { CHUNK_SIZE } from './theme';
 
@@ -39,38 +48,42 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
     );
   });
 
-  it('represents all 10 biomes across a 24x24 chunk grid deterministically', () => {
+  it('partitions all 10 biomes within the 8x8 closed-loop torus and wraps periodically', () => {
     const counts = new Map<string, number>();
-    for (let cz = -12; cz < 12; cz++) {
-      for (let cx = -12; cx < 12; cx++) {
+    for (let cz = WORLD_MIN_CHUNK; cz <= WORLD_MAX_CHUNK; cz++) {
+      for (let cx = WORLD_MIN_CHUNK; cx <= WORLD_MAX_CHUNK; cx++) {
         const b1 = getBiomeAt(cx, cz);
         const b2 = getBiomeAt(cx, cz);
         expect(b1).toBe(b2);
+        expect(getBiomeAt(cx + WORLD_CHUNKS, cz)).toBe(b1);
+        expect(getBiomeAt(cx, cz + WORLD_CHUNKS)).toBe(b1);
+        expect(getBiomeAt(cx - WORLD_CHUNKS, cz + WORLD_CHUNKS)).toBe(b1);
         counts.set(b1.id, (counts.get(b1.id) ?? 0) + 1);
       }
     }
 
+    expect(wrapChunk(4)).toBe(-4);
+    expect(wrapChunk(-5)).toBe(3);
+    expect(wrapWorldCoord(WORLD_HALF)).toBe(-WORLD_HALF);
+    expect(toroidalDelta(WORLD_HALF - 20, -WORLD_HALF + 30)).toBe(50);
+    expect(toroidalDistance(WORLD_HALF - 10, 0, -WORLD_HALF + 10, 0)).toBe(20);
+
     expect(counts.size).toBe(10);
     for (const biome of BIOME_LIST) {
-      expect(counts.get(biome.id) ?? 0).toBeGreaterThan(15);
+      expect(counts.get(biome.id) ?? 0).toBeGreaterThanOrEqual(4);
     }
   });
 
-  it('forms contiguous multi-chunk clusters (>40% orthogonal neighbor match)', () => {
+  it('forms contiguous multi-chunk clusters (>40% toroidal orthogonal neighbor match)', () => {
     let matches = 0;
     let totalEdges = 0;
 
-    for (let cz = -12; cz < 12; cz++) {
-      for (let cx = -12; cx < 12; cx++) {
+    for (let cz = WORLD_MIN_CHUNK; cz <= WORLD_MAX_CHUNK; cz++) {
+      for (let cx = WORLD_MIN_CHUNK; cx <= WORLD_MAX_CHUNK; cx++) {
         const b = getBiomeAt(cx, cz).id;
-        if (cx + 1 < 12) {
-          totalEdges++;
-          if (getBiomeAt(cx + 1, cz).id === b) matches++;
-        }
-        if (cz + 1 < 12) {
-          totalEdges++;
-          if (getBiomeAt(cx, cz + 1).id === b) matches++;
-        }
+        totalEdges += 2;
+        if (getBiomeAt(cx + 1, cz).id === b) matches++;
+        if (getBiomeAt(cx, cz + 1).id === b) matches++;
       }
     }
 
@@ -78,14 +91,14 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
     expect(matchRatio).toBeGreaterThan(0.4);
   });
 
-  it('continuously blends currents and drag across chunk borders without jumps', () => {
-    // Find an adjacent pair of chunks with differing biomes (ideally including quiet_marsh too)
+  it('continuously blends currents and drag across chunk borders and toroidal seams without jumps', () => {
+    // Find an adjacent pair of chunks with differing biomes inside the 8x8 torus
     let boundaryX = CHUNK_SIZE;
     let sampleZ = CHUNK_SIZE * 0.5;
     let foundDifferent = false;
 
-    for (let cz = -10; cz <= 10 && !foundDifferent; cz++) {
-      for (let cx = -10; cx <= 10; cx++) {
+    for (let cz = WORLD_MIN_CHUNK; cz <= WORLD_MAX_CHUNK && !foundDifferent; cz++) {
+      for (let cx = WORLD_MIN_CHUNK; cx <= WORLD_MAX_CHUNK; cx++) {
         if (getBiomeAt(cx, cz).id !== getBiomeAt(cx + 1, cz).id) {
           boundaryX = (cx + 1) * CHUNK_SIZE;
           sampleZ = (cz + 0.5) * CHUNK_SIZE;
@@ -96,7 +109,6 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
     }
     expect(foundDifferent).toBe(true);
 
-    // Ensure sample is well clear of Origin Boathouse calm zone
     const left = getBiomeCurrentAt(boundaryX - 1, sampleZ, 10);
     const right = getBiomeCurrentAt(boundaryX + 1, sampleZ, 10);
     expect(Math.hypot(right.vx - left.vx, right.vz - left.vz)).toBeLessThan(0.25);
@@ -105,10 +117,20 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
     const dragRight = getBiomeDragAt(boundaryX + 1, sampleZ);
     expect(Math.abs(dragRight - dragLeft)).toBeLessThan(0.01);
 
-    // Verify calm damping at Origin Boathouse cove centers
+    // Verify seamless continuity across the +WORLD_HALF / -WORLD_HALF toroidal seam
+    const seamEast = getBiomeCurrentAt(WORLD_HALF - 1, 500, 10);
+    const seamWest = getBiomeCurrentAt(-WORLD_HALF + 1, 500, 10);
+    expect(Math.hypot(seamWest.vx - seamEast.vx, seamWest.vz - seamEast.vz)).toBeLessThan(0.25);
+    expect(
+      Math.abs(getBiomeDragAt(WORLD_HALF - 1, 500) - getBiomeDragAt(-WORLD_HALF + 1, 500)),
+    ).toBeLessThan(0.01);
+
+    // Verify calm damping at Origin Boathouse cove centers (including wrapped coords)
     const atOrigin = getBiomeCurrentAt(0, 0, 10);
+    const atOriginWrapped = getBiomeCurrentAt(WORLD_SIZE, 0, 10);
     const atCove = getBiomeCurrentAt(-155, -145, 10);
     expect(Math.hypot(atOrigin.vx, atOrigin.vz)).toBeLessThan(0.01);
+    expect(Math.hypot(atOriginWrapped.vx, atOriginWrapped.vz)).toBeLessThan(0.01);
     expect(Math.hypot(atCove.vx, atCove.vz)).toBeLessThan(0.01);
   });
 
@@ -125,13 +147,14 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
     expect(ebbPeak.vz).toBeCloseTo(-floodPeak.vz, 4);
   });
 
-  it('places Outpost Piers deterministically at ~1 per 4x4 macro-cell and never on (0, 0)', () => {
+  it('places 4 Outpost Piers deterministically inside the 8x8 torus and never on (0, 0)', () => {
     expect(hasOutpostPier(0, 0)).toBe(false);
+    expect(hasOutpostPier(WORLD_CHUNKS, 0)).toBe(false);
 
-    // Check determinism and exact 1-per-4x4-macro-cell density across 4x4 macro-cells (-8..7)
+    // Check determinism and exact 1-per-4x4 quadrant density across the 8x8 torus (-4..3)
     let totalPiers = 0;
-    for (let gz = -2; gz < 2; gz++) {
-      for (let gx = -2; gx < 2; gx++) {
+    for (let gz = -1; gz < 1; gz++) {
+      for (let gx = -1; gx < 1; gx++) {
         let cellCount = 0;
         for (let lz = 0; lz < 4; lz++) {
           for (let lx = 0; lx < 4; lx++) {
@@ -140,6 +163,7 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
             const first = hasOutpostPier(cx, cz);
             const second = hasOutpostPier(cx, cz);
             expect(first).toBe(second);
+            expect(hasOutpostPier(cx + WORLD_CHUNKS, cz)).toBe(first);
             if (first) cellCount++;
           }
         }
@@ -147,6 +171,6 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
         totalPiers += cellCount;
       }
     }
-    expect(totalPiers).toBe(16);
+    expect(totalPiers).toBe(4);
   });
 });

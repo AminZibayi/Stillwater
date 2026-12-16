@@ -2,10 +2,12 @@ import alea from 'alea';
 import {
   type BiomeDefinition,
   type BiomeId,
+  WORLD_HALF,
   getBiomeAt,
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
   hasOutpostPier,
+  wrapChunk,
 } from './biomes';
 import type { StillwaterSaveV1 } from './persistence';
 import { CHUNK_SIZE } from './theme';
@@ -100,8 +102,8 @@ function parseDiscoveredChunks(rawChunks: readonly string[]): Map<string, Parsed
   for (const entry of rawChunks) {
     const match = CHUNK_KEY_RE.exec(entry);
     if (!match) continue;
-    const cx = Number.parseInt(match[1], 10) || 0;
-    const cz = Number.parseInt(match[2], 10) || 0;
+    const cx = wrapChunk(Number.parseInt(match[1], 10) || 0);
+    const cz = wrapChunk(Number.parseInt(match[2], 10) || 0);
     const key = `${cx},${cz}`;
     if (!chunks.has(key)) {
       chunks.set(key, { key, cx, cz, biome: getBiomeAt(cx, cz) });
@@ -121,8 +123,8 @@ function parseLitSanctuaries(rawSanctuaries: readonly string[]): ParsedSanctuary
   for (const entry of rawSanctuaries) {
     const match = SANCTUARY_KEY_RE.exec(entry);
     if (!match) continue;
-    const cx = Number.parseInt(match[1], 10) || 0;
-    const cz = Number.parseInt(match[2], 10) || 0;
+    const cx = wrapChunk(Number.parseInt(match[1], 10) || 0);
+    const cz = wrapChunk(Number.parseInt(match[2], 10) || 0);
     const id = `lan:${cx},${cz}`;
     if (seen.has(id)) continue;
     seen.add(id);
@@ -134,33 +136,11 @@ function parseLitSanctuaries(rawSanctuaries: readonly string[]): ParsedSanctuary
   return result;
 }
 
-function computeChartScale(
-  chunks: Iterable<ParsedChunk>,
-  sanctuaries: readonly ParsedSanctuary[],
-): number {
-  let maxAbsX = Math.max(2.4 * CHUNK_SIZE, Math.abs(BOATHOUSE_WORLD_POS.x));
-  let maxAbsZ = Math.max(2.4 * CHUNK_SIZE, Math.abs(BOATHOUSE_WORLD_POS.z));
-
-  for (const chunk of chunks) {
-    maxAbsX = Math.max(
-      maxAbsX,
-      Math.abs(chunk.cx * CHUNK_SIZE),
-      Math.abs((chunk.cx + 1) * CHUNK_SIZE),
-    );
-    maxAbsZ = Math.max(
-      maxAbsZ,
-      Math.abs(chunk.cz * CHUNK_SIZE),
-      Math.abs((chunk.cz + 1) * CHUNK_SIZE),
-    );
-  }
-
-  for (const sanctuary of sanctuaries) {
-    maxAbsX = Math.max(maxAbsX, Math.abs(sanctuary.wx));
-    maxAbsZ = Math.max(maxAbsZ, Math.abs(sanctuary.wz));
-  }
-
-  return Math.min((CHART_W * 0.5 - CHART_PAD_X) / maxAbsX, (CHART_H * 0.5 - CHART_PAD_Y) / maxAbsZ);
-}
+/** Fixed cartographic scale locking all 8x8 toroidal chunks inside the map frame without jump. */
+const FIXED_CHART_SCALE = Math.min(
+  (CHART_W * 0.5 - CHART_PAD_X) / WORLD_HALF,
+  (CHART_H * 0.5 - CHART_PAD_Y) / WORLD_HALF,
+);
 
 function getEdgeGridCoords(
   cx: number,
@@ -183,7 +163,9 @@ function buildBorders(
 
   for (const chunk of chunks.values()) {
     for (const [dx, dz] of ORTHOGONAL_DIRS) {
-      const neighbor = chunks.get(`${chunk.cx + dx},${chunk.cz + dz}`);
+      const ncx = wrapChunk(chunk.cx + dx);
+      const ncz = wrapChunk(chunk.cz + dz);
+      const neighbor = chunks.get(`${ncx},${ncz}`);
       if (neighbor && neighbor.biome.id === chunk.biome.id) {
         continue;
       }
@@ -351,7 +333,7 @@ function repelLabels(labels: ChartBiomeLabel[], boathousePos: { x: number; y: nu
 export function buildSanctuaryChartData(save: StillwaterSaveV1): SanctuaryChartData {
   const chunks = parseDiscoveredChunks(save.discoveredChunks);
   const parsedSanctuaries = parseLitSanctuaries(save.litSanctuaries);
-  const scale = computeChartScale(chunks.values(), parsedSanctuaries);
+  const scale = FIXED_CHART_SCALE;
 
   const project = (wx: number, wz: number): { x: number; y: number } => ({
     x: CHART_W * 0.5 + wx * scale,

@@ -121,12 +121,18 @@ describe('Sanctuary Cartography Chart Projection', () => {
     }
   });
 
-  it('auto-frames far chunks like (8, -6) strictly inside [100..860] x [50..490]', () => {
+  it('wraps legacy out-of-bounds chunk keys onto the 8x8 torus with constant chart framing in [100..860] x [50..490]', () => {
     const save = makeSave({
       discoveredChunks: ['0,0', '8,-6', '-7,5'],
       litSanctuaries: ['lan:0,0', 'lan:8,-6', 'lan:-7,5'],
     });
     const chart = buildSanctuaryChartData(save);
+    const baseChart = buildSanctuaryChartData(createDefaultSave());
+
+    // Fixed toroidal scale ensures origin boathouse never shifts as more pond is discovered
+    expect(chart.boathousePos).toEqual(baseChart.boathousePos);
+    expect(chart.cells.some((c) => c.key === '0,2')).toBe(true);
+    expect(chart.cells.some((c) => c.key === '1,-3')).toBe(true);
 
     for (const cell of chart.cells) {
       expect(cell.x).toBeGreaterThanOrEqual(100);
