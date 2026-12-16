@@ -35,10 +35,16 @@ function mixColor(baseHex: number, tintRgb: RGB, t: number): number {
 
 export const SIGNATURE_PROP_PHYSICS: Record<
   SignaturePropType,
-  { solid: boolean; colliderRadius: number; pillarOffsetX?: number }
+  {
+    solid: boolean;
+    colliderRadius: number;
+    pillarOffsetX?: number;
+    trunkOffsetX?: number;
+    trunkOffsetZ?: number;
+  }
 > = {
   wind_chime_post: { solid: false, colliderRadius: 0 },
-  willow_canopy: { solid: false, colliderRadius: 0 },
+  willow_canopy: { solid: true, colliderRadius: 22, trunkOffsetX: -56, trunkOffsetZ: -18 },
   giant_lotus_altar: { solid: false, colliderRadius: 0 },
   bell_buoy: { solid: false, colliderRadius: 0 },
   shrine_plinth: { solid: true, colliderRadius: 24 },
@@ -2573,6 +2579,15 @@ export class PondWorld {
 
     if (type === 'willow_canopy') {
       this.airLayer.addChild(container);
+      const specWillow = SIGNATURE_PROP_PHYSICS.willow_canopy;
+      const tx = px + (specWillow.trunkOffsetX ?? -56);
+      const tz = pz + (specWillow.trunkOffsetZ ?? -18);
+      const tc = new Container();
+      const tg = new Graphics();
+      tc.addChild(tg);
+      tc.zIndex = Math.round(tz);
+      this.entityLayer.addChild(tc);
+      extraContainers = [{ container: tc, gfx: tg, x: tx, z: tz }];
     } else if (type === 'giant_lotus_altar') {
       // Floating surface altar stays cleanly beneath boat hull
       surfaceGfx = new Graphics();
@@ -2624,6 +2639,8 @@ export class PondWorld {
       if (spec.pillarOffsetX) {
         addCollider(px - spec.pillarOffsetX, pz, spec.colliderRadius);
         addCollider(px + spec.pillarOffsetX, pz, spec.colliderRadius);
+      } else if (spec.trunkOffsetX !== undefined && spec.trunkOffsetZ !== undefined) {
+        addCollider(px + spec.trunkOffsetX, pz + spec.trunkOffsetZ, spec.colliderRadius);
       } else {
         addCollider(px, pz, spec.colliderRadius);
       }
@@ -2718,7 +2735,7 @@ export class PondWorld {
       prop.oz += prop.vz * dt;
       prop.bendVel += (-prop.bend * 18 - prop.bendVel * 3.8) * dt;
       prop.bend += prop.bendVel * dt;
-    } else if (prop.type === 'wind_chime_post') {
+    } else if (prop.type === 'wind_chime_post' || prop.type === 'willow_canopy') {
       const d = Math.hypot(boatX - prop.x, boatZ - prop.z);
       let targetBend = 0;
       if (d < 92) {
@@ -2831,17 +2848,84 @@ export class PondWorld {
         break;
       }
       case 'willow_canopy': {
-        const breeze = Math.sin(nowSec * 1.1 + prop.phase) * 5.5;
-        for (let i = -5; i <= 5; i++) {
-          const bx = i * 10.5;
-          const by = -54 + Math.abs(i) * 2.4;
-          const tipX = bx + breeze + i * 1.5;
-          const tipY = by + 48;
-          g.moveTo(bx, by)
-            .quadraticCurveTo(bx + breeze * 0.5, by + 24, tipX, tipY)
-            .stroke({ width: 1.65, color: mossHex, alpha: 0.76, cap: 'round' });
-          g.ellipse(bx + breeze * 0.65, by + 26, 4.2, 2.0).fill({ color: lilyHex, alpha: 0.58 });
-          g.ellipse(tipX - 1, tipY - 4, 3.4, 1.7).fill({ color: reedHiHex, alpha: 0.52 });
+        // Grounded mossy islet & gnarled trunk anchored to the side so water under (px, pz) stays clear
+        const trunkIso = prop.extraContainers?.[0]
+          ? worldToIso(prop.extraContainers[0].x, prop.extraContainers[0].z)
+          : { x: iso.x - 56, y: iso.y - 10 };
+        const trunkRelX = trunkIso.x - iso.x;
+        const trunkRelY = trunkIso.y - iso.y;
+        if (prop.extraContainers?.[0]) {
+          const tc = prop.extraContainers[0];
+          tc.container.position.set(trunkIso.x, trunkIso.y);
+          tc.container.zIndex = Math.round(tc.z);
+          const tg = tc.gfx;
+          tg.clear();
+          tg.ellipse(0, 2, 26, 14).stroke({ width: 1.0, color: rippleHex, alpha: 0.34 });
+          tg.ellipse(0, 0, 22, 12.2)
+            .fill(rgbToHex(palette.bank))
+            .stroke({ width: 1.5, color: rimHex, alpha: 0.8 });
+          tg.ellipse(-1, -2.5, 16, 8.6)
+            .fill(mossHex)
+            .stroke({ width: 1.05, color: INK, alpha: 0.55 });
+          // Leaning gnarled willow trunk rising up to the canopy bough
+          tg.moveTo(-6, -2)
+            .quadraticCurveTo(3, -24, 18, -42)
+            .lineTo(26, -39)
+            .quadraticCurveTo(12, -20, 6, -1)
+            .closePath()
+            .fill(woodDarkTone)
+            .stroke({ width: 1.45, color: INK, join: 'round' });
+        }
+
+        // Overhead arching bough + layered leafy crown + varied drooping weeping fronds (airLayer)
+        const breeze = Math.sin(nowSec * 1.15 + prop.phase) * 4.2 + clamp(prop.bend * 0.25, -4, 4);
+        g.moveTo(trunkRelX + 18, trunkRelY - 40)
+          .quadraticCurveTo(trunkRelX * 0.35, -62, 18, -50)
+          .stroke({ width: 5.5, color: INK, cap: 'round' });
+        g.moveTo(trunkRelX + 18, trunkRelY - 40)
+          .quadraticCurveTo(trunkRelX * 0.35, -62, 18, -50)
+          .stroke({ width: 3.2, color: woodTone, cap: 'round' });
+
+        // Soft layered foliage crown clusters
+        for (const [cx, cy, rx, ry, col] of [
+          [-24, -54, 22, 11, mossHex],
+          [4, -60, 26, 13, lilyHex],
+          [24, -52, 18, 10, mossHex],
+          [-4, -54, 19, 9.5, lilyHiHex],
+        ] as const) {
+          g.ellipse(cx + breeze * 0.2, cy, rx, ry)
+            .fill({ color: col, alpha: 0.88 })
+            .stroke({ width: 1.25, color: INK, alpha: 0.78 });
+        }
+
+        // Clustered, varied-length weeping tendrils with angled willow leaves (no rigid grid!)
+        const strands: [number, number, number, number][] = [
+          [-38, -50, 24, -0.3],
+          [-29, -52, 34, -0.15],
+          [-18, -54, 29, 0.1],
+          [-8, -55, 39, -0.2],
+          [2, -55, 31, 0.2],
+          [13, -53, 37, 0.15],
+          [23, -50, 27, 0.3],
+          [32, -48, 21, 0.4],
+        ];
+        for (const [idx, [sx, sy, len, curve]] of strands.entries()) {
+          const localSway = breeze * (0.7 + (idx % 3) * 0.18) + Math.sin(nowSec * 1.6 + idx) * 1.4;
+          const midX = sx + localSway * 0.45 + curve * 5;
+          const midY = sy + len * 0.52;
+          const tipX = sx + localSway + curve * 9;
+          const tipY = sy + len;
+          g.moveTo(sx, sy)
+            .quadraticCurveTo(midX, midY, tipX, tipY)
+            .stroke({ width: 1.25, color: mossHex, alpha: 0.78, cap: 'round' });
+          for (const frac of [0.35, 0.65, 0.92]) {
+            const lx = lerp(sx, tipX, frac);
+            const ly = lerp(sy, tipY, frac);
+            g.ellipse(lx + (idx % 2 === 0 ? 1.5 : -1.5), ly, 2.8, 1.2).fill({
+              color: frac > 0.7 ? reedHiHex : lilyHex,
+              alpha: 0.72,
+            });
+          }
         }
         break;
       }
@@ -2849,24 +2933,82 @@ export class PondWorld {
         if (prop.surfaceGfx) {
           const sg = prop.surfaceGfx;
           sg.clear();
-          sg.ellipse(iso.x, iso.y + 3, 36, 21).fill({ color: 0x060b10, alpha: 0.24 });
-          sg.ellipse(iso.x, iso.y + 1, 34, 19.5)
-            .fill(lilyHex)
-            .stroke({ width: 1.4, color: INK });
-          sg.ellipse(iso.x - 4, iso.y - 1, 18, 10).fill({ color: lilyHiHex, alpha: 0.32 });
+          const lilyDarkHex = rgbToHex(palette.lilyDark);
+          const notchA = 0.4 + (prop.phase % 1.2);
+          const gap = 0.22;
+          const padR = 36;
+
+          // Water shadow
+          sg.ellipse(iso.x, iso.y + 3.2, padR * 1.04, padR * ISO_SQUASH * 1.04).fill({
+            color: 0x060b10,
+            alpha: 0.26,
+          });
+
+          // Notched, 8-lobed scalloped giant lotus pad
+          sg.moveTo(iso.x, iso.y);
+          for (let s = 0; s <= 32; s++) {
+            const a = notchA + gap + ((Math.PI * 2 - gap * 2) * s) / 32;
+            const lobe = 1 + Math.abs(Math.sin((a - notchA) * 4)) * 0.085;
+            sg.lineTo(
+              iso.x + Math.cos(a) * padR * lobe,
+              iso.y + Math.sin(a) * padR * ISO_SQUASH * lobe,
+            );
+          }
+          sg.closePath().fill(lilyHex).stroke({ width: 1.4, color: INK });
+
+          // Soft sunlit highlight & 7 radial pad veins
+          sg.ellipse(iso.x - 5, iso.y - 2, padR * 0.48, padR * ISO_SQUASH * 0.42).fill({
+            color: lilyHiHex,
+            alpha: 0.34,
+          });
+          for (let v = 0; v < 7; v++) {
+            const va = notchA + 0.75 + v * 0.78;
+            sg.moveTo(iso.x, iso.y)
+              .lineTo(
+                iso.x + Math.cos(va) * padR * 0.74,
+                iso.y + Math.sin(va) * padR * ISO_SQUASH * 0.74,
+              )
+              .stroke({ width: 0.9, color: lilyDarkHex, alpha: 0.55 });
+          }
+
+          // Helper to draw pointed petals oriented radially around the center
+          const drawRadialPetal = (
+            cx: number,
+            cy: number,
+            angle: number,
+            dist: number,
+            len: number,
+            wid: number,
+            fillHex: number,
+          ): void => {
+            const dx = Math.cos(angle);
+            const dy = Math.sin(angle) * ISO_SQUASH;
+            const px = -Math.sin(angle);
+            const py = Math.cos(angle) * ISO_SQUASH;
+            const bx = cx + dx * dist;
+            const by = cy + dy * dist;
+            const tx = cx + dx * (dist + len);
+            const ty = cy + dy * (dist + len);
+            const mx = cx + dx * (dist + len * 0.48);
+            const my = cy + dy * (dist + len * 0.48);
+            sg.moveTo(bx, by)
+              .quadraticCurveTo(mx + px * wid, my + py * wid, tx, ty)
+              .quadraticCurveTo(mx - px * wid, my - py * wid, bx, by)
+              .closePath()
+              .fill(fillHex)
+              .stroke({ width: 1.0, color: INK, join: 'round' });
+          };
+
+          const blossomY = iso.y - 3.5;
           for (let i = 0; i < 8; i++) {
-            const a = (i / 8) * Math.PI * 2 + nowSec * 0.04;
-            sg.ellipse(iso.x + Math.cos(a) * 13, iso.y - 3 + Math.sin(a) * 6.8, 9.2, 4.8)
-              .fill(lotusHex)
-              .stroke({ width: 1.1, color: INK });
+            const a = (i / 8) * Math.PI * 2 + nowSec * 0.03;
+            drawRadialPetal(iso.x, blossomY, a, 3.5, 16.5, 5.2, lotusHex);
           }
-          for (let i = 0; i < 5; i++) {
-            const a = (i / 5) * Math.PI * 2 + 0.3;
-            sg.ellipse(iso.x + Math.cos(a) * 6.5, iso.y - 6 + Math.sin(a) * 3.4, 5.6, 3.2)
-              .fill(lotusInnerHex)
-              .stroke({ width: 0.95, color: INK });
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + 0.3 + nowSec * 0.03;
+            drawRadialPetal(iso.x, blossomY - 1.5, a, 2.2, 11.2, 3.8, lotusInnerHex);
           }
-          sg.circle(iso.x, iso.y - 7, 3.6)
+          sg.ellipse(iso.x, blossomY - 2.2, 4.4, 3.0)
             .fill(brassTone)
             .stroke({ width: 0.95, color: INK });
         }

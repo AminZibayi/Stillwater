@@ -8,7 +8,13 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
     expect(SIGNATURE_PROP_PHYSICS.giant_lotus_altar.solid).toBe(false);
     expect(SIGNATURE_PROP_PHYSICS.bell_buoy.solid).toBe(false);
     expect(SIGNATURE_PROP_PHYSICS.wind_chime_post.solid).toBe(false);
-    expect(SIGNATURE_PROP_PHYSICS.willow_canopy.solid).toBe(false);
+  });
+
+  it('anchors the weeping willow trunk to the side so the canopy cove stays open for rowing', () => {
+    const willow = SIGNATURE_PROP_PHYSICS.willow_canopy;
+    expect(willow.solid).toBe(true);
+    const trunkDistFromCove = Math.hypot(willow.trunkOffsetX ?? 0, willow.trunkOffsetZ ?? 0);
+    expect(trunkDistFromCove).toBeGreaterThan(willow.colliderRadius + BOAT_RADIUS);
   });
 
   it('marks rigid stone/timber landmarks as solid with positive collider radii', () => {
