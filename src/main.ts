@@ -7,6 +7,7 @@ import { BoatRenderer } from './boatRenderer';
 import { addUnique, loadSave, resetSave, saveState } from './persistence';
 import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
 import {
+  CHUNK_SIZE,
   THEMES,
   TIME_ORDER,
   type TimeOfDay,
@@ -111,9 +112,15 @@ async function bootstrap(): Promise<void> {
   let camX = 0;
   let camZ = 0;
   let bumpCooldown = 0;
-  let lastBiomeId = getBiomeAtWorld(boat.x, boat.z).id;
+  let activeBiomeId = getBiomeAtWorld(boat.x, boat.z).id;
   let wasMoored = false;
   let autosaveTimer = 10;
+
+  const isWellInsideChunk = (wx: number, wz: number, margin = 18): boolean => {
+    const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    return lx >= margin && lx <= CHUNK_SIZE - margin && lz >= margin && lz <= CHUNK_SIZE - margin;
+  };
 
   const worldCallbacks: WorldCallbacks = {
     onLanternLit: (lan) => {
@@ -381,12 +388,10 @@ async function bootstrap(): Promise<void> {
     }
     wasMoored = moored;
 
-    if (biome.id !== lastBiomeId) {
-      lastBiomeId = biome.id;
-      hud.updateBiomeLabel(biome.name);
-      if (addUnique(save.discoveredBiomes, biome.name)) {
-        hud.showDiscovery(biome.name);
-      }
+    if (biome.id !== activeBiomeId && isWellInsideChunk(boat.x, boat.z, 18)) {
+      activeBiomeId = biome.id;
+      hud.showDiscovery(biome.name);
+      addUnique(save.discoveredBiomes, biome.name);
       persistNow();
     }
 
@@ -447,14 +452,9 @@ async function bootstrap(): Promise<void> {
     }
 
     // Stream endless pond chunks & update per-entity Z-sorted world + upper horizon bank
-    world.ensureChunks(boat.x, boat.z, RAPIER, physicsWorld, (landmark) => {
+    world.ensureChunks(boat.x, boat.z, RAPIER, physicsWorld, () => {
       for (const k of world.discovered) {
         addUnique(save.discoveredChunks, k);
-      }
-      if (addUnique(save.discoveredBiomes, landmark)) {
-        hud.showDiscovery(landmark);
-      } else {
-        hud.updateBiomeLabel(landmark);
       }
       persistNow();
     });
