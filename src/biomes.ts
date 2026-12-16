@@ -497,3 +497,35 @@ export function hasOutpostPier(cx: number, cz: number): boolean {
   }
   return lz * 4 + lx === targetIdx;
 }
+
+/**
+ * Deterministic world position for a chunk's sanctuary lantern.
+ */
+export function getChunkLanternWorldPos(cx: number, cz: number): { x: number; z: number } {
+  const icx = Math.floor(cx) || 0;
+  const icz = Math.floor(cz) || 0;
+  if (icx === 0 && icz === 0) {
+    return { x: 340, z: -210 };
+  }
+  const rng = alea(`lantern-pos:${icx},${icz}`);
+  return {
+    x: icx * CHUNK_SIZE + 170 + rng() * (CHUNK_SIZE - 340),
+    z: icz * CHUNK_SIZE + 170 + rng() * (CHUNK_SIZE - 340),
+  };
+}
+
+/**
+ * Deterministic world position for a chunk's pier (Origin Boathouse on (0,0), Outpost Pier elsewhere).
+ */
+export function getChunkPierWorldPos(cx: number, cz: number): { x: number; z: number } {
+  const icx = Math.floor(cx) || 0;
+  const icz = Math.floor(cz) || 0;
+  if (icx === 0 && icz === 0) {
+    return { x: -195, z: -180 };
+  }
+  const rng = alea(`pier-pos:${icx},${icz}`);
+  return {
+    x: icx * CHUNK_SIZE + 220 + rng() * (CHUNK_SIZE - 440),
+    z: icz * CHUNK_SIZE + 220 + rng() * (CHUNK_SIZE - 440),
+  };
+}
