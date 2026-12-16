@@ -1,5 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { type BoatSkin, type RowerCostume, getBoatSkin, getCostume } from './cosmetics';
+import type { CraftType } from './persistence';
 import {
   type BoatSimulation,
   type PaddleRig3D,
@@ -14,6 +15,27 @@ import { type PondPalette, rgbToHex, worldToIso } from './theme';
 const INK = 0x10161b;
 const CREAM = 0xeeece2;
 const CREAM_FAR = 0xd9d6ca;
+
+const LAUNCH_HULL = 0x5c2b20;
+const LAUNCH_FOREDECK = 0x6b3326;
+const LAUNCH_INTERIOR = 0x7d452e;
+const LAUNCH_BENCH = 0x8e5237;
+const LAUNCH_SEAM = 0x341711;
+const LAUNCH_BRASS = 0xd8a852;
+const LAUNCH_BRASS_DARK = 0x9e742d;
+const LAUNCH_BRASS_LIGHT = 0xedd085;
+const LAUNCH_OAR = 0xc8935d;
+
+type LaunchBoatState = BoatSimulation & {
+  motorThrottle?: number;
+  rudderAngle?: number;
+};
+
+/** Evaluates a quadratic Bezier curve at parameter t in [0, 1]. */
+function evalQuad(p0: number, cp: number, p2: number, t: number): number {
+  const u = 1 - t;
+  return u * u * p0 + 2 * u * t * cp + t * t * p2;
+}
 
 /**
  * Hand-inked editorial boat & rower renderer supporting 7 unlockable Character Costumes,
@@ -32,7 +54,11 @@ export class BoatRenderer {
   private equippedSkinId = 'terracotta_skiff';
   private previewCostumeId: string | null = null;
   private previewSkinId: string | null = null;
+  private activeCraft: CraftType = 'skiff';
+  private previewCraft: CraftType | null = null;
   private scarfWave = 0;
+  private propAngle = 0.45;
+  private lastRenderSec = -1;
 
   constructor() {
     this.torsoGroup.addChild(this.torsoGfx);
@@ -57,6 +83,19 @@ export class BoatRenderer {
   public clearPreviewCosmetics(): void {
     this.previewCostumeId = null;
     this.previewSkinId = null;
+    this.previewCraft = null;
+  }
+
+  public setCraft(craft: CraftType): void {
+    this.activeCraft = craft;
+  }
+
+  public setPreviewCraft(craft: CraftType | null): void {
+    this.previewCraft = craft;
+  }
+
+  public getActiveCraft(): CraftType {
+    return this.previewCraft ?? this.activeCraft;
   }
 
   public getActiveBoatSkin(): BoatSkin {
@@ -73,8 +112,10 @@ export class BoatRenderer {
     nowSec: number,
     lanternWarmth = 0,
   ): void {
+    const dt = this.lastRenderSec >= 0 ? clamp(nowSec - this.lastRenderSec, 0, 0.1) : 0;
+    this.lastRenderSec = nowSec;
+
     const costume = this.getActiveCostume();
-    const skin = this.getActiveBoatSkin();
     const iso = worldToIso(boat.x, boat.z);
     const waveBob = Math.sin(boat.bobPhase) * 1.45 + Math.sin(boat.bobPhase * 0.61 + 1.2) * 0.55;
 
@@ -83,22 +124,40 @@ export class BoatRenderer {
     this.container.rotation = boat.pitch + boat.yawOffset * 0.13;
     this.container.zIndex = Math.round(boat.z);
 
+    this.gUnder.clear();
+    this.torsoGfx.clear();
+    this.headGfx.clear();
+    this.gOver.clear();
+
+    const speed = Math.hypot(boat.vx, boat.vz);
+    this.scarfWave = lerp(this.scarfWave, clamp(speed / 65, 0.15, 1.35), 0.12);
+
+    if (this.getActiveCraft() === 'quiet_launch') {
+      this.renderQuietLaunch(boat as LaunchBoatState, costume, palette, nowSec, dt, lanternWarmth);
+      return;
+    }
+
+    this.renderSkiff(boat, costume, palette, nowSec, lanternWarmth);
+  }
+
+  private renderSkiff(
+    boat: BoatSimulation,
+    costume: RowerCostume,
+    palette: PondPalette,
+    nowSec: number,
+    lanternWarmth: number,
+  ): void {
+    const skin = this.getActiveBoatSkin();
     const gUnder = this.gUnder;
     const gTorso = this.torsoGfx;
     const gHead = this.headGfx;
     const gOver = this.gOver;
-    gUnder.clear();
-    gTorso.clear();
-    gHead.clear();
-    gOver.clear();
 
     const rig = boat.rig;
     const choreo = boat.lanternChoreo;
     const holdingLantern = choreo.stage !== 'idle';
     const roll = boat.roll;
     const midRollY = roll * 40;
-    const speed = Math.hypot(boat.vx, boat.vz);
-    this.scarfWave = lerp(this.scarfWave, clamp(speed / 65, 0.15, 1.35), 0.12);
 
     const isBirch = skin.hullStyle === 'birchbark';
     const isBarge = skin.hullStyle === 'lotus_barge';
@@ -294,32 +353,431 @@ export class BoatRenderer {
 
     // Choreographed held / kindling / lowering wish lantern
     if (holdingLantern) {
-      const flicker = 0.92 + Math.sin(nowSec * 8) * 0.08;
-      if (choreo.warmth > 0.05) {
-        gOver.circle(pLantern.x, pLantern.y - 4, 16 * choreo.warmth).fill({
-          color: lanHex,
-          alpha: choreo.warmth * 0.22 * flicker,
-        });
-      }
-      gOver
-        .ellipse(pLantern.x, pLantern.y + 1.5, 6.8, 3.0)
-        .fill(0x8a5b3b)
-        .stroke({ width: 1.1, color: INK });
-      gOver
-        .roundRect(pLantern.x - 4.8, pLantern.y - 9.5, 9.6, 10.5, 2.2)
-        .fill({ color: lanHex, alpha: 0.45 + choreo.warmth * 0.55 })
-        .stroke({ width: 1.2, color: INK });
-      if (choreo.warmth > 0.15) {
-        gOver
-          .circle(pLantern.x, pLantern.y - 4.2, 2.5 * choreo.warmth * flicker)
-          .fill({ color: 0xfff8df, alpha: choreo.warmth * 0.95 });
-      }
+      this.drawHeldLantern(gOver, pLantern, choreo.warmth, lanHex, nowSec);
     }
 
     // [Z=5] Crisp waterline meniscus at oar entry
     if (!holdingLantern && rig.inWater && rig.waterHit) {
       const pw = projBoat3D(rig.waterHit, roll);
       gOver.ellipse(pw.x, pw.y, 6.4, 2.6).stroke({ width: 1.2, color: wakeHex, alpha: 0.78 });
+    }
+  }
+
+  private renderQuietLaunch(
+    boat: LaunchBoatState,
+    costume: RowerCostume,
+    palette: PondPalette,
+    nowSec: number,
+    dt: number,
+    lanternWarmth: number,
+  ): void {
+    const gUnder = this.gUnder;
+    const gTorso = this.torsoGfx;
+    const gHead = this.headGfx;
+    const gOver = this.gOver;
+
+    const choreo = boat.lanternChoreo;
+    const holdingLantern = choreo.stage !== 'idle';
+    const roll = boat.roll;
+    const midRollY = roll * 40;
+    const speed = Math.hypot(boat.vx, boat.vz);
+    const motorThrottle = boat.motorThrottle ?? 0;
+    const rudderAngle = boat.rudderAngle ?? 0;
+
+    if (motorThrottle > 0.08) {
+      this.propAngle += dt * (6 + motorThrottle * 24);
+    }
+
+    const sternX = -43;
+    const sternFarY = -11.5 - midRollY * 0.1;
+    const sternNearY = -5.6 + midRollY * 0.2;
+    const sternBotY = 9.5 + midRollY * 0.22;
+    const bowX = 47;
+    const bowY = -10.5;
+    const farMidY = -17.6 - midRollY;
+    const nearMidY = -2.8 + midRollY;
+
+    const lanHex = rgbToHex(palette.lanternGlow);
+    const totalWarmth = clamp(lanternWarmth + choreo.warmth * 0.65, 0, 1);
+
+    // [Z=0] Soft hull water shadow & subtle ivory/cream V-wake sheen when moving
+    gUnder.ellipse(2, 13.2, 42, 6.2).fill({ color: 0x070c11, alpha: 0.3 });
+    if (totalWarmth > 0.08) {
+      gUnder.ellipse(2, 16, 32, 4.2).fill({
+        color: lanHex,
+        alpha: clamp(totalWarmth * 0.22 + Math.sin(nowSec * 3) * 0.02, 0, 0.3),
+      });
+    }
+
+    const wakeAlpha = clamp(speed / 90, 0, 1);
+    if (wakeAlpha > 0.04) {
+      const wakeTrail = 10 + wakeAlpha * 14;
+      gUnder
+        .moveTo(bowX - 3, 9.6 + midRollY * 0.14)
+        .quadraticCurveTo(
+          10,
+          15.4 + midRollY * 0.18 + wakeAlpha * 1.4,
+          sternX - wakeTrail,
+          12.8 + wakeAlpha * 3.8,
+        )
+        .stroke({ width: 1.45, color: CREAM, alpha: 0.2 + wakeAlpha * 0.28, cap: 'round' });
+      gUnder
+        .moveTo(bowX - 4, 8.8)
+        .quadraticCurveTo(
+          12,
+          5.2 - wakeAlpha * 1.2,
+          sternX - wakeTrail * 0.85,
+          3.8 - wakeAlpha * 2.4,
+        )
+        .stroke({ width: 1.1, color: CREAM, alpha: 0.12 + wakeAlpha * 0.18, cap: 'round' });
+    } else {
+      gUnder
+        .moveTo(sternX + 4, 10.6 + midRollY * 0.14)
+        .quadraticCurveTo(0, 15.6 + midRollY * 0.18, bowX - 4, 10.2 + midRollY * 0.14)
+        .stroke({ width: 1.1, color: CREAM, alpha: 0.32, cap: 'round' });
+    }
+
+    // Submerged brass lower motor shaft & twin-blade propeller at stern bottom
+    const motorX = sternX - 3;
+    const propX = motorX + 0.5;
+    const propY = 10.8 + midRollY * 0.18;
+    gUnder
+      .moveTo(motorX, 4.5 + midRollY * 0.14)
+      .lineTo(propX, propY)
+      .stroke({ width: 2.2, color: LAUNCH_BRASS_DARK, alpha: 0.72, cap: 'round' });
+    for (const offset of [0, Math.PI]) {
+      const a = this.propAngle + offset;
+      const dx = Math.cos(a) * 1.15;
+      const dy = Math.sin(a) * 4.0;
+      gUnder
+        .moveTo(propX, propY)
+        .quadraticCurveTo(propX + dx * 0.6 + 1.4, propY + dy * 0.5, propX + dx, propY + dy)
+        .quadraticCurveTo(propX + dx * 0.6 - 1.4, propY + dy * 0.5, propX, propY)
+        .closePath()
+        .fill({ color: LAUNCH_BRASS, alpha: 0.78 })
+        .stroke({ width: 0.85, color: INK, alpha: 0.6 });
+    }
+    gUnder
+      .circle(propX, propY, 1.5)
+      .fill({ color: LAUNCH_BRASS_LIGHT, alpha: 0.85 })
+      .stroke({ width: 0.85, color: INK, alpha: 0.65 });
+    if (motorThrottle > 0.08) {
+      const pulse = 0.85 + Math.sin(nowSec * 14) * 0.15;
+      gUnder
+        .ellipse(propX - 5, propY + 0.5, 4.5 * pulse, 1.8)
+        .stroke({ width: 1.0, color: CREAM, alpha: 0.25 * motorThrottle });
+    }
+
+    // [Z=1] Warm teak cockpit interior, plank seams, far brass gunwale & stowed oar
+    gUnder
+      .moveTo(sternX, sternFarY)
+      .quadraticCurveTo(0, farMidY, bowX, bowY)
+      .quadraticCurveTo(0, nearMidY + 4.5, -40.5, sternNearY)
+      .lineTo(sternX, sternFarY)
+      .closePath()
+      .fill(LAUNCH_INTERIOR)
+      .stroke({ width: 1.5, color: INK, join: 'round' });
+
+    for (const rx of [-28, -16, -4, 8]) {
+      const t = (rx - sternX) / (bowX - sternX);
+      const topY = evalQuad(sternFarY, farMidY, bowY, t) + 1.5;
+      const botY = evalQuad(sternNearY, nearMidY + 2, bowY, t);
+      gUnder
+        .moveTo(rx, topY)
+        .lineTo(rx, botY)
+        .stroke({ width: 1.0, color: LAUNCH_SEAM, alpha: 0.45 });
+    }
+
+    // Far gunwale rim in burnished brass
+    gUnder
+      .moveTo(sternX + 1.2, sternFarY - 0.1)
+      .quadraticCurveTo(0, farMidY + 0.4, bowX - 1.2, bowY - 0.2)
+      .stroke({ width: 3.4, color: INK, cap: 'round' });
+    gUnder
+      .moveTo(sternX + 1.2, sternFarY - 0.1)
+      .quadraticCurveTo(0, farMidY + 0.4, bowX - 1.2, bowY - 0.2)
+      .stroke({ width: 2.1, color: LAUNCH_BRASS, alpha: 0.9, cap: 'round' });
+
+    // Stowed wooden oar resting peacefully lengthwise along the far gunwale rim
+    const oarAftY = evalQuad(sternFarY, farMidY, bowY, (-33 - sternX) / (bowX - sternX)) + 1.2;
+    const oarFwdY = evalQuad(sternFarY, farMidY, bowY, (15 - sternX) / (bowX - sternX)) + 1.1;
+    gUnder
+      .moveTo(-24, oarAftY)
+      .lineTo(15, oarFwdY)
+      .stroke({ width: 3.4, color: INK, cap: 'round' });
+    gUnder
+      .moveTo(-24, oarAftY)
+      .lineTo(15, oarFwdY)
+      .stroke({ width: 1.8, color: LAUNCH_OAR, cap: 'round' });
+    gUnder
+      .ellipse(-30, oarAftY + 0.2, 7.2, 2.3)
+      .fill(LAUNCH_OAR)
+      .stroke({ width: 1.15, color: INK });
+
+    if (choreo.warmth > 0.05) {
+      gUnder.ellipse(4, -5, 22, 7).fill({ color: lanHex, alpha: choreo.warmth * 0.2 });
+    }
+
+    // Cockpit teak bench
+    gUnder
+      .roundRect(-12, -8.5 + midRollY * 0.14, 16, 9.2, 2)
+      .fill(LAUNCH_BENCH)
+      .stroke({ width: 1.2, color: INK });
+
+    // [Z=2] Seated legs & far arm
+    const hip = { x: -4, y: 0, z: 4.5 };
+    const pHip = projBoat3D(hip, roll);
+    gUnder
+      .ellipse(pHip.x + 7, pHip.y + 1.5, 10.5, 4.6)
+      .fill(0x2f4863)
+      .stroke({ width: 1.3, color: INK });
+
+    const lean = boat.torsoLean;
+    const twist = boat.torsoTwist;
+    const chest = {
+      x: hip.x + Math.sin(lean) * 21,
+      y: hip.y + Math.sin(twist) * 3.2,
+      z: hip.z + Math.cos(lean) * 21 - boat.shoulderDrop,
+    };
+    const shHalf = 7.0;
+    const pNearSh = projBoat3D(
+      { x: chest.x - Math.sin(twist) * shHalf, y: chest.y + Math.cos(twist) * shHalf, z: chest.z },
+      roll,
+    );
+    const pFarSh = projBoat3D(
+      { x: chest.x + Math.sin(twist) * shHalf, y: chest.y - Math.cos(twist) * shHalf, z: chest.z },
+      roll,
+    );
+
+    const pTillerBase = projBoat3D({ x: motorX + 1.8, y: 0, z: 13.2 }, roll);
+    const pTillerGrip = projBoat3D(
+      {
+        x: -25 + Math.abs(rudderAngle) * 1.2,
+        y: 5.0 + rudderAngle * 6.5,
+        z: 15.2,
+      },
+      roll,
+    );
+    const pFwdRest = projBoat3D({ x: 10.5, y: -3.0, z: 9.5 }, roll);
+
+    const pLantern = projBoat3D(choreo.localPos, roll);
+    const nearHand = holdingLantern ? { x: pLantern.x - 4, y: pLantern.y + 2 } : pTillerGrip;
+    const farHand = holdingLantern ? { x: pLantern.x + 4, y: pLantern.y + 1 } : pFwdRest;
+
+    const farElbow = solveTwoBoneIK(pFarSh, farHand, 14.2, 13.8, 1);
+    this.drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false, costume);
+
+    // Rower torso & costume details (all 7 Character Costumes supported identically)
+    this.torsoGroup.position.set(pHip.x, pHip.y);
+    this.torsoGroup.rotation = lean * 0.86;
+    const dropOffset = boat.shoulderDrop * 0.6;
+    this.drawCostumeTorso(gTorso, costume, twist, dropOffset, nowSec, choreo.warmth, lanHex);
+
+    // Head & costume headwear
+    this.headGroup.position.set(1.4 + boat.headGaze * 3.4, -32.2 + dropOffset + boat.headBob * 0.4);
+    this.headGroup.rotation = -lean * 0.28 + boat.headGaze * 0.36;
+    this.drawCostumeHead(gHead, costume, nowSec);
+
+    // [Z=3] Outer mahogany hull, squared transom, varnished foredeck & brass trim
+    this.drawQuietLaunchHull(
+      gOver,
+      sternX,
+      sternFarY,
+      sternNearY,
+      sternBotY,
+      bowX,
+      bowY,
+      farMidY,
+      nearMidY,
+      midRollY,
+    );
+
+    // [Z=4] Stern burnished brass electric motor & articulated tiller arm + IK near arm
+    gOver
+      .moveTo(-41.8, -8.5 + midRollY * 0.14)
+      .lineTo(motorX, -8.5 + midRollY * 0.14)
+      .stroke({ width: 3.4, color: INK, cap: 'round' });
+    gOver
+      .moveTo(-41.8, -8.5 + midRollY * 0.14)
+      .lineTo(motorX, -8.5 + midRollY * 0.14)
+      .stroke({ width: 2.0, color: LAUNCH_BRASS, cap: 'round' });
+    gOver
+      .moveTo(motorX, -7.5 + midRollY * 0.14)
+      .lineTo(motorX, 5.2 + midRollY * 0.14)
+      .stroke({ width: 3.4, color: INK, cap: 'round' });
+    gOver
+      .moveTo(motorX, -7.5 + midRollY * 0.14)
+      .lineTo(motorX, 5.2 + midRollY * 0.14)
+      .stroke({ width: 2.0, color: LAUNCH_BRASS_DARK, cap: 'round' });
+
+    // Cylindrical brass electric motor housing at sternX - 3
+    gOver
+      .roundRect(motorX - 3.0, -16.0 + midRollY * 0.12, 6.0, 9.0, 2.3)
+      .fill(LAUNCH_BRASS)
+      .stroke({ width: 1.35, color: INK });
+    gOver
+      .rect(motorX - 2.2, -10.8 + midRollY * 0.12, 4.4, 2.8)
+      .fill({ color: LAUNCH_BRASS_DARK, alpha: 0.7 });
+    gOver
+      .ellipse(motorX, -15.6 + midRollY * 0.12, 2.6, 1.1)
+      .fill(LAUNCH_BRASS_LIGHT)
+      .stroke({ width: 0.9, color: INK });
+
+    // Articulated brass tiller arm & mahogany grip
+    gOver
+      .moveTo(pTillerBase.x, pTillerBase.y)
+      .lineTo(pTillerGrip.x, pTillerGrip.y)
+      .stroke({ width: 3.4, color: INK, cap: 'round' });
+    gOver
+      .moveTo(pTillerBase.x, pTillerBase.y)
+      .lineTo(pTillerGrip.x, pTillerGrip.y)
+      .stroke({ width: 1.9, color: LAUNCH_BRASS, cap: 'round' });
+    const gripDx = pTillerGrip.x - pTillerBase.x;
+    const gripDy = pTillerGrip.y - pTillerBase.y;
+    const gripLen = Math.hypot(gripDx, gripDy) || 1;
+    const gripStartX = pTillerGrip.x - (gripDx / gripLen) * 5.2;
+    const gripStartY = pTillerGrip.y - (gripDy / gripLen) * 5.2;
+    gOver
+      .moveTo(gripStartX, gripStartY)
+      .lineTo(pTillerGrip.x, pTillerGrip.y)
+      .stroke({ width: 4.0, color: INK, cap: 'round' });
+    gOver
+      .moveTo(gripStartX, gripStartY)
+      .lineTo(pTillerGrip.x, pTillerGrip.y)
+      .stroke({ width: 2.3, color: LAUNCH_HULL, cap: 'round' });
+    gOver
+      .circle(pTillerBase.x, pTillerBase.y, 2.0)
+      .fill(LAUNCH_BRASS_LIGHT)
+      .stroke({ width: 1.0, color: INK });
+
+    const nearElbow = solveTwoBoneIK(pNearSh, nearHand, 14.2, 13.8, holdingLantern ? 1 : -1);
+    this.drawArmAndHand(gOver, pNearSh, nearElbow, nearHand, true, costume);
+
+    if (holdingLantern) {
+      this.drawHeldLantern(gOver, pLantern, choreo.warmth, lanHex, nowSec);
+    }
+  }
+
+  private drawQuietLaunchHull(
+    gOver: Graphics,
+    sternX: number,
+    sternFarY: number,
+    sternNearY: number,
+    sternBotY: number,
+    bowX: number,
+    bowY: number,
+    farMidY: number,
+    nearMidY: number,
+    midRollY: number,
+  ): void {
+    // Deep glossy mahogany outer hull with squared transom stern
+    gOver
+      .moveTo(-40.5, sternNearY)
+      .quadraticCurveTo(0, nearMidY, bowX, bowY)
+      .quadraticCurveTo(bowX - 4.5, 8.8 + midRollY * 0.24, 16, 11.8 + midRollY * 0.18)
+      .lineTo(-22, 11.4 + midRollY * 0.18)
+      .quadraticCurveTo(-33, 10.6 + midRollY * 0.2, -39, sternBotY)
+      .lineTo(sternX, sternFarY)
+      .lineTo(-40.5, sternNearY)
+      .closePath()
+      .fill(LAUNCH_HULL)
+      .stroke({ width: 1.65, color: INK, join: 'round' });
+
+    // Squared transom corner edge & dark plank seams
+    gOver
+      .moveTo(-40.5, sternNearY)
+      .lineTo(-39, sternBotY)
+      .stroke({ width: 1.25, color: INK, alpha: 0.85 });
+    gOver
+      .moveTo(-39.6, lerp(sternNearY, sternBotY, 0.4))
+      .quadraticCurveTo(0, 3.8 + midRollY * 0.5, bowX - 5.5, -2.5 + midRollY * 0.42)
+      .stroke({ width: 1.15, color: LAUNCH_SEAM, alpha: 0.72 });
+    gOver
+      .moveTo(-39.2, lerp(sternNearY, sternBotY, 0.72))
+      .quadraticCurveTo(0, 8.4 + midRollY * 0.3, bowX - 8, 3.6 + midRollY * 0.3)
+      .stroke({ width: 1.05, color: LAUNCH_SEAM, alpha: 0.65 });
+
+    // Curved varnished mahogany foredeck over the bow (+17..+46)
+    const deckStartX = 17;
+    const deckEndX = 46;
+    const tDeckStart = (deckStartX - sternX) / (bowX - sternX);
+    const tDeckEnd = (deckEndX - sternX) / (bowX - sternX);
+    const deckFarY = evalQuad(sternFarY, farMidY, bowY, tDeckStart);
+    const deckNearY = evalQuad(sternNearY, nearMidY, bowY, tDeckStart);
+    const deckTipFarY = evalQuad(sternFarY, farMidY, bowY, tDeckEnd);
+    const deckTipNearY = evalQuad(sternNearY, nearMidY, bowY, tDeckEnd);
+    const deckTipY = (deckTipFarY + deckTipNearY) * 0.5;
+    const deckMidY = (deckFarY + deckNearY) * 0.5;
+
+    gOver
+      .moveTo(deckStartX, deckFarY)
+      .quadraticCurveTo(32, (farMidY + bowY) * 0.5 - 1.2, deckEndX, deckTipY)
+      .quadraticCurveTo(32, (nearMidY + bowY) * 0.5 - 0.6, deckStartX, deckNearY)
+      .quadraticCurveTo(20.5, deckMidY, deckStartX, deckFarY)
+      .closePath()
+      .fill(LAUNCH_FOREDECK)
+      .stroke({ width: 1.35, color: INK, join: 'round' });
+
+    // Foredeck plank seams & brass aft coaming trim
+    gOver
+      .moveTo(19.2, deckMidY)
+      .lineTo(44.5, deckTipY)
+      .stroke({ width: 1.0, color: LAUNCH_SEAM, alpha: 0.65 });
+    gOver
+      .moveTo(deckStartX, deckFarY + 0.4)
+      .quadraticCurveTo(20.5, deckMidY, deckStartX, deckNearY - 0.4)
+      .stroke({ width: 1.6, color: LAUNCH_BRASS, cap: 'round' });
+
+    // Burnished brass gunwale rim & transom top trim
+    gOver
+      .moveTo(sternX + 0.5, sternFarY)
+      .lineTo(-40.5, sternNearY)
+      .quadraticCurveTo(0, nearMidY + 0.4, bowX - 1.2, bowY + 0.4)
+      .stroke({ width: 3.4, color: INK, cap: 'round', join: 'round' });
+    gOver
+      .moveTo(sternX + 0.5, sternFarY)
+      .lineTo(-40.5, sternNearY)
+      .quadraticCurveTo(0, nearMidY + 0.4, bowX - 1.2, bowY + 0.4)
+      .stroke({ width: 2.15, color: LAUNCH_BRASS, cap: 'round', join: 'round' });
+
+    // Burnished brass bow stemplate
+    gOver
+      .moveTo(bowX - 3.5, bowY - 0.4)
+      .lineTo(bowX + 0.4, bowY)
+      .quadraticCurveTo(bowX - 0.6, -3.5 + midRollY * 0.14, bowX - 2.6, 2.2 + midRollY * 0.18)
+      .lineTo(bowX - 4.4, 1.4 + midRollY * 0.18)
+      .quadraticCurveTo(bowX - 2.4, -3.4 + midRollY * 0.14, bowX - 3.5, bowY - 0.4)
+      .closePath()
+      .fill(LAUNCH_BRASS)
+      .stroke({ width: 1.1, color: INK, join: 'round' });
+  }
+
+  private drawHeldLantern(
+    gOver: Graphics,
+    pLantern: Vec2,
+    warmth: number,
+    lanHex: number,
+    nowSec: number,
+  ): void {
+    const flicker = 0.92 + Math.sin(nowSec * 8) * 0.08;
+    if (warmth > 0.05) {
+      gOver.circle(pLantern.x, pLantern.y - 4, 16 * warmth).fill({
+        color: lanHex,
+        alpha: warmth * 0.22 * flicker,
+      });
+    }
+    gOver
+      .ellipse(pLantern.x, pLantern.y + 1.5, 6.8, 3.0)
+      .fill(0x8a5b3b)
+      .stroke({ width: 1.1, color: INK });
+    gOver
+      .roundRect(pLantern.x - 4.8, pLantern.y - 9.5, 9.6, 10.5, 2.2)
+      .fill({ color: lanHex, alpha: 0.45 + warmth * 0.55 })
+      .stroke({ width: 1.2, color: INK });
+    if (warmth > 0.15) {
+      gOver
+        .circle(pLantern.x, pLantern.y - 4.2, 2.5 * warmth * flicker)
+        .fill({ color: 0xfff8df, alpha: warmth * 0.95 });
     }
   }
 
