@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg-ink: #18222a;
   --wash-bg: rgba(15, 22, 29, 0.78);
   --hairline: rgba(226, 221, 208, 0.16);
@@ -8,6 +9,15 @@
   --accent: #c97250;
   --lantern: #f2c27c;
   --sage: #8eb07c;
+  --scrollbar-thumb: #7a8a96;
+  --scrollbar-track: rgba(12, 18, 24, 0.45);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --scrollbar-thumb: #eeece2;
+    --scrollbar-track: #080c10;
+  }
 }
 
 * {
@@ -15,6 +25,31 @@
   margin: 0;
   padding: 0;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus:not(:focus-visible),
+[role="slider"]:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.sheet-close:focus-visible,
+.glyph-choice:focus-visible,
+.ink-toggle:focus-visible,
+.pace-btn:focus-visible,
+.chime-btn:focus-visible,
+.reset-journey-btn:focus-visible,
+.mooring-pill:focus-visible,
+.compass-instrument:focus-visible,
+.wardrobe-item:focus-visible,
+.wardrobe-craft-btn:focus-visible,
+.journal-tab:focus-visible,
+.stamp-btn:focus-visible,
+.postcard-track-btn:focus-visible,
+.chart-toggle-btn:focus-visible {
+  outline: 1.5px solid rgba(242, 194, 124, 0.72);
+  outline-offset: 2px;
 }
 
 html,
@@ -23,6 +58,8 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
   background: var(--bg-ink);
   color: var(--text-main);
   font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -50,12 +87,13 @@ body,
 
 .hud-top {
   position: fixed;
-  top: 32px;
-  left: 24px;
-  right: 24px;
+  top: max(32px, calc(12px + env(safe-area-inset-top, 0px)));
+  left: max(24px, calc(12px + env(safe-area-inset-left, 0px)));
+  right: max(24px, calc(12px + env(safe-area-inset-right, 0px)));
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 12px;
   pointer-events: none;
   z-index: 12;
   transition: opacity 0.45s ease, transform 0.45s ease;
@@ -74,6 +112,8 @@ body,
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
   text-shadow: 0 2px 14px rgba(8, 12, 16, 0.88);
 }
 
@@ -87,8 +127,9 @@ body,
 
 .brand-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
+  gap: 4px 9px;
   font-size: 0.75rem;
   color: var(--text-soft);
 }
@@ -165,6 +206,7 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
   pointer-events: auto;
 }
 
@@ -313,13 +355,19 @@ body,
   transform: translateY(0);
 }
 
+.motif-btn[aria-expanded="true"] .motif-tip {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
 /* Diegetic Ink & Paper Water-Wash Scrim Sheets */
 .ink-sheet {
   position: fixed;
-  top: 78px;
-  right: 24px;
-  width: min(278px, calc(100vw - 36px));
+  top: max(78px, calc(var(--hud-top-bottom, 68px) + 10px));
+  right: max(24px, calc(12px + env(safe-area-inset-right, 0px)));
+  width: min(312px, calc(100vw - 36px));
   max-height: calc(100vh - 102px);
+  max-height: calc(100dvh - 102px - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   padding: 18px 20px;
   background: linear-gradient(180deg, rgba(16, 24, 31, 0.84) 0%, rgba(13, 19, 25, 0.76) 100%);
@@ -559,6 +607,7 @@ body,
   display: flex;
   align-items: center;
   cursor: pointer;
+  touch-action: none;
 }
 
 .ink-track::before {
@@ -586,6 +635,10 @@ body,
   transform: translateX(-50%);
   pointer-events: none;
   transition: transform 0.12s ease, box-shadow 0.2s ease;
+}
+
+.ink-track:focus-visible {
+  outline: none;
 }
 
 .ink-track:hover .ink-track-dot,
@@ -629,22 +682,36 @@ body,
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .guide-list li {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
+  gap: 14px;
   font-size: 0.75rem;
+  line-height: 1.35;
   color: var(--text-soft);
 }
 
+.guide-list li > span {
+  min-width: 0;
+}
+
 .guide-list em {
+  flex-shrink: 0;
   font-family: "Newsreader", Georgia, serif;
   font-style: italic;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
+  line-height: 1.25;
   color: var(--lantern);
+  white-space: nowrap;
+  text-align: right;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: rgba(242, 194, 124, 0.08);
+  border: 1px solid rgba(242, 194, 124, 0.22);
 }
 
 .botanical-tally {
@@ -672,9 +739,10 @@ body,
 
 .discovery-banner {
   position: fixed;
-  top: 84px;
+  top: max(84px, calc(var(--hud-top-bottom, 70px) + 14px));
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   color: #f3efe6;
   font-family: "Newsreader", Georgia, serif;
   font-style: italic;
@@ -687,6 +755,7 @@ body,
   white-space: nowrap;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 12px;
 }
 
@@ -709,9 +778,11 @@ body,
 
 .first-hint {
   position: fixed;
-  bottom: 28px;
+  bottom: max(28px, calc(20px + env(safe-area-inset-bottom, 0px)));
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100vw - 40px);
+  text-align: center;
   font-family: "Newsreader", Georgia, serif;
   font-style: italic;
   font-size: 0.92rem;
@@ -727,12 +798,13 @@ body,
 
 .hud-bottom {
   position: fixed;
-  bottom: 20px;
-  left: 24px;
-  right: 24px;
+  bottom: max(20px, calc(12px + env(safe-area-inset-bottom, 0px)));
+  left: max(24px, calc(12px + env(safe-area-inset-left, 0px)));
+  right: max(24px, calc(12px + env(safe-area-inset-right, 0px)));
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
+  gap: 12px;
   pointer-events: none;
   z-index: 12;
   transition: opacity 0.45s ease, transform 0.45s ease;
@@ -807,8 +879,8 @@ body,
 
 .zen-restore {
   position: fixed;
-  bottom: 20px;
-  right: 24px;
+  bottom: max(20px, calc(12px + env(safe-area-inset-bottom, 0px)));
+  right: max(24px, calc(12px + env(safe-area-inset-right, 0px)));
   z-index: 30;
   opacity: 0;
   pointer-events: none;
@@ -826,8 +898,9 @@ body,
 
 /* Physical Pier Wardrobe Drawer */
 .wardrobe-sheet {
-  width: min(320px, calc(100vw - 36px));
+  width: min(328px, calc(100vw - 36px));
   max-height: calc(100vh - 155px);
+  max-height: calc(100dvh - 155px - env(safe-area-inset-bottom, 0px));
 }
 
 .wardrobe-pier-sub {
@@ -995,7 +1068,20 @@ body,
   line-height: 1.25;
 }
 
-/* Read-Only 3-Tab Illustrated Field Journal */
+/* Read-Only 3-Tab Field Journal */
+.journal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 10, 14, 0.48);
+  backdrop-filter: blur(2px);
+  z-index: 25;
+  display: none;
+}
+
+.journal-backdrop.open {
+  display: block;
+}
+
 .journal-modal {
   position: fixed;
   top: 50%;
@@ -1003,6 +1089,7 @@ body,
   transform: translate(-50%, -50%);
   width: min(820px, calc(100vw - 40px));
   max-height: min(84vh, 680px);
+  max-height: min(84dvh, 680px);
   padding: 18px 22px;
   background: linear-gradient(180deg, rgba(16, 24, 31, 0.94) 0%, rgba(12, 18, 24, 0.92) 100%);
   border: 1px solid rgba(238, 236, 226, 0.22);
@@ -1022,6 +1109,7 @@ body,
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 12px;
   border-bottom: 1px solid var(--hairline);
   padding-bottom: 8px;
 }
@@ -1030,6 +1118,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .journal-sub {
@@ -1040,7 +1129,8 @@ body,
 
 .journal-tabs {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -1261,8 +1351,10 @@ body,
 
 .chart-toolbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: 8px 14px;
 }
 
 .chart-caption {
@@ -1335,4 +1427,324 @@ body,
   stroke: rgba(244, 238, 224, 0.88);
   stroke-width: 4px;
   stroke-linejoin: round;
+}
+
+/* Touch & Mobile Responsive Layout */
+@media (hover: none) {
+  .motif-tip {
+    display: none;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .motif-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .motif-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .sheet-close {
+    min-width: 36px;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ink-track {
+    height: 32px;
+  }
+
+  .ink-track-dot {
+    width: 13px;
+    height: 13px;
+  }
+
+  .ink-toggle {
+    min-height: 32px;
+  }
+
+  .pace-btn {
+    padding: 7px 6px;
+  }
+
+  .chime-btn {
+    padding: 7px 8px;
+  }
+
+  .wardrobe-item,
+  .wardrobe-craft-btn {
+    padding: 9px 10px;
+  }
+
+  .mooring-pill {
+    padding: 5px 11px;
+  }
+}
+
+@media (max-width: 768px) {
+  .hud-top {
+    top: max(14px, env(safe-area-inset-top, 0px));
+    left: max(14px, env(safe-area-inset-left, 0px));
+    right: max(14px, env(safe-area-inset-right, 0px));
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+
+  .ink-sheet,
+  .wardrobe-sheet {
+    top: max(calc(env(safe-area-inset-top, 0px) + 88px), calc(var(--hud-top-bottom, 88px) + 8px));
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    width: auto;
+    max-width: 440px;
+    margin-left: auto;
+    max-height: calc(100vh - var(--hud-top-bottom, 88px) - 22px);
+    max-height: calc(100dvh - var(--hud-top-bottom, 88px) - 22px - env(safe-area-inset-bottom, 0px));
+    padding: 15px 16px;
+  }
+
+  .journal-modal {
+    width: calc(100vw - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    max-height: calc(
+      100vh -
+      20px -
+      env(safe-area-inset-top, 0px) -
+      env(safe-area-inset-bottom, 0px)
+    );
+    max-height: calc(
+      100dvh -
+      20px -
+      env(safe-area-inset-top, 0px) -
+      env(safe-area-inset-bottom, 0px)
+    );
+    padding: 14px 16px;
+  }
+
+  .journal-grid {
+    grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+    gap: 10px;
+  }
+
+  .stamps-grid {
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  }
+
+  .postcard-stage {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    padding: 14px 16px;
+    gap: 12px;
+  }
+
+  .postcard-stamp-preview {
+    width: 60px;
+    height: 60px;
+    align-self: flex-end;
+  }
+
+  .hud-bottom {
+    bottom: max(14px, env(safe-area-inset-bottom, 0px));
+    left: max(14px, env(safe-area-inset-left, 0px));
+    right: max(14px, env(safe-area-inset-right, 0px));
+  }
+
+  .zen-restore {
+    bottom: max(14px, env(safe-area-inset-bottom, 0px));
+    right: max(14px, env(safe-area-inset-right, 0px));
+  }
+
+  .compass-wrap {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .compass-details {
+    min-width: 0;
+    max-width: calc(100vw - 180px);
+  }
+
+  .first-hint {
+    bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 58px);
+    max-width: calc(100vw - 28px);
+    font-size: 0.86rem;
+  }
+
+  .discovery-banner {
+    top: max(84px, calc(var(--hud-top-bottom, 84px) + 12px));
+    white-space: normal;
+    text-align: center;
+    font-size: 1.06rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .brand-block {
+    flex: 1 1 100%;
+  }
+
+  .brand-title {
+    font-size: 1.24rem;
+  }
+
+  .brand-meta {
+    font-size: 0.7rem;
+    gap: 4px 7px;
+  }
+
+  .top-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .motif-btn {
+    width: 42px;
+    height: 42px;
+  }
+
+  .ink-sheet,
+  .wardrobe-sheet {
+    max-width: none;
+    margin-left: 0;
+  }
+
+  .wardrobe-craft-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .discovery-banner {
+    font-size: 0.98rem;
+    gap: 8px;
+  }
+
+  .discovery-banner::before,
+  .discovery-banner::after {
+    width: 18px;
+  }
+
+  .compass-instrument,
+  .compass-dial-svg {
+    width: 42px;
+    height: 42px;
+  }
+
+  .coords-text {
+    font-size: 0.68rem;
+  }
+
+  .coords-sub {
+    font-size: 0.7rem;
+  }
+
+  .compass-details {
+    max-width: calc(100vw - 166px);
+  }
+}
+
+@media (max-height: 500px) {
+  .hud-top {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    left: max(14px, env(safe-area-inset-left, 0px));
+    right: max(14px, env(safe-area-inset-right, 0px));
+    flex-wrap: nowrap;
+  }
+
+  .brand-block {
+    flex: 1 1 auto;
+  }
+
+  .brand-title {
+    font-size: 1.15rem;
+  }
+
+  .top-controls {
+    width: auto;
+  }
+
+  .ink-sheet,
+  .wardrobe-sheet {
+    top: calc(var(--hud-top-bottom, 58px) + 6px);
+    left: auto;
+    right: max(14px, env(safe-area-inset-right, 0px));
+    width: min(
+      330px,
+      calc(100vw - 28px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    );
+    max-height: calc(100vh - var(--hud-top-bottom, 58px) - 62px);
+    max-height: calc(100dvh - var(--hud-top-bottom, 58px) - 62px - env(safe-area-inset-bottom, 0px));
+    padding: 12px 14px;
+    gap: 12px;
+  }
+
+  .journal-modal {
+    max-height: calc(
+      100vh -
+      16px -
+      env(safe-area-inset-top, 0px) -
+      env(safe-area-inset-bottom, 0px)
+    );
+    max-height: calc(
+      100dvh -
+      16px -
+      env(safe-area-inset-top, 0px) -
+      env(safe-area-inset-bottom, 0px)
+    );
+    padding: 12px 16px;
+    gap: 8px;
+  }
+
+  .hud-bottom {
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .first-hint {
+    bottom: max(18px, calc(10px + env(safe-area-inset-bottom, 0px)));
+  }
+
+  .discovery-banner {
+    top: calc(var(--hud-top-bottom, 58px) + 6px);
+    font-size: 1rem;
+  }
+}
+
+/* Scrollbar styling for ink & paper drawers and modals */
+.ink-sheet,
+.wardrobe-scroll,
+.journal-body {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .ink-sheet,
+  .wardrobe-scroll,
+  .journal-body {
+    scrollbar-width: auto;
+  }
+
+  .ink-sheet::-webkit-scrollbar,
+  .wardrobe-scroll::-webkit-scrollbar,
+  .journal-body::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .ink-sheet::-webkit-scrollbar-track,
+  .wardrobe-scroll::-webkit-scrollbar-track,
+  .journal-body::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 999px;
+  }
+
+  .ink-sheet::-webkit-scrollbar-thumb,
+  .wardrobe-scroll::-webkit-scrollbar-thumb,
+  .journal-body::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
 }

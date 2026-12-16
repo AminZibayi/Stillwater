@@ -41,7 +41,27 @@ export interface PondJournalStats {
   wishLanterns: number;
 }
 
+interface GuideEntry {
+  label: string;
+  desktop: string;
+  touch: string;
+}
+
+const GUIDE_ENTRIES: readonly GuideEntry[] = [
+  { label: 'Row & steer', desktop: 'WASD / Arrows', touch: 'Tap / Drag' },
+  { label: 'Glide or touch wildlife', desktop: 'Click / Drag', touch: 'Tap / Drag' },
+  { label: 'Reclaim drifting lantern', desktop: 'Click lantern', touch: 'Tap lantern' },
+  { label: 'Water Chime', desktop: 'Space', touch: 'Chime button' },
+  { label: 'Release Lantern', desktop: 'L', touch: 'Lantern button' },
+  { label: 'Spatial Audio', desktop: 'M', touch: 'Audio button' },
+  { label: 'Field Journal', desktop: 'J', touch: 'Journal button' },
+  { label: 'Pier Wardrobe (moored)', desktop: 'Mooring pill / E', touch: 'Tap mooring pill' },
+  { label: 'Zen Mode', desktop: 'H', touch: 'Eye button' },
+  { label: 'Close panels', desktop: 'Esc', touch: 'Tap water' },
+];
+
 export class HudController {
+  private readonly hudTop = document.getElementById('hudTop') as HTMLElement | null;
   private readonly discoveryBanner = document.getElementById('discoveryBanner') as HTMLElement;
   private readonly biomeLabel = document.getElementById('biomeLabel') as HTMLElement;
   private readonly sanctuaryProgress = document.getElementById('sanctuaryProgress') as HTMLElement;
@@ -58,6 +78,7 @@ export class HudController {
   private readonly zenBtn = document.getElementById('zenBtn') as HTMLButtonElement;
   private readonly settingsDrawer = document.getElementById('settingsDrawer') as HTMLElement;
   private readonly helpDrawer = document.getElementById('helpDrawer') as HTMLElement;
+  private readonly guideList = document.getElementById('guideList') as HTMLElement | null;
   private readonly wardrobeDrawer = document.getElementById('wardrobeDrawer') as HTMLElement;
   private readonly wardrobePierName = document.getElementById('wardrobePierName') as HTMLElement;
   private readonly wardrobeCostumeList = document.getElementById(
@@ -68,6 +89,9 @@ export class HudController {
   private readonly wardrobeLaunchCard = document.getElementById(
     'wardrobeLaunchCard',
   ) as HTMLElement;
+  private readonly journalBackdrop = document.getElementById(
+    'journalBackdrop',
+  ) as HTMLElement | null;
   private readonly journalDrawer = document.getElementById('journalDrawer') as HTMLElement;
   private readonly journalNotesGrid = document.getElementById('journalNotesGrid') as HTMLElement;
   private readonly journalTallyBar = document.getElementById('journalTallyBar') as HTMLElement;
@@ -108,9 +132,78 @@ export class HudController {
   private mooredPierName: string | null = null;
   private selectedBottleIdx = 0;
   private chartParchmentMode = false;
+  private audioOn = true;
+  private isTouchDevice = false;
+  private coarsePointerQuery: MediaQueryList | null = null;
 
   constructor(private readonly cb: HudCallbacks) {
+    this.detectPointerMode();
     this.wireControls();
+    this.syncInputCopy();
+    this.syncHudTopInset();
+  }
+
+  private detectPointerMode(): void {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    this.coarsePointerQuery = window.matchMedia('(pointer: coarse)');
+    const computeTouch = (): boolean => {
+      const hasFine = window.matchMedia('(pointer: fine)').matches;
+      return Boolean(
+        this.coarsePointerQuery?.matches || (!hasFine && navigator.maxTouchPoints > 0),
+      );
+    };
+    this.isTouchDevice = computeTouch();
+    this.coarsePointerQuery.addEventListener('change', () => {
+      this.isTouchDevice = computeTouch();
+      this.syncInputCopy();
+    });
+  }
+
+  private syncInputCopy(): void {
+    if (!this.hintDismissed && this.firstHint) {
+      this.firstHint.textContent = this.isTouchDevice
+        ? 'Tap or drag anywhere to row'
+        : 'Click, drag, or use WASD to row';
+    }
+    if (this.guideList) {
+      this.guideList.replaceChildren();
+      for (const entry of GUIDE_ENTRIES) {
+        const li = document.createElement('li');
+        const label = document.createElement('span');
+        label.textContent = entry.label;
+        const badge = document.createElement('em');
+        badge.textContent = this.isTouchDevice ? entry.touch : entry.desktop;
+        li.append(label, badge);
+        this.guideList.appendChild(li);
+      }
+    }
+    this.syncMooringPillText();
+    this.syncMuteTipText();
+  }
+
+  private syncMooringPillText(): void {
+    if (!this.mooredPierName) return;
+    this.mooringPill.textContent = this.isTouchDevice
+      ? `Moored · ${this.mooredPierName} — Tap for Pier Wardrobe`
+      : `Moored · ${this.mooredPierName} — Pier Wardrobe (E)`;
+  }
+
+  private syncMuteTipText(): void {
+    if (this.isTouchDevice) {
+      this.muteTip.textContent = this.audioOn ? 'Spatial Audio (On)' : 'Spatial Audio (Off)';
+    } else {
+      this.muteTip.textContent = this.audioOn
+        ? 'Spatial Audio (On · M)'
+        : 'Spatial Audio (Off · M)';
+    }
+  }
+
+  private syncHudTopInset(): void {
+    if (!this.hudTop) return;
+    const rect = this.hudTop.getBoundingClientRect();
+    if (rect.bottom > 0) {
+      document.documentElement.style.setProperty('--hud-top-bottom', `${Math.ceil(rect.bottom)}px`);
+    }
   }
 
   private wireControls(): void {
@@ -137,6 +230,20 @@ export class HudController {
     document
       .getElementById('closeJournalBtn')
       ?.addEventListener('click', () => this.toggleJournal(false));
+    this.journalBackdrop?.addEventListener('click', () => this.toggleJournal(false));
+
+    // Blur HUD and drawer buttons after pointer clicks so Space doesn't re-trigger them
+    document.addEventListener('click', (e) => {
+      if (e.detail <= 0) return;
+      if (e.target instanceof Element) {
+        const btn = e.target.closest('button');
+        if (btn instanceof HTMLButtonElement) {
+          btn.blur();
+        }
+      }
+    });
+
+    window.addEventListener('resize', () => this.syncHudTopInset());
 
     this.mooringPill.addEventListener('click', () => {
       if (this.mooredPierName) {
@@ -277,13 +384,18 @@ export class HudController {
       track.addEventListener('pointerup', () => {
         dragging = false;
       });
+      track.addEventListener('pointercancel', () => {
+        dragging = false;
+      });
       track.addEventListener('keydown', (e) => {
         const cur = Number(row.dataset.value ?? 50);
         if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
           e.preventDefault();
+          e.stopPropagation();
           applyVal(cur + 5);
         } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
           e.preventDefault();
+          e.stopPropagation();
           applyVal(cur - 5);
         }
       });
@@ -302,9 +414,10 @@ export class HudController {
   }
 
   public setAudioActive(on: boolean): void {
+    this.audioOn = on;
     this.muteBtn.classList.toggle('audio-on', on);
     this.muteBtn.setAttribute('aria-pressed', String(on));
-    this.muteTip.textContent = on ? 'Spatial Audio (On)' : 'Spatial Audio (Off)';
+    this.syncMuteTipText();
   }
 
   public setTimeButton(time: TimeOfDay): void {
@@ -316,18 +429,20 @@ export class HudController {
 
   public updateBiomeLabel(name: string): void {
     this.biomeLabel.textContent = name;
+    this.syncHudTopInset();
   }
 
   public setMooringStatus(pierName: string | null): void {
     this.mooredPierName = pierName;
     if (pierName) {
-      this.mooringPill.textContent = `Moored · ${pierName} — Wardrobe (E)`;
+      this.syncMooringPillText();
       this.mooringPill.classList.remove('hidden');
     } else {
       this.mooringPill.textContent = '';
       this.mooringPill.classList.add('hidden');
       this.closeWardrobe();
     }
+    this.syncHudTopInset();
   }
 
   public syncSaveView(save: StillwaterSaveV1): void {
@@ -388,9 +503,11 @@ export class HudController {
       return;
     }
     this.closeDrawers();
+    this.syncHudTopInset();
     this.wardrobePierName.textContent = this.mooredPierName;
     if (this.latestSave) this.renderWardrobe(this.latestSave);
     this.wardrobeDrawer.classList.add('open');
+    this.mooringPill.setAttribute('aria-expanded', 'true');
     gsap.fromTo(
       this.wardrobeDrawer,
       { opacity: 0, y: -6 },
@@ -400,12 +517,14 @@ export class HudController {
 
   public closeWardrobe(): void {
     this.wardrobeDrawer.classList.remove('open');
+    this.mooringPill.setAttribute('aria-expanded', 'false');
     this.cb.onClearPreviewCosmetics?.();
   }
 
   public toggleJournal(force?: boolean): void {
     const open = force ?? !this.journalDrawer.classList.contains('open');
     if (!open) {
+      this.journalBackdrop?.classList.remove('open');
       this.journalDrawer.classList.remove('open');
       this.journalBtn.classList.remove('active');
       this.journalBtn.setAttribute('aria-expanded', 'false');
@@ -413,6 +532,7 @@ export class HudController {
     }
     this.closeDrawers();
     if (this.latestSave) this.renderJournal(this.latestSave);
+    this.journalBackdrop?.classList.add('open');
     this.journalDrawer.classList.add('open');
     this.journalBtn.classList.add('active');
     this.journalBtn.setAttribute('aria-expanded', 'true');
@@ -917,6 +1037,7 @@ export class HudController {
     } else {
       this.closeWardrobe();
       this.toggleJournal(false);
+      this.syncHudTopInset();
       target.classList.add('open');
       const btn = which === 'settings' ? this.settingsBtn : this.helpBtn;
       btn.classList.add('active');
@@ -933,6 +1054,7 @@ export class HudController {
     this.settingsDrawer.classList.remove('open');
     this.helpDrawer.classList.remove('open');
     this.wardrobeDrawer.classList.remove('open');
+    this.journalBackdrop?.classList.remove('open');
     this.journalDrawer.classList.remove('open');
     this.settingsBtn.classList.remove('active');
     this.helpBtn.classList.remove('active');
@@ -940,6 +1062,7 @@ export class HudController {
     this.settingsBtn.setAttribute('aria-expanded', 'false');
     this.helpBtn.setAttribute('aria-expanded', 'false');
     this.journalBtn.setAttribute('aria-expanded', 'false');
+    this.mooringPill.setAttribute('aria-expanded', 'false');
     this.cb.onClearPreviewCosmetics?.();
   }
 
@@ -965,6 +1088,7 @@ export class HudController {
 
   public showDiscovery(name: string): void {
     this.biomeLabel.textContent = name;
+    this.syncHudTopInset();
     this.discoveryBanner.textContent = name;
     this.bannerTween?.kill();
     this.bannerTween = gsap.fromTo(
