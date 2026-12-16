@@ -6,11 +6,12 @@
   "description": "Stillwater — Illustrated 2.5D open-world ambient rowing game built with PixiJS v8, Rapier2D, Tone.js HRTF 3D audio, GSAP, and TypeScript.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "pnpm i18n:compile && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --strategy localStorage baseLocale --emit-ts-declarations",
+    "test": "pnpm i18n:compile && vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "pnpm i18n:compile && tsc --noEmit",
     "lint": "biome check .",
     "format": "biome format --write ."
   },
@@ -25,6 +26,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
+    "@inlang/paraglide-js": "^3.5.1",
     "typescript": "^5.7.2",
     "vite": "^6.0.6",
     "vitest": "^3.0.0"
