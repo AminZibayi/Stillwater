@@ -2,20 +2,22 @@ import alea from 'alea';
 import {
   type BiomeDefinition,
   type BiomeId,
-  WORLD_HALF,
+  WORLD_HALF_X,
+  WORLD_HALF_Z,
   getBiomeAt,
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
   hasOutpostPier,
-  wrapChunk,
+  wrapChunkX,
+  wrapChunkZ,
 } from './biomes';
 import type { StillwaterSaveV1 } from './persistence';
 import { CHUNK_SIZE } from './theme';
 
 export const CHART_W = 960;
 export const CHART_H = 540;
-export const CHART_PAD_X = 128;
-export const CHART_PAD_Y = 74;
+export const CHART_PAD_X = 68;
+export const CHART_PAD_Y = 58;
 
 const BOATHOUSE_WORLD_POS = getChunkPierWorldPos(0, 0);
 const CHUNK_KEY_RE = /^(-?\d+),(-?\d+)$/;
@@ -102,8 +104,8 @@ function parseDiscoveredChunks(rawChunks: readonly string[]): Map<string, Parsed
   for (const entry of rawChunks) {
     const match = CHUNK_KEY_RE.exec(entry);
     if (!match) continue;
-    const cx = wrapChunk(Number.parseInt(match[1], 10) || 0);
-    const cz = wrapChunk(Number.parseInt(match[2], 10) || 0);
+    const cx = wrapChunkX(Number.parseInt(match[1], 10) || 0);
+    const cz = wrapChunkZ(Number.parseInt(match[2], 10) || 0);
     const key = `${cx},${cz}`;
     if (!chunks.has(key)) {
       chunks.set(key, { key, cx, cz, biome: getBiomeAt(cx, cz) });
@@ -123,8 +125,8 @@ function parseLitSanctuaries(rawSanctuaries: readonly string[]): ParsedSanctuary
   for (const entry of rawSanctuaries) {
     const match = SANCTUARY_KEY_RE.exec(entry);
     if (!match) continue;
-    const cx = wrapChunk(Number.parseInt(match[1], 10) || 0);
-    const cz = wrapChunk(Number.parseInt(match[2], 10) || 0);
+    const cx = wrapChunkX(Number.parseInt(match[1], 10) || 0);
+    const cz = wrapChunkZ(Number.parseInt(match[2], 10) || 0);
     const id = `lan:${cx},${cz}`;
     if (seen.has(id)) continue;
     seen.add(id);
@@ -136,10 +138,10 @@ function parseLitSanctuaries(rawSanctuaries: readonly string[]): ParsedSanctuary
   return result;
 }
 
-/** Fixed cartographic scale locking all 8x8 toroidal chunks inside the map frame without jump. */
+/** Fixed cartographic scale filling the 16:9 parchment frame with the 12x6 rectangular pond. */
 const FIXED_CHART_SCALE = Math.min(
-  (CHART_W * 0.5 - CHART_PAD_X) / WORLD_HALF,
-  (CHART_H * 0.5 - CHART_PAD_Y) / WORLD_HALF,
+  (CHART_W * 0.5 - CHART_PAD_X) / WORLD_HALF_X,
+  (CHART_H * 0.5 - CHART_PAD_Y) / WORLD_HALF_Z,
 );
 
 function getEdgeGridCoords(
@@ -163,8 +165,8 @@ function buildBorders(
 
   for (const chunk of chunks.values()) {
     for (const [dx, dz] of ORTHOGONAL_DIRS) {
-      const ncx = wrapChunk(chunk.cx + dx);
-      const ncz = wrapChunk(chunk.cz + dz);
+      const ncx = wrapChunkX(chunk.cx + dx);
+      const ncz = wrapChunkZ(chunk.cz + dz);
       const neighbor = chunks.get(`${ncx},${ncz}`);
       if (neighbor && neighbor.biome.id === chunk.biome.id) {
         continue;

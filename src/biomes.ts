@@ -1,39 +1,68 @@
 import alea from 'alea';
 import { CHUNK_SIZE } from './theme';
 
-export const WORLD_CHUNKS = 8;
-export const WORLD_MIN_CHUNK = -4;
-export const WORLD_MAX_CHUNK = 3;
-export const WORLD_SIZE = WORLD_CHUNKS * CHUNK_SIZE;
-export const WORLD_HALF = WORLD_SIZE / 2;
+export const WORLD_CHUNKS_X = 12;
+export const WORLD_CHUNKS_Z = 6;
+export const WORLD_MIN_CHUNK_X = -6;
+export const WORLD_MAX_CHUNK_X = 5;
+export const WORLD_MIN_CHUNK_Z = -3;
+export const WORLD_MAX_CHUNK_Z = 2;
+export const WORLD_SIZE_X = WORLD_CHUNKS_X * CHUNK_SIZE;
+export const WORLD_SIZE_Z = WORLD_CHUNKS_Z * CHUNK_SIZE;
+export const WORLD_HALF_X = WORLD_SIZE_X / 2;
+export const WORLD_HALF_Z = WORLD_SIZE_Z / 2;
 
 const TORUS_TAU = Math.PI * 2;
-const TORUS_WORLD_FREQ = TORUS_TAU / WORLD_SIZE;
-const TORUS_CHUNK_FREQ = TORUS_TAU / WORLD_CHUNKS;
+const TORUS_WORLD_FREQ_X = TORUS_TAU / WORLD_SIZE_X;
+const TORUS_WORLD_FREQ_Z = TORUS_TAU / WORLD_SIZE_Z;
+const TORUS_CHUNK_FREQ_X = TORUS_TAU / WORLD_CHUNKS_X;
+const TORUS_CHUNK_FREQ_Z = TORUS_TAU / WORLD_CHUNKS_Z;
 
-/** Maps any chunk index into the canonical 8x8 closed-loop range [-4..3]. */
-export function wrapChunk(c: number): number {
-  const wrapped = ((((Math.floor(c) + 4) % WORLD_CHUNKS) + WORLD_CHUNKS) % WORLD_CHUNKS) - 4;
+/** Maps any chunk X index into the canonical 12x6 closed-loop range [-6..5]. */
+export function wrapChunkX(c: number): number {
+  const wrapped = ((((Math.floor(c) + 6) % WORLD_CHUNKS_X) + WORLD_CHUNKS_X) % WORLD_CHUNKS_X) - 6;
   return wrapped === 0 ? 0 : wrapped;
 }
 
-/** Maps any world coordinate into [-WORLD_HALF, WORLD_HALF). */
-export function wrapWorldCoord(v: number): number {
-  const wrapped = ((((v + WORLD_HALF) % WORLD_SIZE) + WORLD_SIZE) % WORLD_SIZE) - WORLD_HALF;
+/** Maps any chunk Z index into the canonical 12x6 closed-loop range [-3..2]. */
+export function wrapChunkZ(c: number): number {
+  const wrapped = ((((Math.floor(c) + 3) % WORLD_CHUNKS_Z) + WORLD_CHUNKS_Z) % WORLD_CHUNKS_Z) - 3;
   return wrapped === 0 ? 0 : wrapped;
 }
 
-/** Shortest signed toroidal delta along one axis on period WORLD_SIZE. */
-export function toroidalDelta(from: number, to: number): number {
-  let d = (to - from) % WORLD_SIZE;
-  if (d > WORLD_HALF) d -= WORLD_SIZE;
-  if (d < -WORLD_HALF) d += WORLD_SIZE;
+/** Maps any world X coordinate into [-WORLD_HALF_X, WORLD_HALF_X). */
+export function wrapWorldX(v: number): number {
+  const wrapped =
+    ((((v + WORLD_HALF_X) % WORLD_SIZE_X) + WORLD_SIZE_X) % WORLD_SIZE_X) - WORLD_HALF_X;
+  return wrapped === 0 ? 0 : wrapped;
+}
+
+/** Maps any world Z coordinate into [-WORLD_HALF_Z, WORLD_HALF_Z). */
+export function wrapWorldZ(v: number): number {
+  const wrapped =
+    ((((v + WORLD_HALF_Z) % WORLD_SIZE_Z) + WORLD_SIZE_Z) % WORLD_SIZE_Z) - WORLD_HALF_Z;
+  return wrapped === 0 ? 0 : wrapped;
+}
+
+/** Shortest signed toroidal delta along X on period WORLD_SIZE_X. */
+export function toroidalDeltaX(from: number, to: number): number {
+  let d = (to - from) % WORLD_SIZE_X;
+  if (d > WORLD_HALF_X) d -= WORLD_SIZE_X;
+  if (d < -WORLD_HALF_X) d += WORLD_SIZE_X;
   return d === 0 ? 0 : d;
 }
 
-/** Shortest Euclidean distance between two world points on the closed-loop torus. */
+/** Shortest signed toroidal delta along Z on period WORLD_SIZE_Z. */
+export function toroidalDeltaZ(from: number, to: number): number {
+  let d = (to - from) % WORLD_SIZE_Z;
+  if (d > WORLD_HALF_Z) d -= WORLD_SIZE_Z;
+  if (d < -WORLD_HALF_Z) d += WORLD_SIZE_Z;
+  return d === 0 ? 0 : d;
+}
+
+/** Shortest Euclidean distance between two world points on the 12x6 closed-loop torus. */
 export function toroidalDistance(x1: number, z1: number, x2: number, z2: number): number {
-  return Math.hypot(toroidalDelta(x1, x2), toroidalDelta(z1, z2));
+  return Math.hypot(toroidalDeltaX(x1, x2), toroidalDeltaZ(z1, z2));
 }
 
 export type BiomeId =
@@ -90,9 +119,10 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'wind_chime_post',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
-      // Braided directional stream (~12-18 u/s), periodic across torus
-      const speed = 15 + Math.sin(wx * TORUS_WORLD_FREQ * 2 + wz * TORUS_WORLD_FREQ * 2) * 2.6;
-      const angle = 0.42 + Math.sin(wx * TORUS_WORLD_FREQ - wz * TORUS_WORLD_FREQ * 2) * 0.24;
+      // Braided directional stream (~12-18 u/s), periodic across 12x6 torus
+      const speed = 15 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z * 2) * 2.6;
+      const angle =
+        0.42 + Math.sin(wx * TORUS_WORLD_FREQ_X * 2 - wz * TORUS_WORLD_FREQ_Z * 2) * 0.24;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
     },
     entityWeights: {
@@ -115,9 +145,9 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'shrine_plinth',
     dragMul: 1.0,
     currentVector: (wx, wz, elapsed) => {
-      // Sheltered near-zero basin drift (~1-3 u/s), periodic across torus
-      const angle = wx * TORUS_WORLD_FREQ * 2 + wz * TORUS_WORLD_FREQ + elapsed * 0.03;
-      const speed = 1.8 + Math.sin(wx * TORUS_WORLD_FREQ * 2 - wz * TORUS_WORLD_FREQ * 2) * 0.7;
+      // Sheltered near-zero basin drift (~1-3 u/s), periodic across 12x6 torus
+      const angle = wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z + elapsed * 0.03;
+      const speed = 1.8 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 - wz * TORUS_WORLD_FREQ_Z * 2) * 0.7;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
     },
     entityWeights: {
@@ -140,10 +170,10 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'offering_rock',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
-      // Gentle meandering shallows (~4-7 u/s), periodic across torus
+      // Gentle meandering shallows (~4-7 u/s), periodic across 12x6 torus
       const angle =
-        Math.sin(wx * TORUS_WORLD_FREQ * 2) * 1.1 + Math.cos(wz * TORUS_WORLD_FREQ * 2) * 0.9;
-      const speed = 5.5 + Math.sin((wx + wz) * TORUS_WORLD_FREQ * 2) * 1.3;
+        Math.sin(wx * TORUS_WORLD_FREQ_X * 3) * 1.1 + Math.cos(wz * TORUS_WORLD_FREQ_Z * 2) * 0.9;
+      const speed = 5.5 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z * 2) * 1.3;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
     },
     entityWeights: {
@@ -166,10 +196,13 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'willow_canopy',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
-      // Broad circular gyre (~8-12 u/s), periodic across torus
+      // Broad circular gyre (~8-12 u/s), periodic across 12x6 torus
       const angle =
-        wx * TORUS_WORLD_FREQ - wz * TORUS_WORLD_FREQ + Math.sin(wx * TORUS_WORLD_FREQ * 2) * 0.75;
-      const speed = 10.0 + Math.sin((wx + wz) * TORUS_WORLD_FREQ * 2) * 1.6;
+        wx * TORUS_WORLD_FREQ_X * 2 -
+        wz * TORUS_WORLD_FREQ_Z +
+        Math.sin(wx * TORUS_WORLD_FREQ_X * 3) * 0.75;
+      const speed =
+        10.0 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z * 2) * 1.6;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
     },
     entityWeights: {
@@ -192,9 +225,9 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'giant_lotus_altar',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
-      // Near-stagnant bloom basin (~0-2 u/s), periodic across torus
-      const angle = wx * TORUS_WORLD_FREQ + wz * TORUS_WORLD_FREQ * 2;
-      const speed = 1.0 + Math.sin(wx * TORUS_WORLD_FREQ * 2 + wz * TORUS_WORLD_FREQ * 2) * 0.8;
+      // Near-stagnant bloom basin (~0-2 u/s), periodic across 12x6 torus
+      const angle = wx * TORUS_WORLD_FREQ_X * 2 + wz * TORUS_WORLD_FREQ_Z * 2;
+      const speed = 1.0 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z * 2) * 0.8;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
     },
     entityWeights: {
@@ -217,9 +250,9 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'bell_buoy',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
-      // Swift S-curve river flow (~18-25 u/s), periodic across torus
-      const angle = Math.sin(wx * TORUS_WORLD_FREQ * 2) * 0.62 + 0.28;
-      const speed = 21.5 + Math.cos(wx * TORUS_WORLD_FREQ * 2 + wz * TORUS_WORLD_FREQ) * 3.0;
+      // Swift S-curve river flow (~18-25 u/s), periodic across 12x6 torus
+      const angle = Math.sin(wx * TORUS_WORLD_FREQ_X * 3) * 0.62 + 0.28;
+      const speed = 21.5 + Math.cos(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z) * 3.0;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
     },
     entityWeights: {
@@ -242,9 +275,10 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'ruined_boardwalk',
     dragMul: 1.2,
     currentVector: (wx, wz, _elapsed) => {
-      // Heavy peat stagnant water (~0-1.5 u/s), periodic across torus
-      const angle = wx * TORUS_WORLD_FREQ * 2 - wz * TORUS_WORLD_FREQ;
-      const speed = 0.75 + Math.sin(wx * TORUS_WORLD_FREQ * 2 + wz * TORUS_WORLD_FREQ * 2) * 0.6;
+      // Heavy peat stagnant water (~0-1.5 u/s), periodic across 12x6 torus
+      const angle = wx * TORUS_WORLD_FREQ_X * 3 - wz * TORUS_WORLD_FREQ_Z;
+      const speed =
+        0.75 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z * 2) * 0.6;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
     },
     entityWeights: {
@@ -267,9 +301,9 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'sun_cairn',
     dragMul: 1.0,
     currentVector: (wx, wz, elapsed) => {
-      // Steady sunlit wind-drift (~6-10 u/s), periodic across torus
+      // Steady sunlit wind-drift (~6-10 u/s), periodic across 12x6 torus
       const angle = -0.52 + Math.sin(elapsed * 0.03) * 0.12;
-      const speed = 8.0 + Math.sin(wx * TORUS_WORLD_FREQ + wz * TORUS_WORLD_FREQ * 2) * 1.6;
+      const speed = 8.0 + Math.sin(wx * TORUS_WORLD_FREQ_X * 2 + wz * TORUS_WORLD_FREQ_Z * 2) * 1.6;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
     },
     entityWeights: {
@@ -352,40 +386,40 @@ interface ToroidalBiomeSeed {
 }
 
 /**
- * 10 well-spaced toroidal seeds partitioning the 8x8 closed-loop pond [-4..3] x [-4..3].
- * Every biome forms a cohesive 4..8 chunk region that wraps seamlessly across +/-WORLD_HALF.
+ * 10 well-spaced toroidal seeds partitioning the 12x6 landscape pond [-6..5] x [-3..2].
+ * Every biome forms a cohesive 5..9 chunk territory wrapping seamlessly across +/-WORLD_HALF_X/Z.
  */
 const TOROIDAL_BIOME_SEEDS: readonly ToroidalBiomeSeed[] = [
-  { biome: BIOMES.lantern_cove, x: 0.1, z: 0.1 },
-  { biome: BIOMES.whispering_reeds, x: 2.6, z: 0.2 },
-  { biome: BIOMES.mossy_shallows, x: -2.6, z: -0.2 },
-  { biome: BIOMES.lotus_basin, x: 0.2, z: -2.4 },
-  { biome: BIOMES.willow_drift, x: -0.2, z: 2.4 },
-  { biome: BIOMES.dragonfly_reach, x: 2.5, z: -2.5 },
-  { biome: BIOMES.moonlit_inlet, x: -2.5, z: -2.3 },
-  { biome: BIOMES.silver_bend, x: 2.5, z: 2.3 },
-  { biome: BIOMES.quiet_marsh, x: -2.5, z: 2.5 },
-  { biome: BIOMES.cattail_hollow, x: -4.0, z: -4.0 },
+  { biome: BIOMES.lantern_cove, x: 0.2, z: 0.1 },
+  { biome: BIOMES.whispering_reeds, x: 3.1, z: 0.2 },
+  { biome: BIOMES.mossy_shallows, x: -2.9, z: -0.1 },
+  { biome: BIOMES.cattail_hollow, x: -5.8, z: 0.1 },
+  { biome: BIOMES.lotus_basin, x: 0.0, z: -2.1 },
+  { biome: BIOMES.dragonfly_reach, x: 4.1, z: -2.0 },
+  { biome: BIOMES.moonlit_inlet, x: -4.0, z: -2.0 },
+  { biome: BIOMES.willow_drift, x: -0.2, z: 2.0 },
+  { biome: BIOMES.silver_bend, x: 3.9, z: 2.0 },
+  { biome: BIOMES.quiet_marsh, x: -4.1, z: 1.9 },
 ];
 
 const biomeCache = new Map<string, BiomeDefinition>();
 
-function periodicChunkDelta(a: number, b: number): number {
-  let d = Math.abs(a - b) % WORLD_CHUNKS;
-  if (d > WORLD_CHUNKS * 0.5) {
-    d = WORLD_CHUNKS - d;
+function periodicChunkDelta(a: number, b: number, period: number): number {
+  let d = Math.abs(a - b) % period;
+  if (d > period * 0.5) {
+    d = period - d;
   }
   return d;
 }
 
 /**
- * Deterministic periodic macro-biome layout over an 8x8 toroidal pond [-4..3] x [-4..3].
+ * Deterministic periodic macro-biome layout over a 12x6 toroidal pond [-6..5] x [-3..2].
  * Chunk (0, 0) is permanently anchored to Lantern Cove; surrounding chunks form
  * contiguous multi-chunk biome territories wrapping seamlessly across all pond edges.
  */
 export function getBiomeAt(cx: number, cz: number): BiomeDefinition {
-  const icx = wrapChunk(cx);
-  const icz = wrapChunk(cz);
+  const icx = wrapChunkX(cx);
+  const icz = wrapChunkZ(cz);
   if (icx === 0 && icz === 0) {
     return BIOMES.lantern_cove;
   }
@@ -397,19 +431,19 @@ export function getBiomeAt(cx: number, cz: number): BiomeDefinition {
   // Periodic domain warp using exact torus harmonics so opposite seams stay continuous
   const wx =
     icx +
-    Math.sin(icx * TORUS_CHUNK_FREQ + 0.7) * 0.34 +
-    Math.cos(icz * TORUS_CHUNK_FREQ - 1.1) * 0.26;
+    Math.sin(icx * TORUS_CHUNK_FREQ_X + 0.7) * 0.34 +
+    Math.cos(icz * TORUS_CHUNK_FREQ_Z - 1.1) * 0.24;
   const wz =
     icz +
-    Math.cos(icx * TORUS_CHUNK_FREQ - 0.5) * 0.28 +
-    Math.sin(icz * TORUS_CHUNK_FREQ + 1.4) * 0.32;
+    Math.cos(icx * TORUS_CHUNK_FREQ_X - 0.5) * 0.24 +
+    Math.sin(icz * TORUS_CHUNK_FREQ_Z + 1.4) * 0.28;
 
   let bestDistSq = Number.POSITIVE_INFINITY;
   let bestBiome = BIOMES.lantern_cove;
 
   for (const seed of TOROIDAL_BIOME_SEEDS) {
-    const dx = periodicChunkDelta(wx, seed.x);
-    const dz = periodicChunkDelta(wz, seed.z);
+    const dx = periodicChunkDelta(wx, seed.x, WORLD_CHUNKS_X);
+    const dz = periodicChunkDelta(wz, seed.z, WORLD_CHUNKS_Z);
     const dSq = dx * dx + dz * dz;
     if (dSq < bestDistSq) {
       bestDistSq = dSq;
@@ -489,34 +523,36 @@ export function getBiomeDragAt(wx: number, wz: number): number {
 }
 
 /**
- * Deterministic Outpost Pier placement: 1 per 4x4 quadrant on the 8x8 torus, never on (0, 0).
+ * Deterministic Outpost Pier placement: 1 per 4x3 block across the 12x6 pond (6 piers), never on (0, 0).
  */
 export function hasOutpostPier(cx: number, cz: number): boolean {
-  const icx = wrapChunk(cx);
-  const icz = wrapChunk(cz);
+  const icx = wrapChunkX(cx);
+  const icz = wrapChunkZ(cz);
   if (icx === 0 && icz === 0) return false;
 
-  const gx = Math.floor(icx / 4);
-  const gz = Math.floor(icz / 4);
-  const lx = icx - gx * 4;
-  const lz = icz - gz * 4;
+  const gx = Math.floor((icx + 6) / 4);
+  const gz = Math.floor((icz + 3) / 3);
+  const lx = icx + 6 - gx * 4;
+  const lz = icz + 3 - gz * 3;
 
-  const rng = alea(`outpost:${gx},${gz}`);
-  let targetIdx = Math.floor(rng() * 16);
-  if (gx === 0 && gz === 0 && targetIdx === 0) {
-    targetIdx = 1 + Math.floor(rng() * 15);
+  const rng = alea(`outpost-rect:${gx},${gz}`);
+  let targetIdx = Math.floor(rng() * 12);
+  // Block (1, 1) contains canonical chunk (0, 0) at lx=2, lz=0 -> idx = 2
+  const originIdx = 2;
+  if (gx === 1 && gz === 1 && targetIdx === originIdx) {
+    targetIdx = (originIdx + 1) % 12;
   }
   return lz * 4 + lx === targetIdx;
 }
 
 /**
- * Deterministic world position for a chunk's sanctuary lantern (periodic across the 8x8 torus).
+ * Deterministic world position for a chunk's sanctuary lantern (periodic across the 12x6 torus).
  */
 export function getChunkLanternWorldPos(cx: number, cz: number): { x: number; z: number } {
   const icx = Math.floor(cx) || 0;
   const icz = Math.floor(cz) || 0;
-  const ccx = wrapChunk(icx);
-  const ccz = wrapChunk(icz);
+  const ccx = wrapChunkX(icx);
+  const ccz = wrapChunkZ(icz);
   if (ccx === 0 && ccz === 0) {
     return { x: icx * CHUNK_SIZE + 340, z: icz * CHUNK_SIZE - 210 };
   }
@@ -533,8 +569,8 @@ export function getChunkLanternWorldPos(cx: number, cz: number): { x: number; z:
 export function getChunkPierWorldPos(cx: number, cz: number): { x: number; z: number } {
   const icx = Math.floor(cx) || 0;
   const icz = Math.floor(cz) || 0;
-  const ccx = wrapChunk(icx);
-  const ccz = wrapChunk(icz);
+  const ccx = wrapChunkX(icx);
+  const ccz = wrapChunkZ(icz);
   if (ccx === 0 && ccz === 0) {
     return { x: icx * CHUNK_SIZE - 195, z: icz * CHUNK_SIZE - 180 };
   }

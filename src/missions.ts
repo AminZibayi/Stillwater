@@ -2,13 +2,17 @@ import alea from 'alea';
 import {
   type BiomeId,
   type SignaturePropType,
-  WORLD_MAX_CHUNK,
-  WORLD_MIN_CHUNK,
+  WORLD_MAX_CHUNK_X,
+  WORLD_MAX_CHUNK_Z,
+  WORLD_MIN_CHUNK_X,
+  WORLD_MIN_CHUNK_Z,
   getBiomeAt,
   getChunkLanternWorldPos,
-  toroidalDelta,
+  toroidalDeltaX,
+  toroidalDeltaZ,
   toroidalDistance,
-  wrapChunk,
+  wrapChunkX,
+  wrapChunkZ,
 } from './biomes';
 import { DRIFT_BOTTLE_CATALOG } from './cosmetics';
 import { type StillwaterSaveV1, addUnique } from './persistence';
@@ -149,15 +153,16 @@ function isBottleClear(
 }
 
 /**
- * Deterministically scans the 8x8 torus (`WORLD_MIN_CHUNK..WORLD_MAX_CHUNK`) and assigns
- * each of the 10 Drift Bottles to a canonical chunk of its matching biome, placing the
- * bottle cleanly in open water and setting `(targetX, targetZ)` to the chunk's sanctuary focal point.
+ * Deterministically scans the 12x6 torus (`WORLD_MIN_CHUNK_X..WORLD_MAX_CHUNK_X` x
+ * `WORLD_MIN_CHUNK_Z..WORLD_MAX_CHUNK_Z`) and assigns each of the 10 Drift Bottles
+ * to a canonical chunk of its matching biome, placing the bottle cleanly in open water
+ * and setting `(targetX, targetZ)` to the chunk's sanctuary focal point.
  */
 export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
   const chunksByBiomeName = new Map<string, { cx: number; cz: number; biomeId: BiomeId }[]>();
 
-  for (let cz = WORLD_MIN_CHUNK; cz <= WORLD_MAX_CHUNK; cz++) {
-    for (let cx = WORLD_MIN_CHUNK; cx <= WORLD_MAX_CHUNK; cx++) {
+  for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+    for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
       const biome = getBiomeAt(cx, cz);
       let list = chunksByBiomeName.get(biome.name);
       if (!list) {
@@ -240,8 +245,8 @@ export function computeCompassGlint(
   targetX: number,
   targetZ: number,
 ): CompassGlintResult {
-  const dx = toroidalDelta(boatX, targetX);
-  const dz = toroidalDelta(boatZ, targetZ);
+  const dx = toroidalDeltaX(boatX, targetX);
+  const dz = toroidalDeltaZ(boatZ, targetZ);
   const dist = Math.hypot(dx, dz);
 
   if (dist < 1e-6) {
@@ -383,8 +388,8 @@ function mergeResults(target: MissionEventResult, addition: MissionEventResult):
 function resolvePropChunkKey(prop: NearbySignaturePropInfo, fallbackChunkKey?: string): string {
   if (prop.chunkKey) return prop.chunkKey;
   if (fallbackChunkKey) return fallbackChunkKey;
-  const cx = wrapChunk(Math.floor(prop.x / CHUNK_SIZE));
-  const cz = wrapChunk(Math.floor(prop.z / CHUNK_SIZE));
+  const cx = wrapChunkX(Math.floor(prop.x / CHUNK_SIZE));
+  const cz = wrapChunkZ(Math.floor(prop.z / CHUNK_SIZE));
   return `${cx},${cz}`;
 }
 

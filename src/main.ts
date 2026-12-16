@@ -3,12 +3,15 @@ import { Application, Container, Sprite, Texture } from 'pixi.js';
 import { PondAtmosphere } from './atmosphere';
 import { type ChimeTimbre as AudioChimeTimbre, PondAudioEngine } from './audio';
 import {
-  WORLD_HALF,
-  WORLD_SIZE,
+  WORLD_HALF_X,
+  WORLD_HALF_Z,
+  WORLD_SIZE_X,
+  WORLD_SIZE_Z,
   getBiomeAtWorld,
   getBiomeCurrentAt,
   getBiomeDragAt,
-  toroidalDelta,
+  toroidalDeltaX,
+  toroidalDeltaZ,
 } from './biomes';
 import { BoatRenderer } from './boatRenderer';
 import { DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES, evaluateCosmeticUnlocks } from './cosmetics';
@@ -639,13 +642,13 @@ async function bootstrap(): Promise<void> {
       bumpCooldown = 0.45;
     }
 
-    // Closed-loop toroidal wrap across +/-WORLD_HALF (+/-3760 units)
+    // Closed-loop 12x6 rectangular toroidal wrap across +/-WORLD_HALF_X / +/-WORLD_HALF_Z
     let wrapShiftX = 0;
     let wrapShiftZ = 0;
-    if (boat.x >= WORLD_HALF) wrapShiftX = -WORLD_SIZE;
-    else if (boat.x < -WORLD_HALF) wrapShiftX = WORLD_SIZE;
-    if (boat.z >= WORLD_HALF) wrapShiftZ = -WORLD_SIZE;
-    else if (boat.z < -WORLD_HALF) wrapShiftZ = WORLD_SIZE;
+    if (boat.x >= WORLD_HALF_X) wrapShiftX = -WORLD_SIZE_X;
+    else if (boat.x < -WORLD_HALF_X) wrapShiftX = WORLD_SIZE_X;
+    if (boat.z >= WORLD_HALF_Z) wrapShiftZ = -WORLD_SIZE_Z;
+    else if (boat.z < -WORLD_HALF_Z) wrapShiftZ = WORLD_SIZE_Z;
 
     if (wrapShiftX !== 0 || wrapShiftZ !== 0) {
       boat.x += wrapShiftX;
@@ -818,8 +821,8 @@ async function bootstrap(): Promise<void> {
           isWithinSpatialBeaconRange(boat.x, boat.z, target.targetX, target.targetZ)
         ) {
           spatialBeaconTimer = 5.5;
-          const bx = boat.x + toroidalDelta(boat.x, target.targetX);
-          const bz = boat.z + toroidalDelta(boat.z, target.targetZ);
+          const bx = boat.x + toroidalDeltaX(boat.x, target.targetX);
+          const bz = boat.z + toroidalDeltaZ(boat.z, target.targetZ);
           audio.playSpatialBeacon(bx, bz);
         }
       } else {

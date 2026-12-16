@@ -1,5 +1,5 @@
 import { Container, Graphics, Particle, ParticleContainer, type Texture } from 'pixi.js';
-import { toroidalDelta } from './biomes';
+import { toroidalDeltaX, toroidalDeltaZ } from './biomes';
 import { clamp, lerp } from './rowing';
 import { createRadialGlowTexture } from './textures';
 import { ISO_SQUASH, type PondPalette, type WeatherMode, rgbToHex, worldToIso } from './theme';
@@ -507,8 +507,8 @@ export class PondVfx {
     let guideDirX = 0;
     let guideDirZ = 0;
     if (fireflyTarget) {
-      const gdx = toroidalDelta(camX, fireflyTarget.x);
-      const gdz = toroidalDelta(camZ, fireflyTarget.z);
+      const gdx = toroidalDeltaX(camX, fireflyTarget.x);
+      const gdz = toroidalDeltaZ(camZ, fireflyTarget.z);
       const gd = Math.hypot(gdx, gdz);
       if (gd > 24) {
         guideDirX = gdx / gd;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  WORLD_HALF,
-  WORLD_MAX_CHUNK,
-  WORLD_MIN_CHUNK,
+  WORLD_HALF_X,
+  WORLD_MAX_CHUNK_X,
+  WORLD_MAX_CHUNK_Z,
+  WORLD_MIN_CHUNK_X,
+  WORLD_MIN_CHUNK_Z,
   getBiomeAt,
   getBiomeAtWorld,
   getChunkLanternWorldPos,
@@ -78,10 +80,10 @@ describe('Drift-Bottle Spawn Plan, Compass Glint & Spatial Beacon', () => {
 
       expect(placement.bottleId).toBe(bottle.id);
       expect(placement.biomeName).toBe(bottle.biomeName);
-      expect(placement.cx).toBeGreaterThanOrEqual(WORLD_MIN_CHUNK);
-      expect(placement.cx).toBeLessThanOrEqual(WORLD_MAX_CHUNK);
-      expect(placement.cz).toBeGreaterThanOrEqual(WORLD_MIN_CHUNK);
-      expect(placement.cz).toBeLessThanOrEqual(WORLD_MAX_CHUNK);
+      expect(placement.cx).toBeGreaterThanOrEqual(WORLD_MIN_CHUNK_X);
+      expect(placement.cx).toBeLessThanOrEqual(WORLD_MAX_CHUNK_X);
+      expect(placement.cz).toBeGreaterThanOrEqual(WORLD_MIN_CHUNK_Z);
+      expect(placement.cz).toBeLessThanOrEqual(WORLD_MAX_CHUNK_Z);
       expect(getBiomeAt(placement.cx, placement.cz).name).toBe(bottle.biomeName);
       expect(getBiomeAtWorld(placement.x, placement.z).name).toBe(bottle.biomeName);
 
@@ -118,8 +120,8 @@ describe('Drift-Bottle Spawn Plan, Compass Glint & Spatial Beacon', () => {
     expect(outside.aligned).toBe(false);
     expect(outside.intensity).toBe(0);
 
-    // Boat near +WORLD_HALF facing east (heading 0) toward target just across -WORLD_HALF
-    const wrapped = computeCompassGlint(WORLD_HALF - 40, 100, 0, -WORLD_HALF + 60, 100);
+    // Boat near +WORLD_HALF_X facing east (heading 0) toward target just across -WORLD_HALF_X
+    const wrapped = computeCompassGlint(WORLD_HALF_X - 40, 100, 0, -WORLD_HALF_X + 60, 100);
     expect(wrapped.aligned).toBe(true);
     expect(wrapped.intensity).toBeCloseTo(1, 5);
     expect(wrapped.dist).toBeCloseTo(100, 5);
@@ -129,7 +131,7 @@ describe('Drift-Bottle Spawn Plan, Compass Glint & Spatial Beacon', () => {
     const maxRange = 1.5 * CHUNK_SIZE;
     expect(isWithinSpatialBeaconRange(0, 0, maxRange, 0)).toBe(true);
     expect(isWithinSpatialBeaconRange(0, 0, maxRange + 1, 0)).toBe(false);
-    expect(isWithinSpatialBeaconRange(WORLD_HALF - 100, 0, -WORLD_HALF + 100, 0)).toBe(true);
+    expect(isWithinSpatialBeaconRange(WORLD_HALF_X - 100, 0, -WORLD_HALF_X + 100, 0)).toBe(true);
   });
 });
 
@@ -222,11 +224,11 @@ describe('MissionController — Spatial Rituals & Drift-Bottle Stories', () => {
     );
     expect(tooFar.completedRituals).toEqual([]);
 
-    // Toroidal wrap across +/-WORLD_HALF
+    // Toroidal wrap across +/-WORLD_HALF_X
     const res03 = controller.checkLanternEscort(
       save,
-      [{ x: WORLD_HALF - 20, z: 400 }],
-      [{ type: 'offering_rock', x: -WORLD_HALF + 30, z: 400, biomeId: 'mossy_shallows' }],
+      [{ x: WORLD_HALF_X - 20, z: 400 }],
+      [{ type: 'offering_rock', x: -WORLD_HALF_X + 30, z: 400, biomeId: 'mossy_shallows' }],
     );
     expect(res03.completedRituals).toEqual(['lantern_escort']);
     expect(res03.completedBottles).toEqual(['bottle_03_stones']);

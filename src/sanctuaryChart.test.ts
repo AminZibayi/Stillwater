@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  WORLD_MAX_CHUNK_X,
+  WORLD_MAX_CHUNK_Z,
+  WORLD_MIN_CHUNK_X,
+  WORLD_MIN_CHUNK_Z,
   getBiomeAt,
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
@@ -121,32 +125,40 @@ describe('Sanctuary Cartography Chart Projection', () => {
     }
   });
 
-  it('wraps legacy out-of-bounds chunk keys onto the 8x8 torus with constant chart framing in [100..860] x [50..490]', () => {
-    const save = makeSave({
-      discoveredChunks: ['0,0', '8,-6', '-7,5'],
-      litSanctuaries: ['lan:0,0', 'lan:8,-6', 'lan:-7,5'],
+  it('fills the rectangular chart cleanly when all 72 chunks are discovered and wraps legacy keys', () => {
+    const legacySave = makeSave({
+      discoveredChunks: ['0,0', '12,-5', '-11,4'],
+      litSanctuaries: ['lan:0,0', 'lan:12,-5', 'lan:-11,4'],
     });
-    const chart = buildSanctuaryChartData(save);
+    const chart = buildSanctuaryChartData(legacySave);
     const baseChart = buildSanctuaryChartData(createDefaultSave());
 
-    // Fixed toroidal scale ensures origin boathouse never shifts as more pond is discovered
     expect(chart.boathousePos).toEqual(baseChart.boathousePos);
-    expect(chart.cells.some((c) => c.key === '0,2')).toBe(true);
-    expect(chart.cells.some((c) => c.key === '1,-3')).toBe(true);
+    expect(chart.cells.some((c) => c.key === '0,1')).toBe(true);
+    expect(chart.cells.some((c) => c.key === '1,-2')).toBe(true);
 
-    for (const cell of chart.cells) {
-      expect(cell.x).toBeGreaterThanOrEqual(100);
-      expect(cell.x + cell.width).toBeLessThanOrEqual(860);
-      expect(cell.y).toBeGreaterThanOrEqual(50);
-      expect(cell.y + cell.height).toBeLessThanOrEqual(490);
+    const all72: string[] = [];
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        all72.push(`${cx},${cz}`);
+      }
     }
+    const fullChart = buildSanctuaryChartData(makeSave({ discoveredChunks: all72 }));
+    expect(fullChart.cells).toHaveLength(72);
 
-    for (const sanctuary of chart.sanctuaries) {
-      expect(sanctuary.x).toBeGreaterThanOrEqual(100);
-      expect(sanctuary.x).toBeLessThanOrEqual(860);
-      expect(sanctuary.y).toBeGreaterThanOrEqual(50);
-      expect(sanctuary.y).toBeLessThanOrEqual(490);
-    }
+    const minX = Math.min(...fullChart.cells.map((c) => c.x));
+    const maxX = Math.max(...fullChart.cells.map((c) => c.x + c.width));
+    const minY = Math.min(...fullChart.cells.map((c) => c.y));
+    const maxY = Math.max(...fullChart.cells.map((c) => c.y + c.height));
+    const spanW = maxX - minX;
+    const spanH = maxY - minY;
+
+    expect(spanW).toBeGreaterThan(spanH * 1.9);
+    expect(spanW).toBeGreaterThan(780);
+    expect(minX).toBeGreaterThanOrEqual(55);
+    expect(maxX).toBeLessThanOrEqual(905);
+    expect(minY).toBeGreaterThanOrEqual(45);
+    expect(maxY).toBeLessThanOrEqual(495);
   });
 
   it('adds deterministic ±3.5px perpendicular wobble to biome borders and reveals outpost piers only in discovered chunks', () => {

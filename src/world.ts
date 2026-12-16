@@ -11,7 +11,8 @@ import {
   getBiomeCurrentAt,
   getChunkLanternWorldPos,
   hasOutpostPier,
-  wrapChunk,
+  wrapChunkX,
+  wrapChunkZ,
 } from './biomes';
 import {
   type DriftBottlePlacement,
@@ -56,10 +57,10 @@ export interface ChunkTopology {
   hasPier: boolean;
 }
 
-/** Resolves render-space chunk coords onto the periodic 8x8 closed-loop torus. */
+/** Resolves render-space chunk coords onto the periodic 12x6 closed-loop torus. */
 export function resolveChunkTopology(cx: number, cz: number): ChunkTopology {
-  const canonicalCx = wrapChunk(cx);
-  const canonicalCz = wrapChunk(cz);
+  const canonicalCx = wrapChunkX(cx);
+  const canonicalCz = wrapChunkZ(cz);
   const canonKey = `${canonicalCx},${canonicalCz}`;
   const biome = getBiomeAt(canonicalCx, canonicalCz);
   const isOrigin = canonicalCx === 0 && canonicalCz === 0;
@@ -468,8 +469,8 @@ export class PondWorld {
     for (const id of litSanctuaries) {
       const m = /^lan:(-?\d+),(-?\d+)$/.exec(id);
       if (m) {
-        const cx = wrapChunk(Number.parseInt(m[1], 10) || 0);
-        const cz = wrapChunk(Number.parseInt(m[2], 10) || 0);
+        const cx = wrapChunkX(Number.parseInt(m[1], 10) || 0);
+        const cz = wrapChunkZ(Number.parseInt(m[2], 10) || 0);
         this.litSanctuaries.add(`lan:${cx},${cz}`);
       } else {
         this.litSanctuaries.add(id);
@@ -480,8 +481,8 @@ export class PondWorld {
     for (const key of discoveredChunks) {
       const m = /^(-?\d+),(-?\d+)$/.exec(key);
       if (m) {
-        const cx = wrapChunk(Number.parseInt(m[1], 10) || 0);
-        const cz = wrapChunk(Number.parseInt(m[2], 10) || 0);
+        const cx = wrapChunkX(Number.parseInt(m[1], 10) || 0);
+        const cz = wrapChunkZ(Number.parseInt(m[2], 10) || 0);
         this.discovered.add(`${cx},${cz}`);
       }
     }
