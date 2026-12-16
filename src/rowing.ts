@@ -20,6 +20,13 @@ export interface IslandObstacle {
   r: number;
 }
 
+export interface BoatEnvironment {
+  currentVx: number;
+  currentVz: number;
+  dragMul?: number;
+  moored?: boolean;
+}
+
 export interface LanternChoreoState {
   stage: LanternChoreoStage;
   t: number;
@@ -391,6 +398,7 @@ export class BoatSimulation {
     desiredMag: number,
     callbacks: BladeEventCallbacks,
     islands: IslandObstacle[] = [],
+    env?: BoatEnvironment,
   ): void {
     // Advance choreographed wish-lantern ritual if active
     const choreo = this.lanternChoreo;
@@ -450,7 +458,7 @@ export class BoatSimulation {
     let dirZ = moveZ;
     let mag = inLanternRitual ? 0 : desiredMag;
 
-    if (!inLanternRitual && mag < 0.08 && this.autoDrift) {
+    if (!inLanternRitual && !env?.moored && mag < 0.08 && this.autoDrift) {
       const wander = this.driftBiasAngle + Math.sin(nowSec * 0.16) * 0.36;
       dirX = Math.cos(wander);
       dirZ = Math.sin(wander);
@@ -541,10 +549,20 @@ export class BoatSimulation {
     this.yawVel += (-this.yawOffset * 14 - this.yawVel * 5.2) * dt;
     this.yawOffset = clamp(this.yawOffset + this.yawVel * dt, -0.16, 0.16);
 
+    // Apply gentle biome water current when not moored
+    if (env && !env.moored) {
+      this.vx += env.currentVx * dt * 0.45;
+      this.vz += env.currentVz * dt * 0.45;
+    }
+
     // Exponential hydrodynamic drag deceleration
+    const dragMul = env?.dragMul ?? 1.0;
     const speed = Math.hypot(this.vx, this.vz);
     if (speed > 0.01) {
-      const decay = Math.exp(-(1.42 + speed * 0.0042) * dt);
+      let decay = Math.exp(-((1.42 + speed * 0.0042) * dragMul) * dt);
+      if (env?.moored && !isRowing) {
+        decay *= Math.exp(-3.8 * dt);
+      }
       this.vx *= decay;
       this.vz *= decay;
       if (speed * decay < 0.15) {
@@ -629,6 +647,12 @@ export class BoatSimulation {
     this.headBob += this.headVel * dt;
     this.heaveVel += (-this.heave * 28 - this.heaveVel * 5) * dt;
     this.heave += this.heaveVel * dt;
+    if (env?.moored && !isRowing) {
+      const moorDamp = Math.exp(-4.5 * dt);
+      this.heave *= moorDamp;
+      this.heaveVel *= moorDamp;
+      this.roll *= Math.exp(-3.0 * dt);
+    }
     this.bobPhase += dt * 1.85;
   }
 }

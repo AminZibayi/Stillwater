@@ -190,4 +190,82 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
     expect(blended.atmosphere.mistAlpha).toBeGreaterThan(midnight.atmosphere.mistAlpha);
     expect(blended.atmosphere.starAlpha).toBeLessThan(midnight.atmosphere.starAlpha);
   });
+
+  it('applies biome water current drift when unmoored', () => {
+    const boat = new BoatSimulation();
+    boat.autoDrift = false;
+    boat.vx = 0;
+    boat.vz = 0;
+
+    for (let i = 0; i < 20; i++) {
+      boat.step(0.05, i * 0.05, 0, 0, 0, noopCallbacks, [], {
+        currentVx: 20,
+        currentVz: -10,
+      });
+    }
+
+    expect(boat.vx).toBeGreaterThan(2);
+    expect(boat.vz).toBeLessThan(-1);
+    expect(boat.x).toBeGreaterThan(0);
+    expect(boat.z).toBeLessThan(0);
+  });
+
+  it('applies Quiet Marsh dragMul (1.20) to decelerate faster than standard water', () => {
+    const normalBoat = new BoatSimulation();
+    normalBoat.autoDrift = false;
+    normalBoat.vx = 60;
+    normalBoat.vz = 0;
+
+    const marshBoat = new BoatSimulation();
+    marshBoat.autoDrift = false;
+    marshBoat.vx = 60;
+    marshBoat.vz = 0;
+
+    for (let i = 0; i < 15; i++) {
+      normalBoat.step(0.03, i * 0.03, 0, 0, 0, noopCallbacks, [], {
+        currentVx: 0,
+        currentVz: 0,
+        dragMul: 1.0,
+      });
+      marshBoat.step(0.03, i * 0.03, 0, 0, 0, noopCallbacks, [], {
+        currentVx: 0,
+        currentVz: 0,
+        dragMul: 1.2,
+      });
+    }
+
+    expect(marshBoat.vx).toBeLessThan(normalBoat.vx);
+  });
+
+  it('damps slip velocity, heave, and roll when moored while allowing immediate row-out', () => {
+    const boat = new BoatSimulation();
+    boat.autoDrift = true;
+    boat.vx = 25;
+    boat.vz = 10;
+    boat.heave = 4;
+    boat.roll = 0.08;
+
+    for (let i = 0; i < 25; i++) {
+      boat.step(0.04, i * 0.04, 0, 0, 0, noopCallbacks, [], {
+        currentVx: 22,
+        currentVz: 15,
+        moored: true,
+      });
+    }
+
+    expect(Math.hypot(boat.vx, boat.vz)).toBeLessThan(0.5);
+    expect(Math.abs(boat.heave)).toBeLessThan(0.2);
+    expect(Math.abs(boat.roll)).toBeLessThan(0.01);
+
+    // Any key/click input immediately rows out even if moored flag was still true on that tick
+    boat.strokeT = 0.25;
+    for (let i = 0; i < 10; i++) {
+      boat.step(0.02, 1 + i * 0.02, 1, 0, 1, noopCallbacks, [], {
+        currentVx: 0,
+        currentVz: 0,
+        moored: true,
+      });
+    }
+    expect(boat.vx).toBeGreaterThan(5);
+  });
 });
