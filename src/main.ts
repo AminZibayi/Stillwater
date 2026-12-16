@@ -181,12 +181,23 @@ async function bootstrap(): Promise<void> {
     onReleaseWishLantern: releaseWishLantern,
   });
   hud.updateSanctuaries(world.litSanctuaries.size);
+  hud.setAudioActive(true);
+  void audio.startByDefault().then((on) => {
+    hud.setAudioActive(on);
+  });
 
   const ensureAudioUnlocked = (): void => {
     void audio.unlockOnFirstGesture().then((on) => {
       if (on) hud.setAudioActive(true);
     });
   };
+
+  const handleGlobalUnlock = (e: Event): void => {
+    if (e.target instanceof Element && e.target.closest('#muteBtn')) return;
+    ensureAudioUnlocked();
+  };
+  window.addEventListener('pointerdown', handleGlobalUnlock, { capture: true, passive: true });
+  window.addEventListener('touchstart', handleGlobalUnlock, { capture: true, passive: true });
 
   // Keyboard & pointer controls
   const keys = new Set<string>();

@@ -4,6 +4,7 @@ import type { TimeOfDay, WeatherMode } from './theme';
 export type VolumeChannel = 'master' | 'water' | 'nature' | 'music';
 
 const PENTATONIC_NOTES = ['D4', 'E4', 'F#4', 'A4', 'B4', 'D5', 'E5', 'F#5', 'A5'];
+const MASTER_GAIN_BOOST = 2.2;
 
 interface SpatialVoice<T> {
   panner: Tone.Panner3D;
@@ -18,7 +19,7 @@ interface SpatialVoice<T> {
  * parallel dry/wet reverb, and seamless first-interaction auto-unlock.
  */
 export class PondAudioEngine {
-  public enabled = false;
+  public enabled = true;
   public userMuted = false;
   private initialized = false;
 
@@ -57,36 +58,61 @@ export class PondAudioEngine {
   private reedIdx = 0;
 
   private readonly volumes: Record<VolumeChannel, number> = {
-    master: 0.8,
+    master: 1.0,
     water: 0.85,
     nature: 0.9,
     music: 0.55,
   };
 
+  /** Starts audio by default on load; falls back gracefully if browser blocks autoplay. */
+  public async startByDefault(): Promise<boolean> {
+    if (this.userMuted) return false;
+    if (!this.initialized) {
+      this.setupGraph();
+      this.initialized = true;
+    }
+    this.enabled = true;
+    this.applyMix();
+    try {
+      if (Tone.getContext().state !== 'running') {
+        await Tone.start();
+      }
+    } catch {
+      // Browser autoplay policy blocked audio until first user gesture.
+    }
+    return this.enabled;
+  }
+
   /** Gently unlocks audio on the player's first click/key unless explicitly muted. */
   public async unlockOnFirstGesture(): Promise<boolean> {
-    if (this.initialized || this.userMuted) return this.enabled;
-    await Tone.start();
-    this.setupGraph();
-    this.initialized = true;
+    if (this.userMuted) return false;
+    if (!this.initialized) {
+      this.setupGraph();
+      this.initialized = true;
+    }
     this.enabled = true;
-    this.masterGain.gain.setValueAtTime(0, Tone.now());
-    this.masterGain.gain.rampTo(this.volumes.master, 0.85, Tone.now());
-    return true;
+    if (Tone.getContext().state !== 'running') {
+      await Tone.start();
+    }
+    this.applyMix();
+    return this.enabled;
   }
 
   public async toggle(): Promise<boolean> {
     if (!this.initialized) {
       this.userMuted = false;
-      await Tone.start();
       this.setupGraph();
       this.initialized = true;
       this.enabled = true;
+      await Tone.start();
       this.applyMix();
       return true;
     }
     this.enabled = !this.enabled;
     this.userMuted = !this.enabled;
+    if (this.enabled && Tone.getContext().state !== 'running') {
+      await Tone.start();
+    }
     this.applyMix();
     return this.enabled;
   }
@@ -107,7 +133,8 @@ export class PondAudioEngine {
   }
 
   private setupGraph(): void {
-    this.masterGain = new Tone.Gain(this.volumes.master).toDestination();
+    const limiter = new Tone.Limiter(-1).toDestination();
+    this.masterGain = new Tone.Gain(this.volumes.master * MASTER_GAIN_BOOST).connect(limiter);
 
     // Parallel dry + airy reverb wet send
     const reverb = new Tone.Reverb({ decay: 4.5, wet: 1.0 }).connect(this.masterGain);
@@ -249,7 +276,11 @@ export class PondAudioEngine {
   private applyMix(): void {
     if (!this.initialized) return;
     const now = Tone.now();
-    this.masterGain.gain.rampTo(this.enabled ? this.volumes.master : 0, 0.14, now);
+    this.masterGain.gain.rampTo(
+      this.enabled ? this.volumes.master * MASTER_GAIN_BOOST : 0,
+      0.14,
+      now,
+    );
     this.waterBus.gain.rampTo(this.volumes.water, 0.1, now);
     this.natureBus.gain.rampTo(this.volumes.nature, 0.1, now);
     this.musicBus.gain.rampTo(this.volumes.music, 0.1, now);
