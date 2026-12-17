@@ -22,7 +22,11 @@ import {
   getDriftBottleSpawnPlan,
 } from './missions';
 import { type IslandObstacle, clamp, lerp } from './rowing';
-import { createRadialGlowTexture } from './textures';
+import {
+  type BottleVisualVariant,
+  createRadialGlowTexture,
+  getBottleTexture,
+} from './textures';
 import {
   CHUNK_SIZE,
   ISO_SQUASH,
@@ -335,14 +339,103 @@ export interface MooringPierInfo {
   inSlip: boolean;
 }
 
+export type DriftBottlePickupState = 'floating' | 'lifting' | 'collected';
+
 export interface DriftBottleActor {
   id: string;
   x: number;
   z: number;
+  baseX: number;
+  baseZ: number;
   phase: number;
+  variant: BottleVisualVariant;
+  // Buoyancy & wake coupling
+  driftOx: number;
+  driftOz: number;
+  vx: number;
+  vz: number;
+  angularVel: number;
+  extraTilt: number;
+  prevBobDeriv: number;
+  glintTimer: number;
+  glintPlay: number;
+  hovered: boolean;
+  // Pickup lift state (shared with the gunwale pickup beat)
+  pickupState: DriftBottlePickupState;
+  pickupProgress: number;
+  // Five-layer waterline composite
   container: Container;
-  gfx: Graphics;
+  rig: Container;
+  shadowGfx: Graphics;
+  bottleSprite: Sprite;
+  submergedSprite: Sprite;
+  fallbackGfx: Graphics;
+  fallbackVariant: BottleVisualVariant | null;
+  upperMaskGfx: Graphics;
+  lowerMaskGfx: Graphics;
+  meniscusGfx: Graphics;
+  glintGfx: Graphics;
+  glintMaskGfx: Graphics;
+  hoverRingGfx: Graphics;
   glow: Sprite;
+}
+
+/** Maps the active pond mood/biome to sea-green daytime glass or warm lantern amber. */
+export function resolveBottleVisualVariant(
+  paletteName: string,
+  biomeId?: BiomeId,
+): BottleVisualVariant {
+  if (
+    biomeId === 'lantern_cove' ||
+    paletteName === 'Amber Dusk' ||
+    paletteName === 'Midnight Pond'
+  ) {
+    return 'amber-glass';
+  }
+  return 'sea-glass';
+}
+
+/** Coupled dual-frequency heave and its analytic derivative (rad/s amplitude units). */
+export function computeBottleHeave(
+  nowSec: number,
+  phase: number,
+): { heave: number; bobDeriv: number } {
+  return {
+    heave:
+      Math.sin(nowSec * 1.35 + phase) * 2.1 + Math.sin(nowSec * 0.62 + phase * 1.7) * 1.05,
+    bobDeriv:
+      Math.cos(nowSec * 1.35 + phase) * 1.35 * 2.1 +
+      Math.cos(nowSec * 0.62 + phase * 1.7) * 0.62 * 1.05,
+  };
+}
+
+function drawProceduralBottle(g: Graphics, variant: BottleVisualVariant): void {
+  g.clear();
+  const glass = variant === 'amber-glass' ? 0xb9864f : 0x72a99f;
+  const glassHi = variant === 'amber-glass' ? 0xe3b77a : 0xa8d3c8;
+  const glassLow = variant === 'amber-glass' ? 0x845a32 : 0x4e7d76;
+
+  // Tilted editorial glass silhouette around the waterline
+  g.roundRect(-7.5, -9, 15, 22, 5.5)
+    .fill({ color: glass, alpha: 0.92 })
+    .stroke({ width: 1.35, color: INK, join: 'round' });
+  g.moveTo(-3.2, -9)
+    .lineTo(-2.6, -15)
+    .lineTo(2.6, -15)
+    .lineTo(3.2, -9)
+    .fill({ color: glass, alpha: 0.95 })
+    .stroke({ width: 1.25, color: INK, join: 'round' });
+  // Rolled parchment scroll & twine
+  g.roundRect(-4.2, -4.2, 8.4, 13.8, 4.2)
+    .fill({ color: 0xf0e4ca, alpha: 0.94 })
+    .stroke({ width: 1.05, color: 0x6d5d48, join: 'round' });
+  g.moveTo(-4, 1.2).lineTo(4, 1.2).stroke({ width: 1.2, color: 0xb0a080, cap: 'round' });
+  // Cork + shoulder glint
+  g.roundRect(-2.7, -18.4, 5.4, 3.8, 1.4)
+    .fill({ color: 0xba8652 })
+    .stroke({ width: 1.05, color: INK });
+  g.moveTo(-4.4, -6.5).lineTo(-4.4, 5.5).stroke({ width: 1.35, color: glassHi, alpha: 0.55, cap: 'round' });
+  g.ellipse(1.6, 10.5, 5.5, 3.2).fill({ color: glassLow, alpha: 0.45 });
 }
 
 export interface PondChunk {
@@ -377,6 +470,7 @@ export interface WorldCallbacks {
   onDragonflyPerch: () => void;
   onWishLanternReclaim?: (wx: number, wz: number) => void;
   onBottleCollected?: (bottleId: string, wx: number, wz: number) => void;
+  onBottleTroughRipple?: (wx: number, wz: number) => void;
 }
 
 export class PondWorld {
@@ -427,8 +521,7 @@ export class PondWorld {
     }
     for (const ch of this.chunks.values()) {
       if (ch.driftBottle && this.collectedBottles.has(ch.driftBottle.id)) {
-        ch.driftBottle.container.destroy({ children: true });
-        ch.driftBottle.glow.destroy();
+        this.disposeDriftBottleActor(ch.driftBottle);
         ch.driftBottle = undefined;
       }
     }
@@ -887,9 +980,142 @@ export class PondWorld {
       }
     }
     if (ch.driftBottle) {
-      ch.driftBottle.container.destroy({ children: true });
-      ch.driftBottle.glow.destroy();
+      this.disposeDriftBottleActor(ch.driftBottle);
     }
+  }
+
+  private createDriftBottleActor(
+    id: string,
+    bx: number,
+    bz: number,
+    phase: number,
+    biomeId: BiomeId,
+  ): DriftBottleActor {
+    const container = new Container();
+    const shadowGfx = new Graphics();
+    const hoverRingGfx = new Graphics();
+    const meniscusGfx = new Graphics();
+    const rig = new Container();
+
+    // 2. Lower submerged hull & 3. emergent glass body wrapped in horizontal waterline masks
+    const lowerWrap = new Container();
+    const upperWrap = new Container();
+    const submergedSprite = new Sprite();
+    const bottleSprite = new Sprite();
+    for (const sprite of [submergedSprite, bottleSprite]) {
+      sprite.anchor.set(0.5, 0.55);
+    }
+    submergedSprite.alpha = 0.55;
+    lowerWrap.addChild(submergedSprite);
+    upperWrap.addChild(bottleSprite);
+
+    const upperMaskGfx = new Graphics().rect(-24, -26, 48, 29.5).fill(0xffffff);
+    const lowerMaskGfx = new Graphics().rect(-24, 3.5, 48, 24).fill(0xffffff);
+    upperWrap.mask = upperMaskGfx;
+    lowerWrap.mask = lowerMaskGfx;
+
+    // 5a. Masked diagonal specular glint layer
+    const glintWrap = new Container();
+    const glintGfx = new Graphics();
+    const glintMaskGfx = new Graphics().ellipse(0, -6, 15, 9.5).fill(0xffffff);
+    glintWrap.addChild(glintGfx, glintMaskGfx);
+    glintWrap.mask = glintMaskGfx;
+    glintWrap.visible = false;
+
+    // Procedural fallback if sprites have not loaded yet
+    const fallbackGfx = new Graphics();
+    drawProceduralBottle(fallbackGfx, 'sea-glass');
+
+    rig.addChild(lowerWrap, upperWrap, glintWrap, fallbackGfx);
+    // Waterline masks live in container-local coordinates so the water plane stays horizontal
+    container.addChild(
+      shadowGfx,
+      hoverRingGfx,
+      rig,
+      meniscusGfx,
+      upperMaskGfx,
+      lowerMaskGfx,
+    );
+    container.zIndex = Math.round(bz);
+    this.entityLayer.addChild(container);
+
+    const glow = new Sprite(this.glowPoolTex);
+    glow.anchor.set(0.5);
+    glow.blendMode = 'add';
+    glow.scale.set(0.9, 0.58);
+    glow.alpha = 0.16;
+    this.lightLayer.addChild(glow);
+
+    const variant: BottleVisualVariant =
+      biomeId === 'lantern_cove' ? 'amber-glass' : 'sea-glass';
+    const actor: DriftBottleActor = {
+      id,
+      x: bx,
+      z: bz,
+      baseX: bx,
+      baseZ: bz,
+      phase,
+      variant,
+      driftOx: 0,
+      driftOz: 0,
+      vx: 0,
+      vz: 0,
+      angularVel: 0,
+      extraTilt: 0,
+      prevBobDeriv: 0,
+      glintTimer: 1.6 + (phase % 1) * 2.8,
+      glintPlay: -1,
+      hovered: false,
+      pickupState: 'floating',
+      pickupProgress: 0,
+      container,
+      rig,
+      shadowGfx,
+      bottleSprite,
+      submergedSprite,
+      fallbackGfx,
+      fallbackVariant: null,
+      upperMaskGfx,
+      lowerMaskGfx,
+      meniscusGfx,
+      glintGfx,
+      glintMaskGfx,
+      hoverRingGfx,
+      glow,
+    };
+    this.syncDriftBottleVisual(actor);
+    return actor;
+  }
+
+  private syncDriftBottleVisual(db: DriftBottleActor): void {
+    const tex = getBottleTexture(db.variant);
+    const upperWrap = db.bottleSprite.parent;
+    const lowerWrap = db.submergedSprite.parent;
+    const hasTex = Boolean(tex);
+    if (upperWrap) upperWrap.visible = hasTex;
+    if (lowerWrap) lowerWrap.visible = hasTex;
+    db.fallbackGfx.visible = !hasTex;
+    if (tex) {
+      if (db.bottleSprite.texture !== tex) {
+        db.bottleSprite.texture = tex;
+        db.submergedSprite.texture = tex;
+        const sx = 34 / tex.width;
+        const sy = 34 / tex.height;
+        db.bottleSprite.scale.set(sx, sy);
+        db.submergedSprite.scale.set(sx, sy);
+      }
+    } else if (db.fallbackVariant !== db.variant) {
+      drawProceduralBottle(db.fallbackGfx, db.variant);
+      db.fallbackVariant = db.variant;
+    }
+  }
+
+  private disposeDriftBottleActor(db: DriftBottleActor): void {
+    if (db.bottleSprite.parent) db.bottleSprite.parent.mask = null;
+    if (db.submergedSprite.parent) db.submergedSprite.parent.mask = null;
+    if (db.glintGfx.parent) db.glintGfx.parent.mask = null;
+    db.container.destroy({ children: true });
+    db.glow.destroy();
   }
 
   private generateChunk(
@@ -1265,28 +1491,13 @@ export class PondWorld {
     if (bottlePlan && !this.collectedBottles.has(bottlePlan.bottleId)) {
       const bx = ox + (bottlePlan.x - canonicalCx * CHUNK_SIZE);
       const bz = oz + (bottlePlan.z - canonicalCz * CHUNK_SIZE);
-      const bContainer = new Container();
-      const bGfx = new Graphics();
-      bContainer.addChild(bGfx);
-      bContainer.zIndex = Math.round(bz);
-      this.entityLayer.addChild(bContainer);
-
-      const bGlow = new Sprite(this.glowPoolTex);
-      bGlow.anchor.set(0.5);
-      bGlow.blendMode = 'add';
-      bGlow.scale.set(0.9, 0.58);
-      bGlow.alpha = 0.24;
-      this.lightLayer.addChild(bGlow);
-
-      driftBottle = {
-        id: bottlePlan.bottleId,
-        x: bx,
-        z: bz,
-        phase: rng() * Math.PI * 2,
-        container: bContainer,
-        gfx: bGfx,
-        glow: bGlow,
-      };
+      driftBottle = this.createDriftBottleActor(
+        bottlePlan.bottleId,
+        bx,
+        bz,
+        rng() * Math.PI * 2,
+        biome.id,
+      );
     }
 
     return {
@@ -1461,15 +1672,15 @@ export class PondWorld {
   private collectDriftBottleActor(ch: PondChunk, cb: WorldCallbacks): void {
     const db = ch.driftBottle;
     if (!db) return;
-    const { id, x, z } = db;
+    const { id } = db;
+    const x = db.x + db.driftOx;
+    const z = db.z + db.driftOz;
     this.collectedBottles.add(id);
-    db.container.destroy({ children: true });
-    db.glow.destroy();
+    this.disposeDriftBottleActor(db);
     ch.driftBottle = undefined;
     for (const other of this.chunks.values()) {
       if (other.driftBottle?.id === id) {
-        other.driftBottle.container.destroy({ children: true });
-        other.driftBottle.glow.destroy();
+        this.disposeDriftBottleActor(other.driftBottle);
         other.driftBottle = undefined;
       }
     }
@@ -2103,43 +2314,181 @@ export class PondWorld {
 
       if (ch.driftBottle) {
         const db = ch.driftBottle;
-        const bDist = Math.hypot(boatX - db.x, boatZ - db.z);
-        if (bDist < 72) {
-          this.collectDriftBottleActor(ch, cb);
-        } else {
-          const vis = isVisible(db.x, db.z);
-          db.container.visible = vis;
-          db.glow.visible = vis;
-          if (vis) {
-            const bob = Math.sin(nowSec * 1.9 + db.phase) * 1.6;
-            const iso = worldToIso(db.x, db.z);
-            db.container.position.set(iso.x, iso.y + bob);
-            db.container.zIndex = Math.round(db.z);
-            db.glow.position.set(iso.x, iso.y - 2);
-            db.glow.tint = lanHex;
-            db.glow.alpha = (0.2 + Math.sin(nowSec * 2.5 + db.phase) * 0.08) * lanternGlowMul;
+        if (db.pickupState === 'collected') {
+          db.container.visible = false;
+          db.glow.visible = false;
+          continue;
+        }
 
-            const dg = db.gfx;
-            dg.clear();
-            dg.ellipse(0, 2.5, 13, 6.2).stroke({
-              width: 0.95,
-              color: rippleHex,
-              alpha: 0.38 + Math.sin(nowSec * 2.2 + db.phase) * 0.12,
-            });
-            // Tilted sea-glass bottle with rolled parchment & cork
-            dg.moveTo(-7, 2)
-              .lineTo(4, -5.5)
-              .lineTo(8, -2.5)
-              .lineTo(-3, 5.5)
-              .closePath()
-              .fill({ color: 0x6ea69e, alpha: 0.85 })
-              .stroke({ width: 1.15, color: INK, join: 'round' });
-            dg.moveTo(-3.5, 1.8)
-              .lineTo(2.5, -2.2)
-              .stroke({ width: 2.3, color: 0xf0e4ca, cap: 'round' });
-            dg.circle(7, -4.5, 2.0).fill(0xb98552).stroke({ width: 0.95, color: INK });
+        const amber = resolveBottleVisualVariant(palette.name, ch.biomeId) === 'amber-glass';
+        if ((db.variant === 'amber-glass') !== amber) {
+          db.variant = amber ? 'amber-glass' : 'sea-glass';
+        }
+        this.syncDriftBottleVisual(db);
+
+        // Coupled spring-pocket drift + boat-wake impulse coupling
+        if (db.pickupState === 'floating') {
+          const curBottleX = db.x + db.driftOx;
+          const curBottleZ = db.z + db.driftOz;
+          const relX = curBottleX - boatX;
+          const relZ = curBottleZ - boatZ;
+          const dist = Math.hypot(relX, relZ);
+          const boatSpd = Math.hypot(boatVx, boatVz);
+          if (dist > 0.5 && dist < 150 && boatSpd > 0.5) {
+            const w = Math.max(0, 1 - dist / 150);
+            const nx = relX / dist;
+            const nz = relZ / dist;
+            db.vx += nx * w * boatSpd * 0.18 * dt;
+            db.vz += nz * w * boatSpd * 0.18 * dt;
+            const cross = boatVx * relZ - boatVz * relX;
+            const crossSign = cross >= 0 ? 1 : -1;
+            db.angularVel += crossSign * w * boatSpd * 0.02 * dt;
+          }
+          // Soft spring-back toward its quiet pocket of water (k = 0.45)
+          db.vx += -db.driftOx * 0.45 * dt;
+          db.vz += -db.driftOz * 0.45 * dt;
+          db.angularVel += -db.extraTilt * 0.9 * dt;
+          const damping = Math.pow(0.92, Math.min(dt, 0.05) * 60);
+          db.vx *= damping;
+          db.vz *= damping;
+          db.angularVel *= damping;
+          db.driftOx += db.vx * dt;
+          db.driftOz += db.vz * dt;
+          db.extraTilt = clamp(db.extraTilt + db.angularVel * dt, -0.3, 0.3);
+
+          // Clamp to a calm drift pocket and keep clear of solid shoals
+          const driftLen = Math.hypot(db.driftOx, db.driftOz);
+          if (driftLen > 44) {
+            const k = 44 / driftLen;
+            db.driftOx *= k;
+            db.driftOz *= k;
+            db.vx *= 0.5;
+            db.vz *= 0.5;
+          }
+          if (driftLen > 0.01 || Math.abs(db.vx) > 0.01 || Math.abs(db.vz) > 0.01) {
+            const bxNow = db.x + db.driftOx;
+            const bzNow = db.z + db.driftOz;
+            for (const otherChunk of this.chunks.values()) {
+              for (const isl of otherChunk.islands) {
+                const diX = bxNow - isl.x;
+                const diZ = bzNow - isl.z;
+                const di = Math.hypot(diX, diZ);
+                const minClear = isl.r + 16;
+                if (di < minClear && di > 0.01) {
+                  const push = minClear - di;
+                  db.driftOx += (diX / di) * push;
+                  db.driftOz += (diZ / di) * push;
+                  db.vx *= 0.5;
+                  db.vz *= 0.5;
+                }
+              }
+            }
           }
         }
+
+        const { heave, bobDeriv } = computeBottleHeave(nowSec, db.phase);
+        const curX = db.x + db.driftOx;
+        const curZ = db.z + db.driftOz;
+        const vis = isVisible(curX, curZ);
+        db.container.visible = vis;
+        db.glow.visible = vis;
+        if (!vis) {
+          db.prevBobDeriv = bobDeriv;
+          continue;
+        }
+
+        if (db.pickupState === 'floating' && db.prevBobDeriv < 0 && bobDeriv >= 0) {
+          cb.onBottleTroughRipple?.(curX, curZ);
+        }
+        db.prevBobDeriv = bobDeriv;
+
+        const iso = worldToIso(curX, curZ);
+        db.container.position.set(iso.x, iso.y);
+        db.container.zIndex = Math.round(curZ);
+
+        // 1. Submerged shadow + refraction tint swaying out-of-phase with the bob
+        const shadowGfx = db.shadowGfx;
+        shadowGfx.clear();
+        const shadowSway = Math.sin(nowSec * 1.35 + db.phase + 0.65) * 1.5;
+        shadowGfx
+          .ellipse(
+            4 + shadowSway * 0.65,
+            5 + Math.cos(nowSec * 1.05 + db.phase + 0.65) * 1.1,
+            13.5,
+            13.5 * 0.44,
+          )
+          .fill({ color: mixColor(0x0b181d, palette.water, 0.35), alpha: 0.22 });
+        shadowGfx
+          .ellipse(4.4 + shadowSway * 0.3, 4.4, 9.2, 9.2 * 0.37)
+          .fill({ color: rgbToHex(palette.patchDark), alpha: 0.2 });
+
+        // Hover cue: slow-breathing warm ripple ring
+        const hoverGfx = db.hoverRingGfx;
+        hoverGfx.clear();
+        if (db.hovered && db.pickupState === 'floating') {
+          const ringR = 17 + Math.sin(nowSec * 2.6) * 2;
+          const ringColor = mixColor(lanHex, [244, 234, 212], 0.35);
+          hoverGfx.ellipse(0, 2.5, ringR, ringR * ISO_SQUASH).stroke({
+            width: 1.3,
+            color: ringColor,
+            alpha: 0.42,
+            cap: 'round',
+          });
+        }
+
+        // 2/3/5. Bottle rig: heave + wave derivative pitch + damped wake roll
+        db.rig.position.set(0, heave);
+        const baseTilt = 0.54 + Math.sin(db.phase * 0.7) * 0.045;
+        db.rig.rotation = baseTilt + bobDeriv * 0.048 + db.extraTilt;
+        const lightTint = mixColor(0xffffff, palette.lanternGlow, 0.15);
+        db.bottleSprite.tint = lightTint;
+        db.submergedSprite.tint = mixColor(0xffffff, palette.water, 0.68);
+        db.submergedSprite.alpha = 0.55;
+
+        // 4. Delicate foam meniscus arc lapping the glass-water intersection
+        const mg = db.meniscusGfx;
+        mg.clear();
+        const waterlineY = 3.5 + Math.sin(nowSec * 1.8 + db.phase) * 0.45;
+        const meniscusColor = mixColor(rippleHex, [244, 239, 226], 0.5);
+        mg.moveTo(-12.5, waterlineY)
+          .quadraticCurveTo(0, waterlineY + 4.0, 12.5, waterlineY)
+          .stroke({ width: 1.1, color: meniscusColor, alpha: 0.56, cap: 'round' });
+        mg.moveTo(-8.5, waterlineY + 0.35)
+          .quadraticCurveTo(-4.5, waterlineY + 2.3, -0.5, waterlineY + 2.75)
+          .stroke({ width: 0.72, color: 0xf4efe2, alpha: 0.34, cap: 'round' });
+
+        // 5b. Periodic diagonal specular glint sweep over the upper glass shoulder
+        const glintWrap = db.glintGfx.parent;
+        if (db.glintPlay >= 0) {
+          db.glintPlay += dt;
+          const gp = db.glintPlay / 0.85;
+          if (gp >= 1) {
+            db.glintPlay = -1;
+            db.glintTimer = 4.5 + Math.random() * 2.0;
+            db.glintGfx.clear();
+            if (glintWrap) glintWrap.visible = false;
+          } else {
+            if (glintWrap) glintWrap.visible = true;
+            const gx = lerp(-15, 15, gp);
+            const ga = Math.sin(gp * Math.PI) * 0.45;
+            db.glintGfx.clear();
+            db.glintGfx
+              .poly([gx - 2.8, -20, gx + 2.4, -20, gx + 8.2, 4, gx + 3.0, 4])
+              .fill({ color: 0xfff9ec, alpha: ga });
+          }
+        } else {
+          db.glintTimer -= dt;
+          if (db.glintTimer <= 0) {
+            db.glintPlay = 0;
+          }
+        }
+
+        // Soft radial aura following the water surface
+        db.glow.position.set(iso.x, iso.y - 2 + heave * 0.25);
+        db.glow.tint = lanHex;
+        db.glow.alpha =
+          ((db.hovered ? 0.22 : 0.14) + Math.sin(nowSec * 2.2 + db.phase) * 0.04) *
+          lanternGlowMul;
       }
     }
 

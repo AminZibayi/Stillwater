@@ -49,6 +49,7 @@ import {
 import { addUnique, loadSave, resetSave, saveState } from './persistence';
 import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
 import { DIURNAL_INTERVALS, type DiurnalPace, ScenarioDirector } from './scenarios';
+import { preloadBottleTextures } from './textures';
 import {
   CHUNK_SIZE,
   THEMES,
@@ -82,8 +83,9 @@ async function bootstrap(): Promise<void> {
   });
   host.appendChild(app.canvas);
 
-  // Initialize Rust-compiled Rapier2D WASM physics
+  // Initialize Rust-compiled Rapier2D WASM physics & preload bottle art (falls back to procedural)
   await RAPIER.init();
+  await preloadBottleTextures();
   const physicsWorld = new RAPIER.World({ x: 0, y: 0 });
 
   // Core game systems & persisted journey state
@@ -311,6 +313,14 @@ async function bootstrap(): Promise<void> {
       if (boat.startLanternReclaim(lx, lz)) {
         vfx.spawnRipple(lx, lz, 32, 1.1, 1.2, 0.65, rgbToHex(palette.lanternGlow));
       }
+    },
+    onBottleTroughRipple: (wx, wz) => {
+      vfx.spawnSoftWaterRing(wx, wz, {
+        startRadius: 10,
+        endRadius: 32,
+        duration: 2.2,
+        maxAlpha: 0.28,
+      });
     },
     onBottleCollected: (bottleId, wx, wz) => {
       const col = missionController.collectBottle(save, bottleId);

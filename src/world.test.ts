@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD_SIZE_X, WORLD_SIZE_Z } from './biomes';
-import { BOATHOUSE_LAYOUT, SIGNATURE_PROP_PHYSICS, resolveChunkTopology } from './world';
+import {
+  BOATHOUSE_LAYOUT,
+  SIGNATURE_PROP_PHYSICS,
+  computeBottleHeave,
+  resolveBottleVisualVariant,
+  resolveChunkTopology,
+} from './world';
 
 const BOAT_RADIUS = 34;
 
@@ -74,5 +80,25 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
     expect(southEdge.canonKey).toBe('-1,2');
     expect(northEdge.biome.id).toBe(southEdge.biome.id);
     expect(northEdge.lanternPos.z + WORLD_SIZE_Z).toBeCloseTo(southEdge.lanternPos.z, 4);
+  });
+});
+
+describe('Drift-Bottle Visual Mood & Harmonic Buoyancy Contracts', () => {
+  it('selects sea-glass for daytime moods and amber glass for dusk/midnight or Lantern Cove', () => {
+    expect(resolveBottleVisualVariant('Misty Dawn', 'whispering_reeds')).toBe('sea-glass');
+    expect(resolveBottleVisualVariant('Jade Shallows', 'lotus_basin')).toBe('sea-glass');
+    expect(resolveBottleVisualVariant('Amber Dusk', 'lotus_basin')).toBe('amber-glass');
+    expect(resolveBottleVisualVariant('Midnight Pond', 'lotus_basin')).toBe('amber-glass');
+    expect(resolveBottleVisualVariant('Misty Dawn', 'lantern_cove')).toBe('amber-glass');
+  });
+
+  it('provides coupled dual-frequency heave with a matching analytic derivative', () => {
+    const phase = 1.37;
+    const t0 = 2.2;
+    const h0 = computeBottleHeave(t0, phase).heave;
+    const h1 = computeBottleHeave(t0 + 0.001, phase).heave;
+    const deriv = computeBottleHeave(t0, phase).bobDeriv;
+    expect(Math.abs((h1 - h0) / 0.001 - deriv)).toBeLessThan(0.02);
+    expect(Math.abs(h0)).toBeLessThanOrEqual(3.151);
   });
 });

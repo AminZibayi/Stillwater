@@ -26,6 +26,25 @@ interface Ripple {
   colorOverride?: number;
 }
 
+export interface SoftWaterRingOptions {
+  startRadius?: number;
+  endRadius?: number;
+  duration?: number;
+  maxAlpha?: number;
+  color?: number;
+}
+
+interface SoftWaterRing {
+  x: number;
+  z: number;
+  age: number;
+  duration: number;
+  startRadius: number;
+  endRadius: number;
+  maxAlpha: number;
+  color?: number;
+}
+
 interface Droplet {
   x: number;
   z: number;
@@ -108,6 +127,7 @@ export class PondVfx {
   private readonly glowTex: Texture;
 
   private readonly ripples: Ripple[] = [];
+  private readonly softRings: SoftWaterRing[] = [];
   private readonly droplets: Droplet[] = [];
   private readonly eddies: Eddy[] = [];
   private readonly petals: FloatingPetal[] = [];
@@ -202,6 +222,25 @@ export class PondVfx {
   ): void {
     this.ripples.push({ x, z, r: 4, maxR, age: 0, maxAge, width, alpha, colorOverride });
     if (this.ripples.length > 120) this.ripples.shift();
+  }
+
+  /** Single soft-stroked isometric water ring (trough ripples, hover confirmations, pickup splashes). */
+  public spawnSoftWaterRing(
+    x: number,
+    z: number,
+    options: SoftWaterRingOptions = {},
+  ): void {
+    this.softRings.push({
+      x,
+      z,
+      age: 0,
+      duration: Math.max(0.1, options.duration ?? 2.2),
+      startRadius: Math.max(0.5, options.startRadius ?? 10),
+      endRadius: Math.max(1, options.endRadius ?? 32),
+      maxAlpha: clamp(options.maxAlpha ?? 0.28, 0, 1),
+      color: options.color,
+    });
+    if (this.softRings.length > 72) this.softRings.shift();
   }
 
   public spawnBladeSplash(
@@ -303,6 +342,10 @@ export class PondVfx {
     for (const rp of this.ripples) {
       rp.x += shiftX;
       rp.z += shiftZ;
+    }
+    for (const sr of this.softRings) {
+      sr.x += shiftX;
+      sr.z += shiftZ;
     }
     for (const dr of this.droplets) {
       dr.x += shiftX;
@@ -411,6 +454,26 @@ export class PondVfx {
         width: rp.width * (1 - p * 0.45),
         color: rp.colorOverride ?? rippleHex,
         alpha: rp.alpha * (1 - p),
+      });
+    }
+
+    // 3.5 Soft single-stroke water rings (cubic ease-out expansion, gentle alpha decay)
+    for (let i = this.softRings.length - 1; i >= 0; i--) {
+      const ring = this.softRings[i];
+      ring.age += dt;
+      if (ring.age >= ring.duration) {
+        this.softRings.splice(i, 1);
+        continue;
+      }
+      const p = clamp(ring.age / ring.duration, 0, 1);
+      const ease = 1 - (1 - p) ** 3;
+      const radius = lerp(ring.startRadius, ring.endRadius, ease);
+      const iso = worldToIso(ring.x, ring.z);
+      const fade = (1 - p) ** 1.6;
+      ug.ellipse(iso.x, iso.y, radius, radius * ISO_SQUASH).stroke({
+        width: lerp(1.0, 0.4, p),
+        color: ring.color ?? rippleHex,
+        alpha: ring.maxAlpha * fade,
       });
     }
 
