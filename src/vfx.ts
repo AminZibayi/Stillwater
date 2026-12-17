@@ -1,4 +1,4 @@
-import { Container, Graphics, Particle, ParticleContainer, type Texture } from 'pixi.js';
+import { Assets, Container, Graphics, Particle, ParticleContainer, Sprite, Texture } from 'pixi.js';
 import { toroidalDeltaX, toroidalDeltaZ } from './biomes';
 import { clamp, lerp } from './rowing';
 import { createRadialGlowTexture } from './textures';
@@ -106,6 +106,20 @@ interface FireflySlot {
   driftFreq: number;
 }
 
+interface WaterStampReflection {
+  id: string;
+  wx: number;
+  wz: number;
+  age: number;
+  duration: number;
+  sprite: Sprite;
+  baseScaleX: number;
+  baseScaleY: number;
+  sized: boolean;
+  handoffFired: boolean;
+  onHandoff: (wx: number, wz: number) => void;
+}
+
 /**
  * Quiet, editorial fluid VFX engine:
  * - Delicate tapering curved crescent wake ripples (no harsh continuous rails)
@@ -122,6 +136,8 @@ export class PondVfx {
 
   private readonly shimmerGfx = new Graphics();
   private readonly underGfx = new Graphics();
+  private readonly waterStampGfx = new Graphics();
+  private readonly waterStampLayer = new Container();
   private readonly overGfx = new Graphics();
   private readonly screenRainGfx = new Graphics();
   private readonly fireflyLayer: ParticleContainer;
@@ -129,6 +145,7 @@ export class PondVfx {
 
   private readonly ripples: Ripple[] = [];
   private readonly softRings: SoftWaterRing[] = [];
+  private readonly waterStampReflections: WaterStampReflection[] = [];
   private readonly droplets: Droplet[] = [];
   private readonly eddies: Eddy[] = [];
   private readonly petals: FloatingPetal[] = [];
@@ -144,6 +161,7 @@ export class PondVfx {
   constructor() {
     this.shimmerLayer.addChild(this.shimmerGfx);
     this.underLayer.addChild(this.underGfx);
+    this.underLayer.addChild(this.waterStampGfx, this.waterStampLayer);
     this.overLayer.addChild(this.overGfx);
     this.screenRainLayer.addChild(this.screenRainGfx);
 
@@ -223,6 +241,51 @@ export class PondVfx {
   ): void {
     this.ripples.push({ x, z, r: 4, maxR, age: 0, maxAge, width, alpha, colorOverride });
     if (this.ripples.length > 120) this.ripples.shift();
+  }
+
+  /** Adds a stamp-shaped golden reflection beneath the boat, then hands it to the HUD. */
+  public spawnWaterStampReflection(
+    id: string,
+    assetPath: string,
+    wx: number,
+    wz: number,
+    tint: number,
+    onHandoff: (wx: number, wz: number) => void,
+  ): void {
+    const sprite = new Sprite();
+    sprite.anchor.set(0.5);
+    sprite.alpha = 0;
+    sprite.tint = tint;
+    this.waterStampLayer.addChild(sprite);
+    const reflection: WaterStampReflection = {
+      id,
+      wx,
+      wz,
+      age: 0,
+      duration: 1.85,
+      sprite,
+      // Stamp art loads asynchronously; base scales resolve once the texture arrives.
+      baseScaleX: 0,
+      baseScaleY: 0,
+      sized: false,
+      handoffFired: false,
+      onHandoff,
+    };
+    void Assets.load<Texture>(assetPath)
+      .then((tex) => {
+        if (tex && this.waterStampReflections.includes(reflection)) {
+          sprite.texture = tex;
+          reflection.sized = false;
+        }
+      })
+      .catch(() => {
+        // Missing stamp art degrades to the golden ring alone; ritual timing is unaffected.
+      });
+    this.waterStampReflections.push(reflection);
+    while (this.waterStampReflections.length > 4) {
+      const oldest = this.waterStampReflections.shift();
+      if (oldest) this.waterStampLayer.removeChild(oldest.sprite);
+    }
   }
 
   /** Single soft-stroked isometric water ring (trough ripples, hover confirmations, pickup splashes). */
@@ -372,6 +435,10 @@ export class PondVfx {
       rp.x += shiftX;
       rp.z += shiftZ;
     }
+    for (const stamp of this.waterStampReflections) {
+      stamp.wx += shiftX;
+      stamp.wz += shiftZ;
+    }
     for (const sr of this.softRings) {
       sr.x += shiftX;
       sr.z += shiftZ;
@@ -447,6 +514,51 @@ export class PondVfx {
 
     const ug = this.underGfx;
     ug.clear();
+    this.waterStampGfx.clear();
+    for (let i = this.waterStampReflections.length - 1; i >= 0; i--) {
+      const stamp = this.waterStampReflections[i];
+      stamp.age = Math.min(stamp.duration, stamp.age + dt);
+      if (stamp.age >= stamp.duration) {
+        this.waterStampLayer.removeChild(stamp.sprite);
+        this.waterStampReflections.splice(i, 1);
+        continue;
+      }
+
+      const iso = worldToIso(stamp.wx, stamp.wz);
+      const tex = stamp.sprite.texture;
+      if (!stamp.sized && tex.width > 4) {
+        stamp.baseScaleX = 76 / tex.width;
+        stamp.baseScaleY = (76 * ISO_SQUASH) / tex.height;
+        stamp.sized = true;
+      }
+      const bloom = clamp(stamp.age / 0.45, 0, 1);
+      const lift = clamp((stamp.age - 1.55) / 0.3, 0, 1);
+      const holdAlpha = 0.58 * Math.min(bloom, 1 - lift);
+      stamp.sprite.position.set(iso.x, iso.y);
+      stamp.sprite.alpha = holdAlpha;
+      stamp.sprite.scale.set(
+        stamp.baseScaleX * (1 + Math.sin(stamp.age * 3.2) * 0.035) * (1 - lift * 0.75),
+        stamp.baseScaleY * (1 + Math.cos(stamp.age * 2.8) * 0.04) * (1 - lift * 0.75),
+      );
+      stamp.sprite.skew.x = Math.sin(stamp.age * 2.4) * 0.04;
+
+      const ringAge = stamp.age - 0.45;
+      for (let ring = 0; ring < 2; ring++) {
+        const p = clamp((ringAge - ring * 0.16) / 1.1, 0, 1);
+        if (ringAge < ring * 0.16 || p >= 1) continue;
+        const radius = 18 + p * 40;
+        this.waterStampGfx.ellipse(iso.x, iso.y, radius, radius * ISO_SQUASH).stroke({
+          width: 1.05 - p * 0.45,
+          color: 0xe8c98a,
+          alpha: 0.3 * (1 - p),
+        });
+      }
+
+      if (!stamp.handoffFired && stamp.age >= 1.55) {
+        stamp.handoffFired = true;
+        stamp.onHandoff(stamp.wx, stamp.wz);
+      }
+    }
 
     for (let i = 0; i < this.wake.length; i++) {
       const w = this.wake[i];

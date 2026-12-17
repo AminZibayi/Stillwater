@@ -690,6 +690,23 @@ export class PondAudioEngine {
     v.synth.triggerAttackRelease(CHORD_SWELL_NOTES, 2.4, Tone.now(), 0.65);
   }
 
+  /** Soft D5+A5 harmonic dyad shimmer when a stamp watermark blooms on the water. */
+  public playWaterStampShimmer(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const v = this.chimePool[this.chimeIdx++ % this.chimePool.length];
+    this.positionPanner(v.panner, wx, wz);
+    v.notes2[0] = Tone.Frequency('D5').toFrequency();
+    v.notes2[1] = Tone.Frequency('A5').toFrequency();
+    v.synth.triggerAttackRelease(v.notes2, 1.02, Tone.now(), 0.12);
+  }
+
+  /** Short paper-air brush + muted wooden thump when the mote tucks into the Journal. */
+  public playJournalTuck(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    this.playPaperBrush(wx, wz);
+    this.playWoodBump(wx, wz, 0.5);
+  }
+
   public playSplash(wx: number, wz: number): void {
     if (!this.initialized || !this.enabled) return;
     const v = this.splashPool[this.splashIdx++ % this.splashPool.length];

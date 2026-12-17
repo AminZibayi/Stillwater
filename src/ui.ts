@@ -46,6 +46,7 @@ export interface HudCallbacks {
   onSelectCraft?: (craft: CraftType) => void;
   onOpenBottleLetter?: () => void;
   onCloseBottleLetter?: () => void;
+  onStartInkPressRitual?: () => void;
 }
 
 export interface PondJournalStats {
@@ -59,6 +60,23 @@ export interface MooringPierStatus {
   kind: 'boathouse' | 'outpost';
   biomeId: BiomeId;
 }
+
+export type UnlockRitualStyle = 'water-reflection' | 'ink-press';
+
+export interface UnlockRitualPayload {
+  id: string;
+  style: UnlockRitualStyle;
+  title: string;
+  subtitle?: string;
+  stampAssetPath: string;
+  worldAnchor?: { x: number; z: number };
+  journalTab?: 'sightings' | 'stamps' | 'wardrobe';
+}
+
+type UnlockRitualTask = {
+  payload: UnlockRitualPayload;
+  start: (handoff: (screenX: number, screenY: number) => void) => void;
+};
 
 interface GuideEntry {
   label: () => string;
@@ -133,6 +151,7 @@ export class HudController {
   private readonly muteTip = document.getElementById('muteTip') as HTMLElement;
   private readonly settingsBtn = document.getElementById('settingsBtn') as HTMLButtonElement;
   private readonly journalBtn = document.getElementById('journalBtn') as HTMLButtonElement;
+  private readonly journalUnreadPip = document.createElement('span');
   private readonly helpBtn = document.getElementById('helpBtn') as HTMLButtonElement;
   private readonly zenBtn = document.getElementById('zenBtn') as HTMLButtonElement;
   private readonly settingsDrawer = document.getElementById('settingsDrawer') as HTMLElement;
@@ -204,8 +223,14 @@ export class HudController {
   private audioOn = true;
   private isTouchDevice = false;
   private coarsePointerQuery: MediaQueryList | null = null;
+  private readonly unlockQueue: UnlockRitualTask[] = [];
+  private unlockRitualActive = false;
+  private unlockPumpTimer = 0;
 
   constructor(private readonly cb: HudCallbacks) {
+    this.journalUnreadPip.className = 'journal-unread-pip hidden';
+    this.journalUnreadPip.setAttribute('aria-hidden', 'true');
+    this.journalBtn.appendChild(this.journalUnreadPip);
     this.detectPointerMode();
     this.chartMapImg.alt = m.journal_chart_alt();
     this.wireControls();
@@ -683,8 +708,148 @@ export class HudController {
     const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350;
     this.letterCloseTimer = window.setTimeout(() => {
       this.bottleLetterBackdrop.classList.remove('is-closing');
+      this.scheduleUnlockRitualPump();
     }, duration);
     return true;
+  }
+
+  public enqueueUnlockRitual(
+    payload: UnlockRitualPayload,
+    start: (handoff: (screenX: number, screenY: number) => void) => void,
+  ): void {
+    this.unlockQueue.push({ payload, start });
+    this.scheduleUnlockRitualPump();
+  }
+
+  private scheduleUnlockRitualPump(): void {
+    window.clearTimeout(this.unlockPumpTimer);
+    this.unlockPumpTimer = window.setTimeout(() => this.pumpUnlockRitualQueue(), 0);
+  }
+
+  private pumpUnlockRitualQueue(): void {
+    if (this.unlockRitualActive || this.unlockQueue.length === 0 || this.isOverlayOpen()) return;
+    const task = this.unlockQueue.shift();
+    if (!task) return;
+    this.unlockRitualActive = true;
+    let completed = false;
+    const complete = (): void => {
+      if (completed) return;
+      completed = true;
+      this.unlockRitualActive = false;
+      this.scheduleUnlockRitualPump();
+    };
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.showReducedMotionUnlock(task.payload, complete);
+    } else if (task.payload.style === 'ink-press') {
+      this.cb.onStartInkPressRitual?.();
+      this.playInkPressRitual(task.payload, complete);
+    } else {
+      task.start((screenX, screenY) =>
+        this.animateWaterStampFlight(task.payload, screenX, screenY, complete),
+      );
+    }
+  }
+
+  private showReducedMotionUnlock(payload: UnlockRitualPayload, complete: () => void): void {
+    this.presentUnlockReceipt(payload);
+    window.setTimeout(complete, 1800);
+  }
+
+  private playInkPressRitual(payload: UnlockRitualPayload, complete: () => void): void {
+    const slip = document.createElement('button');
+    slip.type = 'button';
+    slip.className = 'stamp-ink-slip';
+    slip.setAttribute('aria-label', payload.title);
+    const stamp = document.createElement('img');
+    stamp.src = payload.stampAssetPath;
+    stamp.alt = '';
+    const title = document.createElement('span');
+    title.textContent = payload.title;
+    const subtitle = document.createElement('small');
+    subtitle.textContent = payload.subtitle ?? '';
+    slip.append(stamp, title, subtitle);
+    document.body.appendChild(slip);
+
+    let dismissed = false;
+    const removeSlip = (): void => {
+      if (dismissed) return;
+      dismissed = true;
+      window.clearTimeout(arcTimer);
+      slip.remove();
+    };
+    const openJournal = (): void => {
+      removeSlip();
+      this.toggleJournal(true);
+      if (payload.journalTab) {
+        const tab = payload.journalTab === 'stamps' ? 'postcards' : 'notes';
+        document.querySelector<HTMLButtonElement>(`.journal-tab[data-tab="${tab}"]`)?.click();
+      }
+      complete();
+    };
+    slip.addEventListener('click', openJournal);
+    const arcTimer = window.setTimeout(() => {
+      if (dismissed) return;
+      const rect = slip.getBoundingClientRect();
+      removeSlip();
+      this.animateWaterStampFlight(
+        payload,
+        rect.left + rect.width * 0.5,
+        rect.top + rect.height * 0.5,
+        complete,
+      );
+    }, 2250);
+    window.setTimeout(() => slip.classList.add('is-pressed'), 450);
+  }
+
+  private animateWaterStampFlight(
+    payload: UnlockRitualPayload,
+    startX: number,
+    startY: number,
+    complete: () => void,
+  ): void {
+    const mote = document.createElement('div');
+    mote.className = 'water-stamp-mote';
+    mote.setAttribute('aria-hidden', 'true');
+    const image = document.createElement('img');
+    image.src = payload.stampAssetPath;
+    image.alt = '';
+    mote.appendChild(image);
+    document.body.appendChild(mote);
+
+    const targetRect = this.journalBtn.getBoundingClientRect();
+    const p0 = { x: startX, y: startY };
+    const p2 = { x: targetRect.left + targetRect.width / 2, y: targetRect.top + targetRect.height / 2 };
+    const p1 = { x: (p0.x + p2.x) / 2, y: Math.min(p0.y, p2.y) - 90 };
+    const startedAt = performance.now();
+    const duration = 600;
+    const tick = (now: number): void => {
+      const t = Math.min(1, (now - startedAt) / duration);
+      const eased = t < 0.5 ? 4 * t ** 3 : 1 - ((-2 * t + 2) ** 3) / 2;
+      const u = 1 - eased;
+      const x = u * u * p0.x + 2 * u * eased * p1.x + eased * eased * p2.x;
+      const y = u * u * p0.y + 2 * u * eased * p1.y + eased * eased * p2.y;
+      mote.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(${1 - eased * 0.72})`;
+      mote.style.opacity = String(1 - eased * 0.18);
+      if (t < 1) {
+        requestAnimationFrame(tick);
+      } else {
+        mote.remove();
+        this.presentUnlockReceipt(payload);
+        window.setTimeout(complete, 220);
+      }
+    };
+    mote.style.transform = `translate3d(${startX}px, ${startY}px, 0) translate(-50%, -50%)`;
+    requestAnimationFrame(tick);
+  }
+
+  private presentUnlockReceipt(payload: UnlockRitualPayload): void {
+    this.journalUnreadPip.classList.remove('hidden');
+    this.journalBtn.classList.remove('journal-btn--received');
+    void this.journalBtn.offsetWidth;
+    this.journalBtn.classList.add('journal-btn--received');
+    this.showDiscovery(m.hud_unlock_stamp_recorded({ name: payload.title }));
+    window.setTimeout(() => this.journalBtn.classList.remove('journal-btn--received'), 680);
   }
 
   public toggleJournal(force?: boolean): void {
@@ -694,8 +859,10 @@ export class HudController {
       this.journalDrawer.classList.remove('open');
       this.journalBtn.classList.remove('active');
       this.journalBtn.setAttribute('aria-expanded', 'false');
+      this.scheduleUnlockRitualPump();
       return;
     }
+    this.journalUnreadPip.classList.add('hidden');
     this.closeDrawers();
     if (this.latestSave) this.renderJournal(this.latestSave);
     this.journalBackdrop?.classList.add('open');
@@ -1275,6 +1442,7 @@ export class HudController {
     this.journalBtn.setAttribute('aria-expanded', 'false');
     this.mooringPill.setAttribute('aria-expanded', 'false');
     this.cb.onClearPreviewCosmetics?.();
+    this.scheduleUnlockRitualPump();
   }
 
   public toggleZen(force?: boolean): void {

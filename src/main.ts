@@ -64,7 +64,7 @@ import {
   rgbToHex,
   worldToIso,
 } from './theme';
-import { HudController, type PondJournalStats } from './ui';
+import { HudController, type PondJournalStats, type UnlockRitualPayload } from './ui';
 import { PondVfx } from './vfx';
 import { WaterSurfaceFilter } from './waterShader';
 import { PondWorld, type WorldCallbacks } from './world';
@@ -190,6 +190,41 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  let unlockRitualSerial = 0;
+  const queueUnlockRitual = (
+    ritual: Omit<UnlockRitualPayload, 'id'>,
+  ): void => {
+    const payload: UnlockRitualPayload = {
+      ...ritual,
+      id: `unlock-${++unlockRitualSerial}`,
+    };
+    hud.enqueueUnlockRitual(payload, (handoff) => {
+      const anchor = payload.worldAnchor;
+      if (payload.style !== 'water-reflection' || !anchor) return;
+      audio.playWaterStampShimmer(anchor.x, anchor.z);
+      vfx.spawnWaterStampReflection(
+        payload.id,
+        payload.stampAssetPath,
+        anchor.x,
+        anchor.z,
+        rgbToHex(palette.lanternGlow),
+        (wx, wz) => {
+          window.setTimeout(() => {
+            const iso = worldToIso(wx, wz);
+            const rect = app.canvas.getBoundingClientRect();
+            const screenX = worldRoot.position.x + iso.x;
+            const screenY = worldRoot.position.y + iso.y;
+            audio.playJournalTuck(wx, wz);
+            handoff(
+              rect.left + (screenX * rect.width) / app.screen.width,
+              rect.top + (screenY * rect.height) / app.screen.height,
+            );
+          }, 300);
+        },
+      );
+    });
+  };
+
   const handleMissionResult = (res: MissionEventResult, wx: number, wz: number): void => {
     const anyProgressed =
       res.completedRituals.length > 0 ||
@@ -202,22 +237,42 @@ async function bootstrap(): Promise<void> {
       vfx.spawnGoldenPetals(wx, wz);
     }
 
+    const ritualAnchor = {
+      x: boat.x + Math.cos(boat.facingVisual) * 68,
+      z: boat.z + Math.sin(boat.facingVisual) * 68,
+    };
+    if (res.completedBottles.length > 0) {
+      const b = DRIFT_BOTTLE_CATALOG.find((item) => item.id === res.completedBottles[0]);
+      if (b) {
+        queueUnlockRitual({
+          style: 'water-reflection',
+          title: getBottleCopy(b.id).stampName,
+          subtitle: m.hud_discovery_stamp_earned_generic(),
+          stampAssetPath: b.stampImage,
+          worldAnchor: ritualAnchor,
+          journalTab: 'stamps',
+        });
+      }
+    }
     if (res.unlockedChimes.length > 0) {
       const c = getChimeTimbre(res.unlockedChimes[0]);
-      hud.showDiscovery(
-        m.hud_discovery_chime_unlocked({
+      queueUnlockRitual({
+        style: 'ink-press',
+        title: c ? getChimeCopy(c.id).name : res.unlockedChimes[0],
+        subtitle: m.hud_discovery_chime_unlocked({
           name: c ? getChimeCopy(c.id).name : res.unlockedChimes[0],
         }),
-      );
-    } else if (res.completedBottles.length > 0) {
-      const b = DRIFT_BOTTLE_CATALOG.find((item) => item.id === res.completedBottles[0]);
-      hud.showDiscovery(
-        b
-          ? m.hud_discovery_stamp_earned({ name: getBottleCopy(b.id).stampName })
-          : m.hud_discovery_stamp_earned_generic(),
-      );
+        stampAssetPath: DRIFT_BOTTLE_CATALOG[0].stampImage,
+        journalTab: 'wardrobe',
+      });
     } else if (res.completedRituals.length > 0) {
-      hud.showDiscovery(m.hud_discovery_ritual({ name: getRitualTitle(res.completedRituals[0]) }));
+      queueUnlockRitual({
+        style: 'ink-press',
+        title: getRitualTitle(res.completedRituals[0]),
+        stampAssetPath: DRIFT_BOTTLE_CATALOG[0].stampImage,
+        worldAnchor: ritualAnchor,
+        journalTab: 'sightings',
+      });
     }
 
     checkUnlocks();
@@ -229,7 +284,20 @@ async function bootstrap(): Promise<void> {
     onPhenomenonWitnessed: (id) => {
       if (addUnique(save.journalSightings, id)) {
         const entry = JOURNAL_NOTES.find((n) => n.id === id);
-        if (entry) hud.showDiscovery(getJournalNoteCopy(entry.id).title);
+        if (entry) {
+          const title = getJournalNoteCopy(entry.id).title;
+          hud.showDiscovery(title);
+          queueUnlockRitual({
+            style: 'water-reflection',
+            title,
+            stampAssetPath: entry.image,
+            worldAnchor: {
+              x: boat.x + Math.cos(boat.facingVisual) * 68,
+              z: boat.z + Math.sin(boat.facingVisual) * 68,
+            },
+            journalTab: 'sightings',
+          });
+        }
         checkUnlocks();
         persistNow();
       }
@@ -478,6 +546,7 @@ async function bootstrap(): Promise<void> {
     },
     onOpenBottleLetter: () => audio.playPaperUnfold(boat.x, boat.z),
     onCloseBottleLetter: () => audio.playPaperFold(boat.x, boat.z),
+    onStartInkPressRitual: () => audio.playPaperUnfold(boat.x, boat.z),
   });
   hud.updateSanctuaries(world.litSanctuaries.size);
   hud.updateJournal(journal);
