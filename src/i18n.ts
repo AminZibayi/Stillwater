@@ -26,7 +26,6 @@ export interface ChimeCopy {
 
 export interface JournalNoteCopy {
   title: string;
-  subtitle: string;
   note: string;
   clue: string;
 }
@@ -142,25 +141,6 @@ const JOURNAL_NOTE_TITLES: Record<JournalNoteId, () => string> = {
   raindrop_sanctuary: m.note_raindrop_sanctuary_title,
   starlight_mirror: m.note_starlight_mirror_title,
   silver_mist_veil: m.note_silver_mist_veil_title,
-};
-
-const JOURNAL_NOTE_SUBTITLES: Record<JournalNoteId, () => string> = {
-  whispering_reeds: m.note_whispering_reeds_subtitle,
-  lantern_cove: m.note_lantern_cove_subtitle,
-  mossy_shallows: m.note_mossy_shallows_subtitle,
-  willow_drift: m.note_willow_drift_subtitle,
-  lotus_basin: m.note_lotus_basin_subtitle,
-  silver_bend: m.note_silver_bend_subtitle,
-  quiet_marsh: m.note_quiet_marsh_subtitle,
-  dragonfly_reach: m.note_dragonfly_reach_subtitle,
-  moonlit_inlet: m.note_moonlit_inlet_subtitle,
-  cattail_hollow: m.note_cattail_hollow_subtitle,
-  firefly_drift: m.note_firefly_drift_subtitle,
-  morning_chorus: m.note_morning_chorus_subtitle,
-  lantern_tide: m.note_lantern_tide_subtitle,
-  raindrop_sanctuary: m.note_raindrop_sanctuary_subtitle,
-  starlight_mirror: m.note_starlight_mirror_subtitle,
-  silver_mist_veil: m.note_silver_mist_veil_subtitle,
 };
 
 const JOURNAL_NOTE_BODIES: Record<JournalNoteId, () => string> = {
@@ -310,7 +290,6 @@ export function getChimeCopy(id: ChimeTimbreId): ChimeCopy {
 export function getJournalNoteCopy(id: JournalNoteId): JournalNoteCopy {
   return {
     title: JOURNAL_NOTE_TITLES[id](),
-    subtitle: JOURNAL_NOTE_SUBTITLES[id](),
     note: JOURNAL_NOTE_BODIES[id](),
     clue: JOURNAL_NOTE_CLUES[id](),
   };
@@ -422,11 +401,9 @@ export const STATIC_MESSAGES = {
   wardrobe_launch_title: m.wardrobe_launch_title,
   wardrobe_launch_clue: m.wardrobe_launch_clue,
   journal_title: m.journal_title,
-  journal_subtitle: m.journal_subtitle,
   journal_tab_notes: m.journal_tab_notes,
   journal_tab_postcards: m.journal_tab_postcards,
   journal_tab_chart: m.journal_tab_chart,
-  journal_chart_caption: m.journal_chart_caption,
   journal_chart_minimal_parchment: m.journal_chart_minimal_parchment,
   hud_first_hint_desktop: m.hud_first_hint_desktop,
   hud_compass_aria: m.hud_compass_aria,

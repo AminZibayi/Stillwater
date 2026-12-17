@@ -48,7 +48,6 @@ describe('i18n facade', () => {
     for (const note of JOURNAL_NOTES) {
       const copy = getJournalNoteCopy(note.id);
       expect(copy.title.trim().length).toBeGreaterThan(0);
-      expect(copy.subtitle.trim().length).toBeGreaterThan(0);
       expect(copy.note.trim().length).toBeGreaterThan(0);
       expect(copy.clue.trim().length).toBeGreaterThan(0);
     }

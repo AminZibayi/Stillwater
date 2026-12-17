@@ -29,7 +29,7 @@ describe('Chime Timbres & Unlocks', () => {
     expect(CHIME_TIMBRES.map((c) => [c.id, getChimeCopy(c.id).name, c.requiredStamps])).toEqual([
       ['default_bell', 'Bronze Water Bell', 0],
       ['bamboo_chime', 'Bamboo Wind Chime', 3],
-      ['singing_bowl', 'Tibetan Singing Bowl', 6],
+      ['singing_bowl', 'Singing Bowl', 6],
       ['warm_kalimba', 'Warm Kalimba', 10],
     ]);
     expect(getChimeTimbre('unknown').id).toBe('default_bell');

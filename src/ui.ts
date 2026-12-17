@@ -828,15 +828,19 @@ export class HudController {
       title.className = 'journal-card-title';
       title.textContent = copy.title;
 
-      const sub = document.createElement('div');
-      sub.className = 'journal-card-sub';
-      sub.textContent = unlocked ? copy.subtitle : m.journal_undiscovered();
+      card.append(img, title);
+
+      if (!unlocked) {
+        const sub = document.createElement('div');
+        sub.className = 'journal-card-sub';
+        sub.textContent = m.journal_undiscovered();
+        card.appendChild(sub);
+      }
 
       const note = document.createElement('div');
       note.className = 'journal-card-note';
       note.textContent = unlocked ? copy.note : copy.clue;
-
-      card.append(img, title, sub, note);
+      card.appendChild(note);
       this.journalNotesGrid.appendChild(card);
     }
 
