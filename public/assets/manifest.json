@@ -43,6 +43,11 @@
       "postcards/03_seasalt_mist.png",
       "postcards/04_dusk_amber.png"
     ],
+    "bottles": [
+      "bottles/bottle_sea_glass.png",
+      "bottles/bottle_amber_glass.png",
+      "bottles/letter_wax_seal.png"
+    ],
     "map": [
       "map/sanctuary_chart_illustrated.png",
       "map/sanctuary_chart_illustrated.webp",
