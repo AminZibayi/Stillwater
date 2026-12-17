@@ -26,6 +26,12 @@ const LAUNCH_BRASS_DARK = 0x9e742d;
 const LAUNCH_BRASS_LIGHT = 0xedd085;
 const LAUNCH_OAR = 0xc8935d;
 
+export interface PickupPoseState {
+  active: boolean;
+  side: 'port' | 'starboard';
+  progress: number;
+}
+
 type LaunchBoatState = BoatSimulation & {
   motorThrottle?: number;
   rudderAngle?: number;
@@ -59,6 +65,7 @@ export class BoatRenderer {
   private scarfWave = 0;
   private propAngle = 0.45;
   private lastRenderSec = -1;
+  private pickupPose: PickupPoseState = { active: false, side: 'starboard', progress: 0 };
 
   constructor() {
     this.torsoGroup.addChild(this.torsoGfx);
@@ -92,6 +99,22 @@ export class BoatRenderer {
 
   public setPreviewCraft(craft: CraftType | null): void {
     this.previewCraft = craft;
+  }
+
+  public setPickupPose(pose: PickupPoseState): void {
+    this.pickupPose = { ...pose, progress: clamp(pose.progress, 0, 1) };
+  }
+
+  private getPickupReachWeight(): number {
+    if (!this.pickupPose.active) return 0;
+    const progress = this.pickupPose.progress;
+    if (progress < 0.42) {
+      const t = clamp(progress / 0.42, 0, 1);
+      return 4 * t * t * t;
+    }
+    const t = clamp((progress - 0.42) / 0.58, 0, 1);
+    const eased = t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2;
+    return 1 - eased;
   }
 
   public getActiveCraft(): CraftType {
@@ -156,7 +179,9 @@ export class BoatRenderer {
     const rig = boat.rig;
     const choreo = boat.lanternChoreo;
     const holdingLantern = choreo.stage !== 'idle';
-    const roll = boat.roll;
+    const reachWeight = this.getPickupReachWeight();
+    const reachSign = this.pickupPose.side === 'starboard' ? 1 : -1;
+    const roll = boat.roll + reachSign * 0.045 * reachWeight;
     const midRollY = roll * 40;
 
     const isBirch = skin.hullStyle === 'birchbark';
@@ -282,8 +307,8 @@ export class BoatRenderer {
       .fill(0x2f4863)
       .stroke({ width: 1.3, color: INK });
 
-    const lean = boat.torsoLean;
-    const twist = boat.torsoTwist;
+    const lean = boat.torsoLean + reachWeight * 0.24;
+    const twist = boat.torsoTwist + reachSign * reachWeight * 0.22;
     const chest = {
       x: hip.x + Math.sin(lean) * 21,
       y: hip.y + Math.sin(twist) * 3.2,
@@ -306,21 +331,29 @@ export class BoatRenderer {
     const pH2 = holdingLantern
       ? { x: pLantern.x + 4, y: pLantern.y + 1 }
       : projBoat3D(rig.h2, roll);
-    const nearHand = holdingLantern || rig.activeSide >= 0 ? pH1 : pH2;
+    const baseNearHand = holdingLantern || rig.activeSide >= 0 ? pH1 : pH2;
+    const reachHand = projBoat3D({ x: 23, y: reachSign * 20, z: 3 }, roll);
+    const nearHand = holdingLantern
+      ? baseNearHand
+      : {
+          x: lerp(baseNearHand.x, reachHand.x, reachWeight),
+          y: lerp(baseNearHand.y, reachHand.y, reachWeight),
+        };
     const farHand = holdingLantern || rig.activeSide >= 0 ? pH2 : pH1;
 
     const farElbow = solveTwoBoneIK(pFarSh, farHand, 14.2, 13.8, 1);
     this.drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false, costume);
 
     // Rower torso & costume details
-    this.torsoGroup.position.set(pHip.x, pHip.y);
+    this.torsoGroup.position.set(pHip.x, pHip.y + reachSign * reachWeight * 2.2);
     this.torsoGroup.rotation = lean * 0.86;
     const dropOffset = boat.shoulderDrop * 0.6;
     this.drawCostumeTorso(gTorso, costume, twist, dropOffset, nowSec, choreo.warmth, lanHex);
 
     // Head & costume headwear
     this.headGroup.position.set(1.4 + boat.headGaze * 3.4, -32.2 + dropOffset + boat.headBob * 0.4);
-    this.headGroup.rotation = -lean * 0.28 + boat.headGaze * 0.36;
+    this.headGroup.rotation =
+      -lean * 0.28 + boat.headGaze * 0.36 + reachSign * reachWeight * 0.14;
     this.drawCostumeHead(gHead, costume, nowSec);
 
     // [Z=3] Outer skiff hull + skin geometry details
@@ -378,7 +411,9 @@ export class BoatRenderer {
 
     const choreo = boat.lanternChoreo;
     const holdingLantern = choreo.stage !== 'idle';
-    const roll = boat.roll;
+    const reachWeight = this.getPickupReachWeight();
+    const reachSign = this.pickupPose.side === 'starboard' ? 1 : -1;
+    const roll = boat.roll + reachSign * 0.045 * reachWeight;
     const midRollY = roll * 40;
     const speed = Math.hypot(boat.vx, boat.vz);
     const motorThrottle = boat.motorThrottle ?? 0;
@@ -532,8 +567,8 @@ export class BoatRenderer {
       .fill(0x2f4863)
       .stroke({ width: 1.3, color: INK });
 
-    const lean = boat.torsoLean;
-    const twist = boat.torsoTwist;
+    const lean = boat.torsoLean + reachWeight * 0.24;
+    const twist = boat.torsoTwist + reachSign * reachWeight * 0.22;
     const chest = {
       x: hip.x + Math.sin(lean) * 21,
       y: hip.y + Math.sin(twist) * 3.2,
@@ -561,21 +596,29 @@ export class BoatRenderer {
     const pFwdRest = projBoat3D({ x: 10.5, y: -3.0, z: 9.5 }, roll);
 
     const pLantern = projBoat3D(choreo.localPos, roll);
-    const nearHand = holdingLantern ? { x: pLantern.x - 4, y: pLantern.y + 2 } : pTillerGrip;
+    const baseNearHand = holdingLantern ? { x: pLantern.x - 4, y: pLantern.y + 2 } : pTillerGrip;
+    const reachHand = projBoat3D({ x: 23, y: reachSign * 20, z: 3 }, roll);
+    const nearHand = holdingLantern
+      ? baseNearHand
+      : {
+          x: lerp(baseNearHand.x, reachHand.x, reachWeight),
+          y: lerp(baseNearHand.y, reachHand.y, reachWeight),
+        };
     const farHand = holdingLantern ? { x: pLantern.x + 4, y: pLantern.y + 1 } : pFwdRest;
 
     const farElbow = solveTwoBoneIK(pFarSh, farHand, 14.2, 13.8, 1);
     this.drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false, costume);
 
     // Rower torso & costume details (all 7 Character Costumes supported identically)
-    this.torsoGroup.position.set(pHip.x, pHip.y);
+    this.torsoGroup.position.set(pHip.x, pHip.y + reachSign * reachWeight * 2.2);
     this.torsoGroup.rotation = lean * 0.86;
     const dropOffset = boat.shoulderDrop * 0.6;
     this.drawCostumeTorso(gTorso, costume, twist, dropOffset, nowSec, choreo.warmth, lanHex);
 
     // Head & costume headwear
     this.headGroup.position.set(1.4 + boat.headGaze * 3.4, -32.2 + dropOffset + boat.headBob * 0.4);
-    this.headGroup.rotation = -lean * 0.28 + boat.headGaze * 0.36;
+    this.headGroup.rotation =
+      -lean * 0.28 + boat.headGaze * 0.36 + reachSign * reachWeight * 0.14;
     this.drawCostumeHead(gHead, costume, nowSec);
 
     // [Z=3] Outer mahogany hull, squared transom, varnished foredeck & brass trim

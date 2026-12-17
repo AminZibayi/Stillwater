@@ -363,6 +363,10 @@ export interface DriftBottleActor {
   // Pickup lift state (shared with the gunwale pickup beat)
   pickupState: DriftBottlePickupState;
   pickupProgress: number;
+  pickupStartX: number;
+  pickupStartZ: number;
+  pickupTargetX: number;
+  pickupTargetZ: number;
   // Five-layer waterline composite
   container: Container;
   rig: Container;
@@ -591,6 +595,30 @@ export class PondWorld {
       }
     }
     return false;
+  }
+
+  /** Starts the shared 0.85s visual pickup lift and returns the bottle's current world anchor. */
+  public beginDriftBottlePickupById(
+    bottleId: string,
+    boatX: number,
+    boatZ: number,
+    boatFacing: number,
+  ): { x: number; z: number } | null {
+    for (const ch of this.chunks.values()) {
+      const db = ch.driftBottle;
+      if (!db || db.id !== bottleId || db.pickupState !== 'floating') continue;
+      const x = db.x + db.driftOx;
+      const z = db.z + db.driftOz;
+      db.pickupState = 'lifting';
+      db.pickupProgress = 0;
+      db.pickupStartX = x;
+      db.pickupStartZ = z;
+      db.pickupTargetX = boatX + boatFacing * 9;
+      db.pickupTargetZ = boatZ + 3;
+      db.hovered = false;
+      return { x, z };
+    }
+    return null;
   }
 
   public getActiveIslands(): IslandObstacle[] {
@@ -1134,6 +1162,10 @@ export class PondWorld {
       hovered: false,
       pickupState: 'floating',
       pickupProgress: 0,
+      pickupStartX: bx,
+      pickupStartZ: bz,
+      pickupTargetX: bx,
+      pickupTargetZ: bz,
       container,
       rig,
       shadowGfx,
@@ -2373,6 +2405,13 @@ export class PondWorld {
           db.glow.visible = false;
           continue;
         }
+        if (db.pickupState === 'lifting') {
+          db.pickupProgress = Math.min(1, db.pickupProgress + dt / 0.85);
+          if (db.pickupProgress >= 1) {
+            this.collectDriftBottleActor(ch, cb);
+            continue;
+          }
+        }
 
         const amber = resolveBottleVisualVariant(palette.name, ch.biomeId) === 'amber-glass';
         if ((db.variant === 'amber-glass') !== amber) {
@@ -2441,8 +2480,20 @@ export class PondWorld {
         }
 
         const { heave, bobDeriv } = computeBottleHeave(nowSec, db.phase);
-        const curX = db.x + db.driftOx;
-        const curZ = db.z + db.driftOz;
+        const pickup = db.pickupState === 'lifting';
+        const liftProgress = pickup ? clamp((db.pickupProgress - 0.41) / 0.24, 0, 1) : 0;
+        const moveProgress = pickup ? clamp((db.pickupProgress - 0.41) / 0.59, 0, 1) : 0;
+        const moveEase = 1 - (1 - moveProgress) ** 3;
+        const curX = pickup
+          ? lerp(db.pickupStartX, db.pickupTargetX, moveEase)
+          : db.x + db.driftOx;
+        const curZ = pickup
+          ? lerp(db.pickupStartZ, db.pickupTargetZ, moveEase)
+          : db.z + db.driftOz;
+        const pickupAlpha = pickup
+          ? clamp(1 - Math.max(0, db.pickupProgress - 0.65) / 0.35, 0, 1)
+          : 1;
+        db.container.alpha = pickupAlpha;
         const vis = isVisible(curX, curZ);
         db.container.visible = vis;
         db.glow.visible = vis;
@@ -2458,7 +2509,7 @@ export class PondWorld {
 
         const iso = worldToIso(curX, curZ);
         db.container.position.set(iso.x, iso.y);
-        db.container.zIndex = Math.round(curZ);
+        db.container.zIndex = Math.round(curZ) + (pickup ? 1 : 0);
 
         // 1. Submerged shadow + refraction tint swaying out-of-phase with the bob
         const shadowGfx = db.shadowGfx;
@@ -2491,9 +2542,12 @@ export class PondWorld {
         }
 
         // 2/3/5. Bottle rig: heave + wave derivative pitch + damped wake roll
-        db.rig.position.set(0, heave);
+        db.rig.position.set(0, lerp(heave, 0, moveProgress) - liftProgress * 14);
         const baseTilt = 0.54 + Math.sin(db.phase * 0.7) * 0.045;
-        db.rig.rotation = baseTilt + bobDeriv * 0.048 + db.extraTilt;
+        db.rig.rotation =
+          baseTilt * (1 - liftProgress) + (bobDeriv * 0.048 + db.extraTilt) * (1 - liftProgress);
+        const bottleScale = lerp(1, 0.85, liftProgress);
+        db.rig.scale.set(bottleScale);
         const lightTint = mixColor(0xffffff, palette.lanternGlow, 0.15);
         db.bottleSprite.tint = lightTint;
         db.submergedSprite.tint = mixColor(0xffffff, palette.water, 0.68);
@@ -2541,8 +2595,9 @@ export class PondWorld {
         db.glow.position.set(iso.x, iso.y - 2 + heave * 0.25);
         db.glow.tint = lanHex;
         db.glow.alpha =
-          ((db.hovered ? 0.22 : 0.14) + Math.sin(nowSec * 2.2 + db.phase) * 0.04) *
-          lanternGlowMul;
+          (((db.hovered ? 0.22 : 0.14) + Math.sin(nowSec * 2.2 + db.phase) * 0.04) *
+            lanternGlowMul) *
+          pickupAlpha;
       }
     }
 

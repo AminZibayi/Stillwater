@@ -128,6 +128,7 @@ export class PondAudioEngine {
   private splashPool: SpatialVoice<Tone.NoiseSynth>[] = [];
   private plinkPool: SpatialVoice<Tone.Synth>[] = [];
   private reedPool: SpatialVoice<Tone.NoiseSynth>[] = [];
+  private paperPool: SpatialVoice<Tone.NoiseSynth>[] = [];
   private bumpVoice!: SpatialVoice<Tone.MembraneSynth>;
 
   private catchIdx = 0;
@@ -138,6 +139,7 @@ export class PondAudioEngine {
   private splashIdx = 0;
   private plinkIdx = 0;
   private reedIdx = 0;
+  private paperIdx = 0;
 
   private readonly volumes: Record<VolumeChannel, number> = {
     master: 1.0,
@@ -373,6 +375,17 @@ export class PondAudioEngine {
       this.reedPool.push({ panner: p, filter: f, synth: s });
     }
 
+    for (let i = 0; i < 2; i++) {
+      const p = this.createPanner(this.waterBus);
+      const f = new Tone.Filter({ type: 'highpass', frequency: 1400 }).connect(p);
+      const s = new Tone.NoiseSynth({
+        noise: { type: 'pink' },
+        envelope: { attack: 0.008, decay: 0.12, sustain: 0, release: 0.055 },
+      }).connect(f);
+      s.volume.value = -24;
+      this.paperPool.push({ panner: p, filter: f, synth: s });
+    }
+
     const bp = this.createPanner(this.waterBus);
     const bs = new Tone.MembraneSynth({
       pitchDecay: 0.06,
@@ -470,6 +483,7 @@ export class PondAudioEngine {
     shiftPool(this.splashPool);
     shiftPool(this.plinkPool);
     shiftPool(this.reedPool);
+    shiftPool(this.paperPool);
     this.bumpVoice.panner.positionX.value += ox;
     this.bumpVoice.panner.positionZ.value += oz;
   }
@@ -563,6 +577,47 @@ export class PondAudioEngine {
     this.positionPanner(v.panner, wx, wz);
     const now = Tone.now();
     v.synth.triggerAttackRelease(640, 0.055, now, 0.55);
+  }
+
+  /** Spatial foley beats for the live gunwale reach, water lift, glass clink, and cork. */
+  public playBottlePickupSequence(
+    wx: number,
+    wz: number,
+    beat: 'reach' | 'lift' | 'clink' | 'cork',
+  ): void {
+    if (!this.initialized || !this.enabled) return;
+    if (beat === 'reach') {
+      this.playWoodBump(wx, wz, 0.18);
+      this.playReedRustle(wx, wz);
+    } else if (beat === 'lift') {
+      const v = this.dripPool[this.dripIdx++ % this.dripPool.length];
+      this.positionPanner(v.panner, wx, wz);
+      v.synth.triggerAttackRelease(520, 0.09, Tone.now(), 0.3);
+    } else if (beat === 'clink') {
+      const v = this.plinkPool[this.plinkIdx++ % this.plinkPool.length];
+      this.positionPanner(v.panner, wx, wz);
+      v.synth.triggerAttackRelease(820, 0.11, Tone.now(), 0.28);
+    } else {
+      this.playWoodBump(wx, wz, 0.16);
+    }
+  }
+
+  /** Filtered short pink-noise brush for the letter's paper unfurl. */
+  public playPaperUnfold(wx: number, wz: number): void {
+    this.playPaperBrush(wx, wz);
+  }
+
+  /** Short filtered paper fold with a muted wooden tuck at the letter close. */
+  public playPaperFold(wx: number, wz: number): void {
+    this.playPaperBrush(wx, wz);
+    this.playWoodBump(wx, wz, 0.12);
+  }
+
+  private playPaperBrush(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const v = this.paperPool[this.paperIdx++ % this.paperPool.length];
+    this.positionPanner(v.panner, wx, wz);
+    v.synth.triggerAttackRelease('16n');
   }
 
   public playWoodBump(wx: number, wz: number, intensity = 0.7): void {

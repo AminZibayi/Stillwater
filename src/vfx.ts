@@ -55,6 +55,7 @@ interface Droplet {
   age: number;
   maxAge: number;
   size: number;
+  tint?: number;
 }
 
 interface Eddy {
@@ -269,6 +270,34 @@ export class PondVfx {
         age: 0,
         maxAge: (vh * 2) / 195 + 0.1,
         size: 1.2 + Math.random() * 1.1,
+      });
+    }
+  }
+
+  /** Five soft gravity-arc droplets and one widening ring for the bottle's water lift. */
+  public spawnBottlePickupSplash(wx: number, wz: number): void {
+    this.spawnSoftWaterRing(wx, wz, {
+      startRadius: 14,
+      endRadius: 44,
+      duration: 0.9,
+      maxAlpha: 0.38,
+      color: 0xe9dfca,
+    });
+    for (let i = 0; i < 5; i++) {
+      const angle = (i / 5) * Math.PI * 2 + (Math.random() - 0.5) * 0.32;
+      const speed = 14 + Math.random() * 18;
+      const vh = 58 + Math.random() * 24;
+      this.droplets.push({
+        x: wx + Math.cos(angle) * 2,
+        z: wz + Math.sin(angle) * 1.5,
+        h: 2 + Math.random() * 2,
+        vx: Math.cos(angle) * speed,
+        vz: Math.sin(angle) * speed * 0.72,
+        vh,
+        age: 0,
+        maxAge: (vh * 2) / 195 + 0.1,
+        size: 1.5 + Math.random(),
+        tint: 0xf2e5ca,
       });
     }
   }
@@ -557,7 +586,7 @@ export class PondVfx {
       const lifeFrac = clamp(dr.age / Math.max(0.15, dr.maxAge), 0, 1);
       const alpha = Math.sin(lifeFrac * Math.PI) * 0.85;
       const iso = worldToIso(dr.x, dr.z);
-      og.circle(iso.x, iso.y - dr.h, dr.size).fill({ color: wakeHex, alpha });
+      og.circle(iso.x, iso.y - dr.h, dr.size).fill({ color: dr.tint ?? wakeHex, alpha });
     }
 
     for (let i = this.petals.length - 1; i >= 0; i--) {

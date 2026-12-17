@@ -257,6 +257,16 @@ async function bootstrap(): Promise<void> {
   let unwrappedCamZ = 0;
   let bumpCooldown = 0;
   let activeBiomeId = getBiomeAtWorld(boat.x, boat.z).id;
+  let bottlePickup: {
+    id: string;
+    side: 'port' | 'starboard';
+    x: number;
+    z: number;
+    elapsed: number;
+    lifted: boolean;
+    clinked: boolean;
+    corked: boolean;
+  } | null = null;
   let wasMoored = false;
   let autosaveTimer = 10;
 
@@ -333,7 +343,12 @@ async function bootstrap(): Promise<void> {
         const entry = DRIFT_BOTTLE_CATALOG.find((b) => b.id === bottleId);
         if (entry) {
           hud.showDiscovery(m.hud_discovery_drift_bottle({ title: getBottleCopy(entry.id).title }));
+          hud.openBottleLetterModal(entry.id, entry.biomeId, targetTime);
         }
+      }
+      if (bottlePickup?.id === bottleId) {
+        bottlePickup = null;
+        boatRenderer.setPickupPose({ active: false, side: 'starboard', progress: 0 });
       }
       hud.syncSaveView(save);
       persistNow();
@@ -461,6 +476,8 @@ async function bootstrap(): Promise<void> {
       hud.syncSaveView(save);
       persistNow();
     },
+    onOpenBottleLetter: () => audio.playPaperUnfold(boat.x, boat.z),
+    onCloseBottleLetter: () => audio.playPaperFold(boat.x, boat.z),
   });
   hud.updateSanctuaries(world.litSanctuaries.size);
   hud.updateJournal(journal);
@@ -541,7 +558,7 @@ async function bootstrap(): Promise<void> {
         hud.toggleDrawer('help');
         break;
       case 'close_overlays':
-        hud.closeDrawers();
+        if (!hud.closeBottleLetter()) hud.closeDrawers();
         break;
     }
   });
@@ -562,6 +579,7 @@ async function bootstrap(): Promise<void> {
 
   app.canvas.addEventListener('pointerdown', (e) => {
     ensureAudioUnlocked();
+    if (bottlePickup) return;
 
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -702,6 +720,29 @@ async function bootstrap(): Promise<void> {
     const dt = Math.min(0.05, ticker.deltaMS / 1000);
     elapsed += dt;
     bumpCooldown = Math.max(0, bumpCooldown - dt);
+    if (bottlePickup) {
+      bottlePickup.elapsed = Math.min(0.85, bottlePickup.elapsed + dt);
+      boatRenderer.setPickupPose({
+        active: true,
+        side: bottlePickup.side,
+        progress: bottlePickup.elapsed / 0.85,
+      });
+      if (bottlePickup.elapsed >= 0.35 && !bottlePickup.lifted) {
+        bottlePickup.lifted = true;
+        vfx.spawnBottlePickupSplash(bottlePickup.x, bottlePickup.z);
+        audio.playBottlePickupSequence(bottlePickup.x, bottlePickup.z, 'lift');
+      }
+      if (bottlePickup.elapsed >= 0.48 && !bottlePickup.clinked) {
+        bottlePickup.clinked = true;
+        audio.playBottlePickupSequence(bottlePickup.x, bottlePickup.z, 'clink');
+      }
+      if (bottlePickup.elapsed >= 0.72 && !bottlePickup.corked) {
+        bottlePickup.corked = true;
+        audio.playBottlePickupSequence(bottlePickup.x, bottlePickup.z, 'cork');
+      }
+    } else {
+      boatRenderer.setPickupPose({ active: false, side: 'starboard', progress: 0 });
+    }
 
     // Optional configurable natural day cycle (45s / 90s / 180s per mood)
     if (dayCycleEnabled) {
@@ -743,6 +784,12 @@ async function bootstrap(): Promise<void> {
         mz = steer.mz;
         mag = steer.mag;
       }
+    }
+    if (bottlePickup) {
+      mx = 0;
+      mz = 0;
+      mag = 0;
+      clickTarget = null;
     }
 
     const activeIslands = world.getActiveIslands();
@@ -816,10 +863,33 @@ async function bootstrap(): Promise<void> {
         onLanternReclaimed: () => {
           audio.playChime(boat.x, boat.z, 7);
         },
-        onBottleApproachArrived: (bottleId) => {
-          // Plan 08 silent finalize; superseded by the Plan 09 gunwale pickup beat.
-          world.collectDriftBottleById(bottleId, worldCallbacks);
+        onBottleApproachArrived: (bottleId, side) => {
           boat.cancelBottleApproach();
+          world.setHoveredBottle(null);
+          app.canvas.style.cursor = 'default';
+          const anchor = world.beginDriftBottlePickupById(
+            bottleId,
+            boat.x,
+            boat.z,
+            boat.facingVisual,
+          );
+          if (!anchor) return;
+          bottlePickup = {
+            id: bottleId,
+            side,
+            x: anchor.x,
+            z: anchor.z,
+            elapsed: 0,
+            lifted: false,
+            clinked: false,
+            corked: false,
+          };
+          boat.vx = 0;
+          boat.vz = 0;
+          boat.body?.setLinvel({ x: 0, y: 0 }, true);
+          clickTarget = null;
+          boatRenderer.setPickupPose({ active: true, side, progress: 0 });
+          audio.playBottlePickupSequence(anchor.x, anchor.z, 'reach');
         },
       },
       activeIslands,
@@ -827,7 +897,7 @@ async function bootstrap(): Promise<void> {
         currentVx: biomeCurrent.vx,
         currentVz: biomeCurrent.vz,
         dragMul: biomeDrag,
-        moored,
+        moored: moored || bottlePickup !== null,
       },
     );
     physicsWorld.timestep = dt;
