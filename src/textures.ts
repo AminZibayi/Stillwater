@@ -98,11 +98,11 @@ export async function loadGoldenLineArtStampTexture(assetPath: string): Promise<
           }
           const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
           // Dark ink lines -> crisp warm gold; lighter interior wash -> faint translucent shimmer
-          const lineStrength = Math.max(0, Math.min(1, (0.64 - lum) / 0.48));
-          const boosted = lineStrength ** 0.82;
-          d[i] = 246;
-          d[i + 1] = 217;
-          d[i + 2] = 146;
+          const lineStrength = Math.max(0, Math.min(1, (0.7 - lum) / 0.52));
+          const boosted = lineStrength ** 0.72;
+          d[i] = 250;
+          d[i + 1] = 224;
+          d[i + 2] = 156;
           d[i + 3] = Math.round(a * (0.07 + boosted * 0.93));
         }
         ctx.putImageData(imageData, 0, 0);

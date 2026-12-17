@@ -203,9 +203,10 @@ async function bootstrap(): Promise<void> {
     hud.enqueueUnlockRitual(payload, (complete) => {
       // Always guarantee a valid world anchor so the FIFO unlock queue can never deadlock
       const anchor = payload.worldAnchor ?? {
-        x: boat.x + Math.cos(boat.facingVisual) * 68,
-        z: boat.z + Math.sin(boat.facingVisual) * 68,
+        x: boat.x + Math.cos(boat.heading) * 108,
+        z: boat.z + Math.sin(boat.heading) * 108,
       };
+      hud.showDiscovery(payload.title, false);
       audio.playWaterStampShimmer(anchor.x, anchor.z);
       vfx.spawnWaterStampReflection(
         payload.id,
@@ -245,8 +246,8 @@ async function bootstrap(): Promise<void> {
     }
 
     const ritualAnchor = {
-      x: boat.x + Math.cos(boat.facingVisual) * 68,
-      z: boat.z + Math.sin(boat.facingVisual) * 68,
+      x: boat.x + Math.cos(boat.heading) * 108,
+      z: boat.z + Math.sin(boat.heading) * 108,
     };
     if (res.completedBottles.length > 0) {
       const b = DRIFT_BOTTLE_CATALOG.find((item) => item.id === res.completedBottles[0]);
@@ -301,8 +302,8 @@ async function bootstrap(): Promise<void> {
             title,
             stampAssetPath: resolveStampAssetForBiome(stampBiomeId),
             worldAnchor: {
-              x: boat.x + Math.cos(boat.facingVisual) * 68,
-              z: boat.z + Math.sin(boat.facingVisual) * 68,
+              x: boat.x + Math.cos(boat.heading) * 108,
+              z: boat.z + Math.sin(boat.heading) * 108,
             },
             journalTab: 'sightings',
           });

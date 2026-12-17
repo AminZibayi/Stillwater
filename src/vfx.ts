@@ -289,7 +289,7 @@ export class PondVfx {
       wx,
       wz,
       age: 0,
-      duration: 1.95,
+      duration: 3.35,
       sprite,
       glowSprite,
       // Stamp art loads asynchronously; base scales resolve once the texture arrives.
@@ -612,47 +612,47 @@ export class PondVfx {
       const iso = worldToIso(stamp.wx, stamp.wz);
       const tex = stamp.sprite.texture;
       if (!stamp.sized && tex.width > 4) {
-        stamp.baseScaleX = 82 / tex.width;
-        stamp.baseScaleY = (82 * ISO_SQUASH) / tex.height;
+        stamp.baseScaleX = 156 / tex.width;
+        stamp.baseScaleY = (156 * ISO_SQUASH) / tex.height;
         stamp.sized = true;
       }
-      const bloom = clamp(stamp.age / 0.55, 0, 1);
+      const bloom = clamp(stamp.age / 0.65, 0, 1);
       const bloomEase = 1 - (1 - bloom) ** 3;
-      const lift = clamp((stamp.age - 1.62) / 0.33, 0, 1);
+      const lift = clamp((stamp.age - 2.8) / 0.55, 0, 1);
       const liftEase = lift * lift;
-      const shimmer = 0.86 + Math.sin(stamp.age * 3.6) * 0.14;
+      const shimmer = 0.88 + Math.sin(stamp.age * 3.2) * 0.12;
       const envelope = Math.min(bloomEase, 1 - liftEase);
 
       // Soft warm light wash beneath the water-surface watermark
       stamp.glowSprite.position.set(iso.x, iso.y);
       stamp.glowSprite.scale.set(
-        (2.4 + Math.sin(stamp.age * 2.1) * 0.14) * (1 - liftEase * 0.6),
-        (2.4 * ISO_SQUASH + Math.cos(stamp.age * 2.1) * 0.08) * (1 - liftEase * 0.6),
+        (3.8 + Math.sin(stamp.age * 2.0) * 0.18) * (1 - liftEase * 0.6),
+        (3.8 * ISO_SQUASH + Math.cos(stamp.age * 2.0) * 0.1) * (1 - liftEase * 0.6),
       );
-      stamp.glowSprite.alpha = 0.24 * envelope * shimmer;
+      stamp.glowSprite.alpha = 0.38 * envelope * shimmer;
 
-      stamp.sprite.position.set(iso.x, iso.y - liftEase * 8);
-      stamp.sprite.alpha = 0.44 * envelope * shimmer;
+      stamp.sprite.position.set(iso.x, iso.y - liftEase * 12);
+      stamp.sprite.alpha = 0.78 * envelope * shimmer;
       stamp.sprite.scale.set(
-        stamp.baseScaleX * (1 + Math.sin(stamp.age * 2.8) * 0.032) * (1 - liftEase * 0.72),
-        stamp.baseScaleY * (1 + Math.cos(stamp.age * 2.4) * 0.038) * (1 - liftEase * 0.72),
+        stamp.baseScaleX * (1 + Math.sin(stamp.age * 2.4) * 0.03) * (1 - liftEase * 0.74),
+        stamp.baseScaleY * (1 + Math.cos(stamp.age * 2.1) * 0.036) * (1 - liftEase * 0.74),
       );
-      stamp.sprite.skew.x = Math.sin(stamp.age * 2.1) * 0.035;
+      stamp.sprite.skew.x = Math.sin(stamp.age * 1.9) * 0.032;
 
-      const ringAge = stamp.age - 0.38;
+      const ringAge = stamp.age - 0.35;
       for (let ring = 0; ring < 2; ring++) {
-        const p = clamp((ringAge - ring * 0.22) / 1.25, 0, 1);
-        if (ringAge < ring * 0.22 || p >= 1) continue;
+        const p = clamp((ringAge - ring * 0.38) / 1.75, 0, 1);
+        if (ringAge < ring * 0.38 || p >= 1) continue;
         const pEase = 1 - (1 - p) ** 2;
-        const radius = 16 + pEase * 44;
+        const radius = 26 + pEase * 86;
         this.waterStampGfx.ellipse(iso.x, iso.y, radius, radius * ISO_SQUASH).stroke({
-          width: 0.95 - p * 0.45,
-          color: 0xe8c98a,
-          alpha: 0.26 * (1 - p),
+          width: 1.25 - p * 0.65,
+          color: 0xf4d896,
+          alpha: 0.4 * (1 - p),
         });
       }
 
-      if (!stamp.handoffFired && stamp.age >= 1.62) {
+      if (!stamp.handoffFired && stamp.age >= 2.8) {
         stamp.handoffFired = true;
         stamp.onHandoff(stamp.wx, stamp.wz);
       }
