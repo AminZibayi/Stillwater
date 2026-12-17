@@ -1792,7 +1792,7 @@ body,
   overflow: auto;
   padding: 40px 36px 56px;
   color: var(--letter-ink, #231b15);
-  background-color: #efe5d0;
+  background-color: transparent;
   background-image: var(--letter-paper);
   background-size: cover;
   background-position: center;
