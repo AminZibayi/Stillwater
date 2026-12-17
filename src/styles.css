@@ -1288,22 +1288,21 @@ body,
 
 .postcard-stage {
   position: relative;
-  border-radius: 4px;
-  border: 1px solid var(--hairline);
+  border: 0;
   overflow: hidden;
-  min-height: 150px;
+  min-height: 180px;
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 18px 34px;
-  background-color: #ebe2ce;
+  padding: 28px clamp(42px, 7vw, 64px);
+  background-color: transparent;
   background-size: 100% 100%;
   background-position: center;
   color: #10161b;
 }
 
 .postcard-stage.locked {
-  background-color: rgba(238, 236, 226, 0.04);
+  background-color: transparent;
   color: var(--text-soft);
 }
 
@@ -1524,7 +1523,7 @@ body,
   .postcard-stage {
     flex-direction: column-reverse;
     align-items: flex-start;
-    padding: 14px 16px;
+    padding: 26px 34px;
     gap: 12px;
   }
 
@@ -1744,11 +1743,7 @@ body,
   display: grid;
   place-items: center;
   padding: 24px;
-  background: radial-gradient(
-    circle at 50% 50%,
-    rgba(10, 16, 20, 0.08) 0%,
-    rgba(8, 13, 18, 0.28) 100%
-  );
+  background: transparent;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
