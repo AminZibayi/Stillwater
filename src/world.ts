@@ -527,6 +527,72 @@ export class PondWorld {
     }
   }
 
+  /**
+   * Finds the nearest visible, floating drift bottle within `hitRadius` world units.
+   * Used for generous pointer hover/click hit-testing (30px desktop, 43.5px touch).
+   */
+  public findDriftBottleAt(
+    worldX: number,
+    worldZ: number,
+    hitRadius: number,
+  ): { id: string; x: number; z: number } | null {
+    if (!Number.isFinite(hitRadius) || hitRadius <= 0) return null;
+    let best: { id: string; x: number; z: number; dist: number } | null = null;
+    for (const ch of this.chunks.values()) {
+      const db = ch.driftBottle;
+      if (!db || db.pickupState !== 'floating' || !db.container.visible) continue;
+      const bx = db.x + db.driftOx;
+      const bz = db.z + db.driftOz;
+      const dist = Math.hypot(bx - worldX, bz - worldZ);
+      if (dist <= hitRadius && (!best || dist < best.dist)) {
+        best = { id: db.id, x: bx, z: bz, dist };
+      }
+    }
+    return best ? { id: best.id, x: best.x, z: best.z } : null;
+  }
+
+  /** Marks one bottle id as hovered (or clears hover with null) across wrapped chunk copies. */
+  public setHoveredBottle(bottleId: string | null): void {
+    for (const ch of this.chunks.values()) {
+      const db = ch.driftBottle;
+      if (!db) continue;
+      db.hovered =
+        bottleId !== null &&
+        db.id === bottleId &&
+        db.pickupState === 'floating' &&
+        db.container.visible;
+    }
+  }
+
+  /** Returns the current drifted position of a bottle nearest to `(nearX, nearZ)` for live approach tracking. */
+  public getDriftBottlePositionNear(
+    bottleId: string,
+    nearX: number,
+    nearZ: number,
+  ): { x: number; z: number } | null {
+    let best: { x: number; z: number; d: number } | null = null;
+    for (const ch of this.chunks.values()) {
+      const db = ch.driftBottle;
+      if (!db || db.id !== bottleId || db.pickupState !== 'floating') continue;
+      const bx = db.x + db.driftOx;
+      const bz = db.z + db.driftOz;
+      const d = Math.hypot(bx - nearX, bz - nearZ);
+      if (!best || d < best.d) best = { x: bx, z: bz, d };
+    }
+    return best ? { x: best.x, z: best.z } : null;
+  }
+
+  /** Finalizes collection of a drift bottle id in any chunk, firing `onBottleCollected` once. */
+  public collectDriftBottleById(bottleId: string, cb: WorldCallbacks): boolean {
+    for (const ch of this.chunks.values()) {
+      if (ch.driftBottle?.id === bottleId) {
+        this.collectDriftBottleActor(ch, cb);
+        return true;
+      }
+    }
+    return false;
+  }
+
   public getActiveIslands(): IslandObstacle[] {
     const out: IslandObstacle[] = [];
     for (const ch of this.chunks.values()) {
@@ -1566,18 +1632,6 @@ export class PondWorld {
     }
 
     for (const ch of this.chunks.values()) {
-      // 0b. Drift bottle click
-      if (ch.driftBottle) {
-        const db = ch.driftBottle;
-        if (
-          Math.hypot(wx - db.x, wz - db.z) < 48 * scale &&
-          Math.hypot(boatX - db.x, boatZ - db.z) < 240
-        ) {
-          this.collectDriftBottleActor(ch, cb);
-          return true;
-        }
-      }
-
       // 1. Stone lantern click
       const lan = ch.lantern;
       if (Math.hypot(wx - lan.x, wz - lan.z) < 52 * scale) {

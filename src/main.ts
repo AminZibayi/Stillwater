@@ -32,6 +32,7 @@ import {
   m,
 } from './i18n';
 import {
+  BOTTLE_HIT_RADIUS,
   InputState,
   getPointerHitScale,
   isButtonActivationTarget,
@@ -323,6 +324,8 @@ async function bootstrap(): Promise<void> {
       });
     },
     onBottleCollected: (bottleId, wx, wz) => {
+      world.setHoveredBottle(null);
+      app.canvas.style.cursor = 'default';
       const col = missionController.collectBottle(save, bottleId);
       vfx.spawnRipple(wx, wz, 48, 1.6, 1.4, 0.78, rgbToHex(palette.lanternGlow));
       audio.playChime(wx, wz, 6);
@@ -508,6 +511,7 @@ async function bootstrap(): Promise<void> {
       ensureAudioUnlocked();
     }
     if (movementKey) {
+      boat.cancelBottleApproach();
       disengageAutoDrift();
       clickTarget = null;
       hud.dismissFirstHint();
@@ -577,10 +581,30 @@ async function bootstrap(): Promise<void> {
     const w = screenToWorld(e.clientX, e.clientY);
     const hitScale = getPointerHitScale(e.pointerType);
 
+    // Drift bottle click priority: row gently alongside the bottle instead of a water stroke
+    const bottleHit = world.findDriftBottleAt(w.x, w.z, BOTTLE_HIT_RADIUS * hitScale);
+    if (bottleHit) {
+      if (boat.startBottleApproach(bottleHit, world.getActiveIslands())) {
+        hud.dismissFirstHint();
+        disengageAutoDrift();
+        clickTarget = null;
+        world.setHoveredBottle(bottleHit.id);
+        app.canvas.style.cursor = 'pointer';
+        vfx.spawnSoftWaterRing(bottleHit.x, bottleHit.z, { maxAlpha: 0.48, duration: 1.1 });
+        audio.playWaterTap(bottleHit.x, bottleHit.z);
+        return;
+      }
+    }
+
     // Direct entity clicking on wish lanterns (reclaim), stone lanterns, frogs, or fish first
     if (world.tryInteractAt(w.x, w.z, boat.x, boat.z, worldCallbacks, hitScale)) {
       vfx.spawnRipple(w.x, w.z, 28, 0.95, 1.25, 0.72, rgbToHex(palette.lanternGlow));
       return;
+    }
+
+    // Clicking open water cancels an active bottle approach and resumes manual steer
+    if (boat.bottleApproach.phase !== 'idle') {
+      boat.cancelBottleApproach();
     }
 
     if (!inputState.beginPointerDrag(e.pointerId)) return;
@@ -606,6 +630,15 @@ async function bootstrap(): Promise<void> {
     if (e.pointerType !== 'touch' || isActive) {
       const w = screenToWorld(e.clientX, e.clientY);
       hoverWorld = w;
+      if (!hud.isOverlayOpen()) {
+        const hit = world.findDriftBottleAt(
+          w.x,
+          w.z,
+          BOTTLE_HIT_RADIUS * getPointerHitScale(e.pointerType),
+        );
+        world.setHoveredBottle(hit?.id ?? null);
+        app.canvas.style.cursor = hit ? 'pointer' : 'default';
+      }
       if (isActive) {
         clickTarget = projectTargetOutOfIslands(w.x, w.z, world.getActiveIslands());
       }
@@ -615,14 +648,51 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('pointerup', (e) => {
     if (inputState.endPointerDrag(e.pointerId) && e.pointerType === 'touch') {
       hoverWorld = null;
+      world.setHoveredBottle(null);
+      app.canvas.style.cursor = 'default';
     }
   });
 
   window.addEventListener('pointercancel', (e) => {
     if (inputState.endPointerDrag(e.pointerId) && e.pointerType === 'touch') {
       hoverWorld = null;
+      world.setHoveredBottle(null);
+      app.canvas.style.cursor = 'default';
     }
   });
+
+  app.canvas.addEventListener('pointerleave', () => {
+    if (!inputState.pointerDown) {
+      hoverWorld = null;
+      world.setHoveredBottle(null);
+      app.canvas.style.cursor = 'default';
+    }
+  });
+
+  if (import.meta.env.DEV) {
+    (
+      window as unknown as {
+        __stillwater?: Record<string, unknown>;
+      }
+    ).__stillwater = {
+      boat,
+      world,
+      vfx,
+      audio,
+      hud,
+      boatRenderer,
+      inputState,
+      save,
+      screenToWorld,
+      getCamera: () => ({
+        camX,
+        camZ,
+        screenW: app.screen.width,
+        screenH: app.screen.height,
+        rect: app.canvas.getBoundingClientRect().toJSON(),
+      }),
+    };
+  }
 
   let elapsed = 0;
   let hudTimer = 0;
@@ -658,6 +728,9 @@ async function bootstrap(): Promise<void> {
 
     // Gather player steering vector (WASD / Arrows > Persistent Click-to-Steer > Auto-Drift)
     const kbSteer = inputState.getSteeringVector();
+    if (kbSteer.mag > 0.01) {
+      boat.cancelBottleApproach();
+    }
     let mx = kbSteer.mx;
     let mz = kbSteer.mz;
     let mag = kbSteer.mag;
@@ -673,6 +746,18 @@ async function bootstrap(): Promise<void> {
     }
 
     const activeIslands = world.getActiveIslands();
+    if (boat.bottleApproach.phase === 'rowing' || boat.bottleApproach.phase === 'gliding') {
+      const liveBottle = world.getDriftBottlePositionNear(
+        boat.bottleApproach.bottleId,
+        boat.x,
+        boat.z,
+      );
+      if (liveBottle) {
+        boat.trackBottleApproachTarget(liveBottle.x, liveBottle.z);
+      } else {
+        boat.cancelBottleApproach();
+      }
+    }
     const biome = getBiomeAtWorld(boat.x, boat.z);
     const biomeCurrent = getBiomeCurrentAt(boat.x, boat.z, elapsed);
     const biomeDrag = getBiomeDragAt(boat.x, boat.z);
@@ -731,6 +816,11 @@ async function bootstrap(): Promise<void> {
         onLanternReclaimed: () => {
           audio.playChime(boat.x, boat.z, 7);
         },
+        onBottleApproachArrived: (bottleId) => {
+          // Plan 08 silent finalize; superseded by the Plan 09 gunwale pickup beat.
+          world.collectDriftBottleById(bottleId, worldCallbacks);
+          boat.cancelBottleApproach();
+        },
       },
       activeIslands,
       {
@@ -773,6 +863,7 @@ async function bootstrap(): Promise<void> {
         boat.lanternChoreo.worldX += wrapShiftX;
         boat.lanternChoreo.worldZ += wrapShiftZ;
       }
+      boat.shiftBottleApproach(wrapShiftX, wrapShiftZ);
       camX += wrapShiftX;
       camZ += wrapShiftZ;
       if (clickTarget) {

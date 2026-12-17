@@ -1,9 +1,11 @@
 import alea from 'alea';
 import { describe, expect, it } from 'vitest';
 import {
+  BOTTLE_APPROACH_SIDE_OFFSET,
   BoatSimulation,
   type IslandObstacle,
   applyIslandAvoidance,
+  computeBottleApproachTarget,
   computeSteerVector,
   easeInOutCubic,
   projBoat3D,
@@ -430,5 +432,134 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
       });
     }
     expect(Math.hypot(boat.vx, boat.vz)).toBeLessThan(0.5);
+  });
+
+  it('places a drift-bottle dock point on the nearer gunwale 32px beside the bottle', () => {
+    const starboard = computeBottleApproachTarget(0, 0, 1, 300, 80);
+    expect(starboard.side).toBe('starboard');
+    expect(
+      Math.hypot(starboard.targetX - 300, starboard.targetZ - 80),
+    ).toBeCloseTo(BOTTLE_APPROACH_SIDE_OFFSET, 4);
+    // Starboard stop point sits north of the bottle so the bottle ends up south (right) of an eastbound boat
+    expect(starboard.targetZ).toBeLessThan(80);
+
+    const port = computeBottleApproachTarget(0, 0, 1, 300, -80);
+    expect(port.side).toBe('port');
+    expect(port.targetZ).toBeGreaterThan(-80);
+
+    // Facing west mirrors port/starboard so the bottle stays on the nearer gunwale
+    expect(computeBottleApproachTarget(0, 0, -1, -300, 80).side).toBe('port');
+    expect(computeBottleApproachTarget(0, 0, -1, -300, -80).side).toBe('starboard');
+  });
+
+  it('flips the bottle dock point to the opposite gunwale when an island blocks it', () => {
+    const base = computeBottleApproachTarget(0, 0, 1, 300, 60);
+    expect(base.side).toBe('starboard');
+    const blockingIsland: IslandObstacle[] = [
+      { x: base.targetX, z: base.targetZ, r: 18 },
+    ];
+    const flipped = computeBottleApproachTarget(0, 0, 1, 300, 60, blockingIsland);
+    expect(flipped.side).toBe('port');
+    expect(flipped.targetZ).toBeGreaterThan(60);
+    expect(
+      Math.hypot(flipped.targetX - 300, flipped.targetZ - 60),
+    ).toBeCloseTo(BOTTLE_APPROACH_SIDE_OFFSET, 4);
+  });
+
+  it('rows with real alternating stroke phases, glides and fires arrival once at the side offset', () => {
+    const boat = new BoatSimulation();
+    boat.autoDrift = false;
+    boat.x = 0;
+    boat.z = 0;
+    boat.vx = 0;
+    boat.vz = 0;
+    boat.facing = 1;
+
+    let arrivals = 0;
+    let arrivedId = '';
+    let driveFrames = 0;
+    let sawGliding = false;
+    const bottle = { id: 'bottle_test', x: 240, z: 60 };
+    expect(boat.startBottleApproach(bottle)).toBe(true);
+    expect(boat.bottleApproach.phase).toBe('rowing');
+
+    const dt = 0.02;
+    for (let i = 0; i < 700 && boat.bottleApproach.phase !== 'arrived'; i++) {
+      if (boat.bottleApproach.phase === 'gliding') sawGliding = true;
+      boat.step(dt, i * dt, 0, 0, 0, {
+        ...noopCallbacks,
+        onBottleApproachArrived: (id, side) => {
+          arrivals++;
+          arrivedId = id;
+          expect(side).toBe('starboard');
+        },
+      });
+      if (boat.rig.phase === 'drive') driveFrames++;
+    }
+
+    expect(boat.bottleApproach.phase).toBe('arrived');
+    expect(sawGliding).toBe(true);
+    expect(driveFrames).toBeGreaterThan(10);
+    expect(arrivals).toBe(1);
+    expect(arrivedId).toBe('bottle_test');
+    expect(
+      Math.hypot(
+        boat.x - boat.bottleApproach.targetX,
+        boat.z - boat.bottleApproach.targetZ,
+      ),
+    ).toBeLessThanOrEqual(26);
+    expect(Math.hypot(boat.vx, boat.vz)).toBeLessThan(18);
+
+    // Arrival callback never repeats on subsequent frames
+    boat.step(dt, 20, 0, 0, 0, {
+      ...noopCallbacks,
+      onBottleApproachArrived: () => {
+        arrivals++;
+      },
+    });
+    expect(arrivals).toBe(1);
+  });
+
+  it('cancels approach instantly on manual override and bails out after timeout', () => {
+    const boat = new BoatSimulation();
+    boat.autoDrift = false;
+    boat.vx = 0;
+    boat.vz = 0;
+    expect(boat.startBottleApproach({ id: 'x', x: 200, z: 80 })).toBe(true);
+    boat.step(0.02, 0, 0, 0, 0, noopCallbacks);
+    const vxBefore = boat.vx;
+    const vzBefore = boat.vz;
+    boat.cancelBottleApproach();
+    expect(boat.bottleApproach.phase).toBe('idle');
+    expect(boat.vx).toBe(vxBefore);
+    expect(boat.vz).toBe(vzBefore);
+
+    // Manual steering immediately takes over on the next frame
+    for (let i = 0; i < 10; i++) {
+      boat.step(0.02, 0.02 + i * 0.02, 0, 1, 1, noopCallbacks);
+    }
+    expect(boat.vz).toBeGreaterThan(vzBefore);
+
+    expect(boat.startBottleApproach({ id: 'y', x: 200, z: 80 })).toBe(true);
+    boat.bottleApproach.timeoutSec = 0.01;
+    boat.step(0.02, 1, 0, 0, 0, noopCallbacks);
+    expect(boat.bottleApproach.phase).toBe('idle');
+  });
+
+  it('triggers immediate arrival for proximity-assist clicks beside a slow bottle', () => {
+    const boat = new BoatSimulation();
+    boat.autoDrift = false;
+    boat.x = 0;
+    boat.z = 0;
+    boat.vx = 5;
+    boat.vz = 0;
+    const arrivals: string[] = [];
+    expect(boat.startBottleApproach({ id: 'near', x: 30, z: 0 })).toBe(true);
+    expect(boat.bottleApproach.phase).toBe('arrived');
+    boat.step(0.02, 0, 0, 0, 0, {
+      ...noopCallbacks,
+      onBottleApproachArrived: (id) => arrivals.push(id),
+    });
+    expect(arrivals).toEqual(['near']);
   });
 });

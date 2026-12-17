@@ -556,6 +556,15 @@ export class PondAudioEngine {
     v.synth.frequency.exponentialRampTo(940 + Math.random() * 160, 0.07, now);
   }
 
+  /** Tiny soft water-tap confirmation when clicking a floating drift bottle. */
+  public playWaterTap(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const v = this.plinkPool[this.plinkIdx++ % this.plinkPool.length];
+    this.positionPanner(v.panner, wx, wz);
+    const now = Tone.now();
+    v.synth.triggerAttackRelease(640, 0.055, now, 0.55);
+  }
+
   public playWoodBump(wx: number, wz: number, intensity = 0.7): void {
     if (!this.initialized || !this.enabled) return;
     this.positionPanner(this.bumpVoice.panner, wx, wz);

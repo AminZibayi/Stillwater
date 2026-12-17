@@ -61,6 +61,7 @@ export interface BladeEventCallbacks {
   onPropWash?: (wx: number, wz: number, dirX: number, dirZ: number, throttle: number) => void;
   onLanternTouchWater?: (wx: number, wz: number) => void;
   onLanternReclaimed?: () => void;
+  onBottleApproachArrived?: (bottleId: string, side: 'port' | 'starboard') => void;
 }
 
 export type RowingCallbacks = BladeEventCallbacks;
@@ -178,6 +179,107 @@ export function applyIslandAvoidance(
   return { mx: steerX / outLen, mz: steerZ / outLen };
 }
 
+export type ApproachPhase = 'idle' | 'rowing' | 'gliding' | 'arrived';
+export type ApproachSide = 'port' | 'starboard';
+
+export interface BottleApproachState {
+  phase: ApproachPhase;
+  bottleId: string;
+  bottleX: number;
+  bottleZ: number;
+  side: ApproachSide;
+  targetX: number;
+  targetZ: number;
+  timeoutSec: number;
+}
+
+export const BOTTLE_APPROACH_SIDE_OFFSET = 32;
+export const BOTTLE_APPROACH_ROW_DIST = 46;
+export const BOTTLE_APPROACH_ARRIVE_DIST = 26;
+export const BOTTLE_APPROACH_ARRIVE_SPEED = 18;
+export const BOTTLE_APPROACH_TIMEOUT_SEC = 10;
+export const BOTTLE_APPROACH_STUCK_SEC = 2.5;
+export const BOTTLE_APPROACH_PROXIMITY_DIST = 42;
+export const BOTTLE_APPROACH_PROXIMITY_SPEED = 16;
+const BOTTLE_APPROACH_CLEARANCE = 50;
+
+function worstTargetClearance(
+  x: number,
+  z: number,
+  islands: readonly IslandObstacle[],
+): number {
+  let worst = Number.POSITIVE_INFINITY;
+  for (const isl of islands) {
+    const c = Math.hypot(x - isl.x, z - isl.z) - isl.r;
+    if (c < worst) worst = c;
+  }
+  return worst;
+}
+
+/**
+ * Computes the side-offset dock point beside a floating bottle: places the bottle on the
+ * nearer gunwale (port = left, starboard = right of the boat's facing) and flips to the
+ * opposite side when the primary stop point is blocked by an island/obstacle shoreline.
+ */
+export function computeBottleApproachTarget(
+  boatX: number,
+  boatZ: number,
+  facing: number,
+  bottleX: number,
+  bottleZ: number,
+  islands: readonly IslandObstacle[] = [],
+  forcedSide?: ApproachSide,
+): {
+  side: ApproachSide;
+  targetX: number;
+  targetZ: number;
+  approachAngle: number;
+  offsetX: number;
+  offsetZ: number;
+} {
+  const dx = bottleX - boatX;
+  const dz = bottleZ - boatZ;
+  const approachAngle = Math.atan2(dz, dx);
+  const cross = facing * dz;
+  let side: ApproachSide = forcedSide ?? (cross >= 0 ? 'starboard' : 'port');
+
+  const targetFor = (s: ApproachSide): { x: number; z: number } => {
+    const perpAngle = approachAngle + (s === 'starboard' ? -Math.PI / 2 : Math.PI / 2);
+    return {
+      x: bottleX + Math.cos(perpAngle) * BOTTLE_APPROACH_SIDE_OFFSET,
+      z: bottleZ + Math.sin(perpAngle) * BOTTLE_APPROACH_SIDE_OFFSET,
+    };
+  };
+
+  let target = targetFor(side);
+  let clearance = worstTargetClearance(target.x, target.z, islands);
+  if (clearance < BOTTLE_APPROACH_CLEARANCE && !forcedSide) {
+    const other: ApproachSide = side === 'starboard' ? 'port' : 'starboard';
+    const otherTarget = targetFor(other);
+    const otherClearance = worstTargetClearance(otherTarget.x, otherTarget.z, islands);
+    if (otherClearance > clearance) {
+      side = other;
+      target = otherTarget;
+      clearance = otherClearance;
+    }
+  }
+  return {
+    side,
+    targetX: target.x,
+    targetZ: target.z,
+    approachAngle,
+    offsetX: target.x - bottleX,
+    offsetZ: target.z - bottleZ,
+  };
+}
+
+function turnAngleToward(current: number, target: number, dt: number, rate: number): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * Math.min(1, dt * rate);
+}
+
 /** Pure helper for click-to-steer arrival & chime interaction radii. */
 export function computeSteerVector(
   boatX: number,
@@ -249,6 +351,23 @@ export class BoatSimulation {
   private driftBiasAngle = 0;
   private prevStepVx = 42;
   private prevStepVz = 0;
+  private approachAlignHeading = 0;
+  private approachOffsetX = 0;
+  private approachOffsetZ = 0;
+  private approachStuckSec = 0;
+  private approachGlideStallSec = 0;
+  private approachBestDist = Number.POSITIVE_INFINITY;
+  private approachNotified = false;
+  public bottleApproach: BottleApproachState = {
+    phase: 'idle',
+    bottleId: '',
+    bottleX: 0,
+    bottleZ: 0,
+    side: 'port',
+    targetX: 0,
+    targetZ: 0,
+    timeoutSec: 0,
+  };
   public body: RAPIER.RigidBody | null = null;
   public rig: PaddleRig3D;
 
@@ -286,6 +405,73 @@ export class BoatSimulation {
     this.lanternChoreo.worldX = wx;
     this.lanternChoreo.worldZ = wz;
     return true;
+  }
+
+  /** Begins a gentle side-offset auto-approach toward a clicked floating drift bottle. */
+  public startBottleApproach(
+    bottle: { id: string; x: number; z: number },
+    islands: readonly IslandObstacle[] = [],
+  ): boolean {
+    if (this.lanternChoreo.stage !== 'idle') return false;
+    const solved = computeBottleApproachTarget(
+      this.x,
+      this.z,
+      this.facing,
+      bottle.x,
+      bottle.z,
+      islands,
+    );
+    const distToBottle = Math.hypot(bottle.x - this.x, bottle.z - this.z);
+    const speed = Math.hypot(this.vx, this.vz);
+    const proximityAssist =
+      distToBottle < BOTTLE_APPROACH_PROXIMITY_DIST && speed < BOTTLE_APPROACH_PROXIMITY_SPEED;
+    this.approachAlignHeading = solved.approachAngle;
+    this.approachOffsetX = solved.offsetX;
+    this.approachOffsetZ = solved.offsetZ;
+    this.approachStuckSec = 0;
+    this.approachGlideStallSec = 0;
+    this.approachBestDist = Math.hypot(solved.targetX - this.x, solved.targetZ - this.z);
+    this.approachNotified = false;
+    this.bottleApproach = {
+      phase: proximityAssist ? 'arrived' : 'rowing',
+      bottleId: bottle.id,
+      bottleX: bottle.x,
+      bottleZ: bottle.z,
+      side: solved.side,
+      targetX: solved.targetX,
+      targetZ: solved.targetZ,
+      timeoutSec: BOTTLE_APPROACH_TIMEOUT_SEC,
+    };
+    return true;
+  }
+
+  /** Immediately aborts the current bottle approach while preserving boat momentum for seamless control. */
+  public cancelBottleApproach(): void {
+    this.bottleApproach.phase = 'idle';
+    this.approachStuckSec = 0;
+    this.approachGlideStallSec = 0;
+    this.approachBestDist = Number.POSITIVE_INFINITY;
+    this.approachNotified = false;
+  }
+
+  /** Keeps the side-offset dock point aligned with gentle live drift of the target bottle. */
+  public trackBottleApproachTarget(bottleX: number, bottleZ: number): void {
+    const ap = this.bottleApproach;
+    if (ap.phase !== 'rowing' && ap.phase !== 'gliding') return;
+    ap.bottleX = bottleX;
+    ap.bottleZ = bottleZ;
+    ap.targetX = bottleX + this.approachOffsetX;
+    ap.targetZ = bottleZ + this.approachOffsetZ;
+  }
+
+  /** Shifts the approach geometry across a toroidal pond wrap. */
+  public shiftBottleApproach(dx: number, dz: number): void {
+    const ap = this.bottleApproach;
+    if (ap.phase === 'idle') return;
+    ap.bottleX += dx;
+    ap.bottleZ += dz;
+    ap.targetX += dx;
+    ap.targetZ += dz;
   }
 
   /** Returns velocity impulse delta detected after Rapier2D physics step (for wood bump feedback). */
@@ -412,6 +598,12 @@ export class BoatSimulation {
     islands: IslandObstacle[] = [],
     env?: BoatEnvironment,
   ): void {
+    const approach = this.bottleApproach;
+    if (approach.phase === 'arrived' && !this.approachNotified) {
+      this.approachNotified = true;
+      callbacks.onBottleApproachArrived?.(approach.bottleId, approach.side);
+    }
+
     // Advance choreographed wish-lantern ritual if active
     const choreo = this.lanternChoreo;
     const inLanternRitual = choreo.stage !== 'idle';
@@ -470,7 +662,89 @@ export class BoatSimulation {
     let dirZ = moveZ;
     let mag = inLanternRitual ? 0 : desiredMag;
 
-    if (!inLanternRitual && !env?.moored && mag < 0.08 && this.autoDrift) {
+    // Bottle click-to-approach controller overlay (rowing power taper -> gentle glide -> quiet arrival)
+    let approachGliding = false;
+    if (!inLanternRitual && (approach.phase === 'rowing' || approach.phase === 'gliding')) {
+      approach.timeoutSec -= dt;
+      const toTX = approach.targetX - this.x;
+      const toTZ = approach.targetZ - this.z;
+      const distToTarget = Math.hypot(toTX, toTZ);
+      const speedNow = Math.hypot(this.vx, this.vz);
+
+      if (approach.phase === 'rowing' && distToTarget <= BOTTLE_APPROACH_ROW_DIST) {
+        approach.phase = 'gliding';
+        this.approachGlideStallSec = 0;
+      }
+      if (
+        approach.phase === 'gliding' &&
+        distToTarget <= BOTTLE_APPROACH_ARRIVE_DIST &&
+        speedNow < BOTTLE_APPROACH_ARRIVE_SPEED
+      ) {
+        approach.phase = 'arrived';
+        this.approachNotified = true;
+        callbacks.onBottleApproachArrived?.(approach.bottleId, approach.side);
+      }
+
+      if (approach.phase === 'rowing') {
+        if (distToTarget > 0.01) {
+          dirX = toTX / distToTarget;
+          dirZ = toTZ / distToTarget;
+          mag = clamp(distToTarget / 95, 0.28, 1);
+        } else {
+          dirX = 0;
+          dirZ = 0;
+          mag = 0;
+        }
+        if (distToTarget < this.approachBestDist - 1.5) {
+          this.approachBestDist = distToTarget;
+          this.approachStuckSec = 0;
+        } else {
+          this.approachStuckSec += dt;
+        }
+        if (this.approachStuckSec > BOTTLE_APPROACH_STUCK_SEC || approach.timeoutSec <= 0) {
+          this.cancelBottleApproach();
+          dirX = 0;
+          dirZ = 0;
+          mag = 0;
+        }
+      } else if (approach.phase === 'gliding') {
+        approachGliding = true;
+        dirX = 0;
+        dirZ = 0;
+        mag = 0;
+        if (distToTarget < this.approachBestDist - 1.5) {
+          this.approachBestDist = distToTarget;
+          this.approachStuckSec = 0;
+        } else {
+          this.approachStuckSec += dt;
+        }
+        if (speedNow < 5 && distToTarget > BOTTLE_APPROACH_ARRIVE_DIST) {
+          this.approachGlideStallSec += dt;
+        } else {
+          this.approachGlideStallSec = 0;
+        }
+        if (
+          this.approachStuckSec > BOTTLE_APPROACH_STUCK_SEC ||
+          this.approachGlideStallSec > 1.2 ||
+          approach.timeoutSec <= 0
+        ) {
+          this.cancelBottleApproach();
+          approachGliding = false;
+        }
+      } else {
+        dirX = 0;
+        dirZ = 0;
+        mag = 0;
+      }
+    }
+
+    if (
+      !inLanternRitual &&
+      !env?.moored &&
+      approach.phase === 'idle' &&
+      mag < 0.08 &&
+      this.autoDrift
+    ) {
       const wander = this.driftBiasAngle + Math.sin(nowSec * 0.16) * 0.36;
       dirX = Math.cos(wander);
       dirZ = Math.sin(wander);
@@ -523,6 +797,12 @@ export class BoatSimulation {
         if (Math.abs(dirX) > 0.12) this.facing = dirX >= 0 ? 1 : -1;
       } else {
         this.rudderAngle = lerp(this.rudderAngle, 0, Math.min(1, dt * 5));
+        if (approachGliding) {
+          this.heading = turnAngleToward(this.heading, this.approachAlignHeading, dt, 1.8);
+          if (Math.abs(Math.cos(this.heading)) > 0.15) {
+            this.facing = Math.cos(this.heading) >= 0 ? 1 : -1;
+          }
+        }
       }
       this.facingVisual = lerp(this.facingVisual, this.facing, Math.min(1, dt * 6.5));
 
@@ -575,6 +855,12 @@ export class BoatSimulation {
       } else {
         this.strokeWeight = lerp(this.strokeWeight, 0, Math.min(1, dt * 3.8));
         this.surge = lerp(this.surge, 0, Math.min(1, dt * 5));
+        if (approachGliding) {
+          this.heading = turnAngleToward(this.heading, this.approachAlignHeading, dt, 1.8);
+          if (Math.abs(Math.cos(this.heading)) > 0.15) {
+            this.facing = Math.cos(this.heading) >= 0 ? 1 : -1;
+          }
+        }
       }
       this.facingVisual = lerp(this.facingVisual, this.facing, Math.min(1, dt * 6.5));
 
