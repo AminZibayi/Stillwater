@@ -909,9 +909,31 @@ export class PondWorld {
     alt: number;
     phase: number;
     scale: number;
+    container: Container;
+    gfx: Graphics;
   }[] = [
-    { x: -340, z: -260, vx: 34, vz: 9, alt: 118, phase: 0.4, scale: 0.78 },
-    { x: 420, z: 210, vx: -30, vz: -11, alt: 136, phase: 2.7, scale: 0.72 },
+    {
+      x: -340,
+      z: -260,
+      vx: 34,
+      vz: 9,
+      alt: 118,
+      phase: 0.4,
+      scale: 0.78,
+      container: new Container(),
+      gfx: new Graphics(),
+    },
+    {
+      x: 420,
+      z: 210,
+      vx: -30,
+      vz: -11,
+      alt: 136,
+      phase: 2.7,
+      scale: 0.72,
+      container: new Container(),
+      gfx: new Graphics(),
+    },
   ];
   public boathouseRestored = false;
 
@@ -932,6 +954,10 @@ export class PondWorld {
     this.surfaceLayer.addChild(this.surfaceGfx);
     this.entityLayer.sortableChildren = true;
     this.airLayer.addChild(this.dragonflyGfx);
+    for (const bird of this.ambientBirds) {
+      bird.container.addChild(bird.gfx);
+      this.airLayer.addChild(bird.container);
+    }
 
     // True continuous exponential-falloff radial gradient texture (zero banding!)
     this.glowPoolTex = createRadialGlowTexture(160);
@@ -3597,7 +3623,10 @@ export class PondWorld {
         bird.x = boatX - dir * 1050;
         bird.z = boatZ + (Math.sin(nowSec * 0.7 + bird.phase) * 340);
       }
-      if (Math.abs(bird.x - boatX) > cullX || Math.abs(bird.z - boatZ) > cullZ) continue;
+      if (Math.abs(bird.x - boatX) > cullX || Math.abs(bird.z - boatZ) > cullZ) {
+        bird.container.visible = false;
+        continue;
+      }
 
       const iso = worldToIso(bird.x, bird.z);
       const dir = bird.vx >= 0 ? 1 : -1;
@@ -3605,8 +3634,13 @@ export class PondWorld {
         clamp((cullX - Math.abs(bird.x - boatX)) / 140, 0, 1) *
         clamp((cullZ - Math.abs(bird.z - boatZ)) / 120, 0, 1);
       const birdAlpha = 0.78 * edgeFade;
+      bird.container.visible = birdAlpha > 0.02;
       if (birdAlpha > 0.02) {
-        drawFlyingHeron(g, iso.x, iso.y - bird.alt, dir, nowSec * 0.85 + bird.phase, birdAlpha);
+        // High-altitude soarers render slightly smaller than the foreground boardwalk heron
+        bird.container.position.set(iso.x, iso.y - bird.alt);
+        bird.container.scale.set(bird.scale);
+        bird.gfx.clear();
+        drawFlyingHeron(bird.gfx, 0, 0, dir, nowSec * 0.85 + bird.phase, birdAlpha);
       }
     }
   }
