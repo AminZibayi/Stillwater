@@ -1,7 +1,7 @@
-import { Assets, Container, Graphics, Particle, ParticleContainer, Sprite, type Texture } from 'pixi.js';
+import { Container, Graphics, Particle, ParticleContainer, Sprite, type Texture } from 'pixi.js';
 import { toroidalDeltaX, toroidalDeltaZ } from './biomes';
 import { clamp, lerp } from './rowing';
-import { createRadialGlowTexture } from './textures';
+import { createRadialGlowTexture, loadGoldenLineArtStampTexture } from './textures';
 import { ISO_SQUASH, type PondPalette, type WeatherMode, rgbToHex, worldToIso } from './theme';
 
 export interface WakeSample {
@@ -121,6 +121,23 @@ interface WaterStampReflection {
   onHandoff: (wx: number, wz: number) => void;
 }
 
+interface ScreenJournalMote {
+  sprite: Sprite;
+  startX: number;
+  startY: number;
+  ctrlX: number;
+  ctrlY: number;
+  targetX: number;
+  targetY: number;
+  delay: number;
+  age: number;
+  duration: number;
+  baseScale: number;
+  swayAmp: number;
+  swayPhase: number;
+  onArrived?: () => void;
+}
+
 /**
  * Quiet, editorial fluid VFX engine:
  * - Delicate tapering curved crescent wake ripples (no harsh continuous rails)
@@ -133,6 +150,7 @@ export class PondVfx {
   public readonly underLayer = new Container();
   public readonly overLayer = new Container();
   public readonly screenRainLayer = new Container();
+  public readonly screenMoteLayer = new Container();
   public readonly wake: WakeSample[] = [];
 
   private readonly shimmerGfx = new Graphics();
@@ -147,6 +165,7 @@ export class PondVfx {
   private readonly ripples: Ripple[] = [];
   private readonly softRings: SoftWaterRing[] = [];
   private readonly waterStampReflections: WaterStampReflection[] = [];
+  private readonly screenMotes: ScreenJournalMote[] = [];
   private readonly droplets: Droplet[] = [];
   private readonly eddies: Eddy[] = [];
   private readonly petals: FloatingPetal[] = [];
@@ -280,10 +299,11 @@ export class PondVfx {
       handoffFired: false,
       onHandoff,
     };
-    void Assets.load<Texture>(assetPath)
+    void loadGoldenLineArtStampTexture(assetPath)
       .then((tex) => {
         if (tex && this.waterStampReflections.includes(reflection)) {
           sprite.texture = tex;
+          sprite.tint = 0xffffff;
           reflection.sized = false;
         }
       })
@@ -298,6 +318,56 @@ export class PondVfx {
         oldest.glowSprite.destroy();
         oldest.sprite.destroy();
       }
+    }
+  }
+
+  /**
+   * Releases a serene ribbon of luminous golden water-light motes directly in PixiJS
+   * screen space, drifting along a gentle S-curve to the Journal HUD icon.
+   */
+  public spawnJournalMoteRibbon(
+    startX: number,
+    startY: number,
+    targetX: number,
+    targetY: number,
+    onArrived: () => void,
+  ): void {
+    const moteCount = 7;
+    const midX = (startX + targetX) * 0.5;
+    const midY = Math.min(startY, targetY) - 96;
+    let notified = false;
+    const notifyOnce = (): void => {
+      if (notified) return;
+      notified = true;
+      onArrived();
+    };
+
+    for (let i = 0; i < moteCount; i++) {
+      const sprite = new Sprite(this.glowTex);
+      sprite.anchor.set(0.5);
+      sprite.blendMode = 'screen';
+      sprite.tint = i === 0 ? 0xfff3cf : i % 2 === 0 ? 0xf6d992 : 0xe8c474;
+      sprite.alpha = 0;
+      sprite.position.set(startX, startY);
+      this.screenMoteLayer.addChild(sprite);
+
+      const spread = (i - (moteCount - 1) * 0.5) * 9;
+      this.screenMotes.push({
+        sprite,
+        startX: startX + (Math.random() - 0.5) * 14,
+        startY: startY + (Math.random() - 0.5) * 8,
+        ctrlX: midX + spread * 1.4,
+        ctrlY: midY + (i % 2 === 0 ? -10 : 12),
+        targetX,
+        targetY,
+        delay: i * 0.055,
+        age: 0,
+        duration: 0.92 + i * 0.045,
+        baseScale: i === 0 ? 0.62 : 0.44 - i * 0.032,
+        swayAmp: 6 + (i % 3) * 3.5,
+        swayPhase: i * 1.15,
+        onArrived: i === 0 ? notifyOnce : undefined,
+      });
     }
   }
 
@@ -832,6 +902,36 @@ export class PondVfx {
           ? pulse * 0.92
           : pulse * 0.34
         : 0;
+    }
+
+    // 9. Screen-space PixiJS luminous water-light mote ribbon gliding to the Journal button
+    for (let i = this.screenMotes.length - 1; i >= 0; i--) {
+      const m = this.screenMotes[i];
+      if (m.delay > 0) {
+        m.delay -= dt;
+        continue;
+      }
+      m.age += dt;
+      const t = clamp(m.age / m.duration, 0, 1);
+      const eased = t < 0.5 ? 4 * t ** 3 : 1 - ((-2 * t + 2) ** 3) / 2;
+      const u = 1 - eased;
+      const sway = Math.sin(t * Math.PI * 2 + m.swayPhase) * m.swayAmp * (1 - t);
+      const x = u * u * m.startX + 2 * u * eased * m.ctrlX + eased * eased * m.targetX + sway;
+      const y = u * u * m.startY + 2 * u * eased * m.ctrlY + eased * eased * m.targetY;
+      const fadeIn = clamp(t * 4.5, 0, 1);
+      const fadeOut = clamp((1 - t) * 4.2, 0, 1);
+      const sc = m.baseScale * (1 - eased * 0.45);
+      m.sprite.position.set(x, y);
+      m.sprite.scale.set(sc, sc);
+      m.sprite.alpha = Math.min(fadeIn, fadeOut) * 0.88;
+
+      if (t >= 1) {
+        const arrivedCb = m.onArrived;
+        this.screenMoteLayer.removeChild(m.sprite);
+        m.sprite.destroy();
+        this.screenMotes.splice(i, 1);
+        arrivedCb?.();
+      }
     }
   }
 }

@@ -62,7 +62,7 @@ export interface MooringPierStatus {
   biomeId: BiomeId;
 }
 
-export type UnlockRitualStyle = 'water-reflection' | 'ink-press';
+export type UnlockRitualStyle = 'water-reflection';
 
 export interface UnlockRitualPayload {
   id: string;
@@ -76,7 +76,7 @@ export interface UnlockRitualPayload {
 
 type UnlockRitualTask = {
   payload: UnlockRitualPayload;
-  start: (handoff: (screenX: number, screenY: number) => void) => void;
+  start: (complete: () => void) => void;
 };
 
 interface GuideEntry {
@@ -175,11 +175,11 @@ export class HudController {
   private readonly bottleLetterBackdrop = document.getElementById(
     'bottleLetterBackdrop',
   ) as HTMLElement;
+  private readonly bottleLetterWrap = document.getElementById('bottleLetterWrap') as HTMLElement;
   private readonly bottleLetterSheet = document.getElementById('bottleLetterSheet') as HTMLElement;
   private readonly bottleLetterOrigin = document.getElementById('bottleLetterOrigin') as HTMLElement;
   private readonly bottleLetterTitle = document.getElementById('bottleLetterTitle') as HTMLElement;
   private readonly bottleLetterBody = document.getElementById('bottleLetterBody') as HTMLElement;
-  private readonly bottleLetterKeep = document.getElementById('bottleLetterKeep') as HTMLButtonElement;
   private letterCloseTimer = 0;
   private letterSettleTimer = 0;
   private readonly journalNotesGrid = document.getElementById('journalNotesGrid') as HTMLElement;
@@ -332,16 +332,16 @@ export class HudController {
       .getElementById('closeJournalBtn')
       ?.addEventListener('click', () => this.toggleJournal(false));
     this.journalBackdrop?.addEventListener('click', () => this.toggleJournal(false));
-    this.bottleLetterBackdrop.addEventListener('click', (event) => {
-      if (event.target === this.bottleLetterBackdrop) this.closeBottleLetter();
+    // Tapping anywhere (backdrop or parchment itself) gently folds & tucks the letter into the Journal
+    this.bottleLetterBackdrop.addEventListener('click', () => {
+      this.closeBottleLetter();
     });
-    this.bottleLetterKeep.addEventListener('click', () => this.closeBottleLetter());
     document.addEventListener(
       'keydown',
       (event) => {
         if (event.key === 'Tab' && this.bottleLetterBackdrop.classList.contains('is-open')) {
           event.preventDefault();
-          this.bottleLetterKeep.focus({ preventScroll: true });
+          this.bottleLetterSheet.focus({ preventScroll: true });
         }
       },
       true,
@@ -676,6 +676,8 @@ export class HudController {
     this.bottleLetterTitle.textContent = copy.title;
     this.bottleLetterBody.textContent = copy.quote;
     this.bottleLetterBody.setAttribute('dir', 'auto');
+    this.bottleLetterWrap.style.setProperty('--tuck-dx', '0px');
+    this.bottleLetterWrap.style.setProperty('--tuck-dy', '0px');
     this.bottleLetterSheet.style.setProperty('--letter-paper', `url("${paper.asset}")`);
     this.bottleLetterSheet.style.setProperty('--letter-ink', paper.ink);
     this.bottleLetterBackdrop.classList.remove('is-closing', 'is-settled');
@@ -689,27 +691,50 @@ export class HudController {
       // Begin ink fade-in during the unfurl rather than leaving the parchment blank
       this.letterSettleTimer = window.setTimeout(() => {
         this.bottleLetterBackdrop.classList.add('is-settled');
-      }, 160);
+      }, 150);
     }
     window.setTimeout(() => {
       if (this.bottleLetterBackdrop.classList.contains('is-open')) {
-        this.bottleLetterKeep.focus({ preventScroll: true });
+        this.bottleLetterSheet.focus({ preventScroll: true });
       }
     }, 180);
+  }
+
+  public isBottleLetterOpen(): boolean {
+    return this.bottleLetterBackdrop.classList.contains('is-open');
+  }
+
+  public getJournalButtonCenter(): { x: number; y: number } {
+    const rect = this.journalBtn.getBoundingClientRect();
+    return {
+      x: rect.left + rect.width * 0.5,
+      y: rect.top + rect.height * 0.5,
+    };
   }
 
   public closeBottleLetter(): boolean {
     if (!this.bottleLetterBackdrop.classList.contains('is-open')) return false;
     window.clearTimeout(this.letterSettleTimer);
+
+    // Compute live vector from parchment center to the Journal icon for the fold-and-tuck arc
+    const wrapRect = this.bottleLetterWrap.getBoundingClientRect();
+    const target = this.getJournalButtonCenter();
+    const dx = target.x - (wrapRect.left + wrapRect.width * 0.5);
+    const dy = target.y - (wrapRect.top + wrapRect.height * 0.5);
+    this.bottleLetterWrap.style.setProperty('--tuck-dx', `${dx.toFixed(1)}px`);
+    this.bottleLetterWrap.style.setProperty('--tuck-dy', `${dy.toFixed(1)}px`);
+
     this.bottleLetterBackdrop.classList.remove('is-open', 'is-settled');
     this.bottleLetterBackdrop.classList.add('is-closing');
     this.bottleLetterBackdrop.setAttribute('aria-hidden', 'true');
-    this.bottleLetterKeep.blur();
+    this.bottleLetterSheet.blur();
     this.cb.onCloseBottleLetter?.();
 
-    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = reduced ? 0 : 460;
     this.letterCloseTimer = window.setTimeout(() => {
       this.bottleLetterBackdrop.classList.remove('is-closing');
+      this.pulseJournalReceipt(true);
       this.scheduleUnlockRitualPump();
     }, duration);
     return true;
@@ -717,7 +742,7 @@ export class HudController {
 
   public enqueueUnlockRitual(
     payload: UnlockRitualPayload,
-    start: (handoff: (screenX: number, screenY: number) => void) => void,
+    start: (complete: () => void) => void,
   ): void {
     this.unlockQueue.push({ payload, start });
     this.scheduleUnlockRitualPump();
@@ -742,139 +767,27 @@ export class HudController {
     };
 
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      this.showReducedMotionUnlock(task.payload, complete);
-    } else if (task.payload.style === 'ink-press') {
-      this.cb.onStartInkPressRitual?.();
-      this.playInkPressRitual(task.payload, complete);
+      this.receiveUnlockInJournal();
+      window.setTimeout(complete, 900);
     } else {
-      task.start((screenX, screenY) =>
-        this.animateWaterStampFlight(task.payload, screenX, screenY, complete),
-      );
+      task.start(complete);
     }
   }
 
-  private showReducedMotionUnlock(payload: UnlockRitualPayload, complete: () => void): void {
-    this.presentUnlockReceipt(payload);
-    window.setTimeout(complete, 1800);
+  /** Quiet diegetic Journal receipt: warm golden halo pulse + unread pip + tuck sound (no popup banner). */
+  public receiveUnlockInJournal(): void {
+    this.pulseJournalReceipt(false);
   }
 
-  private playInkPressRitual(payload: UnlockRitualPayload, complete: () => void): void {
-    const slip = document.createElement('button');
-    slip.type = 'button';
-    slip.className = 'stamp-ink-slip';
-    slip.setAttribute('aria-label', payload.title);
-    const stamp = document.createElement('img');
-    stamp.src = payload.stampAssetPath;
-    stamp.alt = '';
-    const title = document.createElement('span');
-    title.textContent = payload.title;
-    const subtitle = document.createElement('small');
-    subtitle.textContent = payload.subtitle ?? '';
-    slip.append(stamp, title, subtitle);
-    document.body.appendChild(slip);
-
-    let dismissed = false;
-    const removeSlip = (): void => {
-      if (dismissed) return;
-      dismissed = true;
-      window.clearTimeout(arcTimer);
-      slip.remove();
-    };
-    const openJournal = (): void => {
-      removeSlip();
-      this.toggleJournal(true);
-      if (payload.journalTab) {
-        const tab = payload.journalTab === 'stamps' ? 'postcards' : 'notes';
-        document.querySelector<HTMLButtonElement>(`.journal-tab[data-tab="${tab}"]`)?.click();
-      }
-      complete();
-    };
-    slip.addEventListener('click', openJournal);
-    const arcTimer = window.setTimeout(() => {
-      if (dismissed) return;
-      const rect = slip.getBoundingClientRect();
-      slip.classList.add('is-dissolving');
-      this.animateWaterStampFlight(
-        payload,
-        rect.left + rect.width * 0.5,
-        rect.top + rect.height * 0.44,
-        complete,
-      );
-      window.setTimeout(removeSlip, 340);
-    }, 2250);
-    window.setTimeout(() => slip.classList.add('is-pressed'), 450);
-  }
-
-  private animateWaterStampFlight(
-    payload: UnlockRitualPayload,
-    startX: number,
-    startY: number,
-    complete: () => void,
-  ): void {
-    const mote = document.createElement('div');
-    mote.className = 'water-stamp-mote';
-    mote.setAttribute('aria-hidden', 'true');
-    const image = document.createElement('img');
-    image.src = payload.stampAssetPath;
-    image.alt = '';
-    mote.appendChild(image);
-    document.body.appendChild(mote);
-
-    const targetRect = this.journalBtn.getBoundingClientRect();
-    const p0 = { x: startX, y: startY };
-    const p2 = {
-      x: targetRect.left + targetRect.width / 2,
-      y: targetRect.top + targetRect.height / 2,
-    };
-    const p1 = { x: (p0.x + p2.x) / 2, y: Math.min(p0.y, p2.y) - 108 };
-    const startedAt = performance.now();
-    const duration = 960;
-    let nextTrailAt = 90;
-
-    const spawnTrailMote = (tx: number, ty: number): void => {
-      const dot = document.createElement('span');
-      dot.className = 'water-stamp-trail';
-      dot.setAttribute('aria-hidden', 'true');
-      dot.style.left = `${tx}px`;
-      dot.style.top = `${ty}px`;
-      document.body.appendChild(dot);
-      window.setTimeout(() => dot.remove(), 460);
-    };
-
-    const tick = (now: number): void => {
-      const elapsedMs = now - startedAt;
-      const t = Math.min(1, elapsedMs / duration);
-      const eased = t < 0.5 ? 4 * t ** 3 : 1 - ((-2 * t + 2) ** 3) / 2;
-      const u = 1 - eased;
-      const sway = Math.sin(t * Math.PI * 2) * 8 * (1 - t);
-      const x = u * u * p0.x + 2 * u * eased * p1.x + eased * eased * p2.x + sway;
-      const y = u * u * p0.y + 2 * u * eased * p1.y + eased * eased * p2.y;
-      mote.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(${1 - eased * 0.68})`;
-      mote.style.opacity = String(Math.sin(Math.min(1, t * 4) * (Math.PI / 2)) * (1 - eased * 0.28));
-      if (elapsedMs >= nextTrailAt && t < 0.88) {
-        nextTrailAt += 115;
-        spawnTrailMote(x, y);
-      }
-      if (t < 1) {
-        requestAnimationFrame(tick);
-      } else {
-        mote.remove();
-        this.presentUnlockReceipt(payload);
-        window.setTimeout(complete, 240);
-      }
-    };
-    mote.style.transform = `translate3d(${startX}px, ${startY}px, 0) translate(-50%, -50%)`;
-    requestAnimationFrame(tick);
-  }
-
-  private presentUnlockReceipt(payload: UnlockRitualPayload): void {
+  private pulseJournalReceipt(silentAudio: boolean): void {
     this.journalUnreadPip.classList.remove('hidden');
     this.journalBtn.classList.remove('journal-btn--received');
     void this.journalBtn.offsetWidth;
     this.journalBtn.classList.add('journal-btn--received');
-    this.cb.onJournalReceipt?.();
-    this.showDiscovery(m.hud_unlock_stamp_recorded({ name: payload.title }), false);
-    window.setTimeout(() => this.journalBtn.classList.remove('journal-btn--received'), 680);
+    if (!silentAudio) {
+      this.cb.onJournalReceipt?.();
+    }
+    window.setTimeout(() => this.journalBtn.classList.remove('journal-btn--received'), 720);
   }
 
   public toggleJournal(force?: boolean): void {

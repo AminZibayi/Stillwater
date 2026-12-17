@@ -22,10 +22,8 @@ import {
 } from './cosmetics';
 import {
   getBiomeName,
-  getBoatSkinCopy,
   getBottleCopy,
   getChimeCopy,
-  getCostumeCopy,
   getJournalNoteCopy,
   getRitualTitle,
   hydrateStaticDom,
@@ -136,6 +134,7 @@ async function bootstrap(): Promise<void> {
   app.stage.addChild(world.horizonLayer);
   app.stage.addChild(atmosphere.airLayer);
   app.stage.addChild(vfx.screenRainLayer);
+  app.stage.addChild(vfx.screenMoteLayer);
 
   let targetTime: TimeOfDay = 'midnight';
   let weather: WeatherMode = 'calm';
@@ -162,11 +161,7 @@ async function bootstrap(): Promise<void> {
       vfx.spawnGoldenPetals(boat.x, boat.z);
       hud.showDiscovery(m.hud_discovery_boathouse_restored());
     } else if (newCostumes.length > 0 || newSkins.length > 0) {
-      const names = [
-        ...newCostumes.map((c) => getCostumeCopy(c.id).name),
-        ...newSkins.map((s) => getBoatSkinCopy(s.id).name),
-      ];
-      hud.showDiscovery(m.hud_discovery_unlocked({ name: names[0] }));
+      hud.receiveUnlockInJournal();
     }
     if (launchNewlyUnlocked || newCostumes.length > 0 || newSkins.length > 0) {
       hud.syncSaveView(save);
@@ -205,7 +200,7 @@ async function bootstrap(): Promise<void> {
       ...ritual,
       id: `unlock-${++unlockRitualSerial}`,
     };
-    hud.enqueueUnlockRitual(payload, (handoff) => {
+    hud.enqueueUnlockRitual(payload, (complete) => {
       // Always guarantee a valid world anchor so the FIFO unlock queue can never deadlock
       const anchor = payload.worldAnchor ?? {
         x: boat.x + Math.cos(boat.facingVisual) * 68,
@@ -221,12 +216,17 @@ async function bootstrap(): Promise<void> {
         (wx, wz) => {
           const iso = worldToIso(wx, wz);
           const rect = app.canvas.getBoundingClientRect();
-          const screenX = worldRoot.position.x + iso.x;
-          const screenY = worldRoot.position.y + iso.y;
-          handoff(
-            rect.left + (screenX * rect.width) / app.screen.width,
-            rect.top + (screenY * rect.height) / app.screen.height,
-          );
+          const startX = worldRoot.position.x + iso.x;
+          const startY = worldRoot.position.y + iso.y;
+          const targetClient = hud.getJournalButtonCenter();
+          const targetX =
+            rect.width > 0 ? ((targetClient.x - rect.left) * app.screen.width) / rect.width : startX;
+          const targetY =
+            rect.height > 0 ? ((targetClient.y - rect.top) * app.screen.height) / rect.height : 32;
+          vfx.spawnJournalMoteRibbon(startX, startY, targetX, targetY, () => {
+            hud.receiveUnlockInJournal();
+            window.setTimeout(complete, 280);
+          });
         },
       );
     });
@@ -265,7 +265,7 @@ async function bootstrap(): Promise<void> {
     if (res.unlockedChimes.length > 0) {
       const c = getChimeTimbre(res.unlockedChimes[0]);
       queueUnlockRitual({
-        style: 'ink-press',
+        style: 'water-reflection',
         title: c ? getChimeCopy(c.id).name : res.unlockedChimes[0],
         subtitle: m.hud_discovery_chime_unlocked({
           name: c ? getChimeCopy(c.id).name : res.unlockedChimes[0],
@@ -276,7 +276,7 @@ async function bootstrap(): Promise<void> {
       });
     } else if (res.completedRituals.length > 0) {
       queueUnlockRitual({
-        style: 'ink-press',
+        style: 'water-reflection',
         title: getRitualTitle(res.completedRituals[0]),
         stampAssetPath: resolveStampAssetForBiome(currentBiomeId),
         worldAnchor: ritualAnchor,
@@ -295,8 +295,7 @@ async function bootstrap(): Promise<void> {
         const entry = JOURNAL_NOTES.find((n) => n.id === id);
         if (entry) {
           const title = getJournalNoteCopy(entry.id).title;
-          const stampBiomeId =
-            entry.kind === 'biome' ? entry.biomeId : getBiomeAtWorld(boat.x, boat.z).id;
+          const stampBiomeId = entry.kind === 'biome' ? entry.biomeId : getBiomeAtWorld(boat.x, boat.z).id;
           queueUnlockRitual({
             style: 'water-reflection',
             title,
@@ -607,6 +606,9 @@ async function bootstrap(): Promise<void> {
       ensureAudioUnlocked();
     }
     if (movementKey) {
+      if (hud.isBottleLetterOpen()) {
+        hud.closeBottleLetter();
+      }
       boat.cancelBottleApproach();
       disengageAutoDrift();
       clickTarget = null;
@@ -616,7 +618,11 @@ async function bootstrap(): Promise<void> {
     switch (shortcut) {
       case 'chime':
         e.preventDefault();
-        triggerChime();
+        if (hud.isBottleLetterOpen()) {
+          hud.closeBottleLetter();
+        } else {
+          triggerChime();
+        }
         break;
       case 'release_lantern':
         releaseWishLantern();

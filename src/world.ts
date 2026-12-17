@@ -2481,8 +2481,10 @@ export class PondWorld {
 
         const { heave, bobDeriv } = computeBottleHeave(nowSec, db.phase);
         const pickup = db.pickupState === 'lifting';
-        const liftProgress = pickup ? clamp((db.pickupProgress - 0.41) / 0.24, 0, 1) : 0;
-        const moveProgress = pickup ? clamp((db.pickupProgress - 0.41) / 0.59, 0, 1) : 0;
+        // Sync bottle lift directly to the rower's 3-beat grasp (0.38..0.56) and cradle (0.56..1.00)
+        const liftRaw = pickup ? clamp((db.pickupProgress - 0.38) / 0.22, 0, 1) : 0;
+        const liftProgress = liftRaw < 0.5 ? 4 * liftRaw ** 3 : 1 - ((-2 * liftRaw + 2) ** 3) / 2;
+        const moveProgress = pickup ? clamp((db.pickupProgress - 0.38) / 0.62, 0, 1) : 0;
         const moveEase = 1 - (1 - moveProgress) ** 3;
         const curX = pickup
           ? lerp(db.pickupStartX, db.pickupTargetX, moveEase)
@@ -2491,7 +2493,7 @@ export class PondWorld {
           ? lerp(db.pickupStartZ, db.pickupTargetZ, moveEase)
           : db.z + db.driftOz;
         const pickupAlpha = pickup
-          ? clamp(1 - Math.max(0, db.pickupProgress - 0.65) / 0.35, 0, 1)
+          ? clamp(1 - Math.max(0, db.pickupProgress - 0.72) / 0.28, 0, 1)
           : 1;
         db.container.alpha = pickupAlpha;
         const vis = isVisible(curX, curZ);
@@ -2549,15 +2551,28 @@ export class PondWorld {
         const upperWrap = db.bottleSprite.parent;
         const lowerWrap = db.submergedSprite.parent;
         if (pickup && liftProgress > 0.02) {
-          if (upperWrap && upperWrap.mask !== null) upperWrap.mask = null;
+          if (upperWrap && upperWrap.mask !== null) {
+            upperWrap.mask = null;
+            // An unassigned mask Graphics becomes a normal child and would flash as a white rectangle.
+            db.upperMaskGfx.visible = false;
+          }
           if (lowerWrap) {
-            lowerWrap.mask = null;
+            if (lowerWrap.mask !== null) {
+              lowerWrap.mask = null;
+              db.lowerMaskGfx.visible = false;
+            }
             lowerWrap.visible = false;
           }
         } else if (!pickup && Boolean(getBottleTexture(db.variant))) {
-          if (upperWrap && upperWrap.mask === null) upperWrap.mask = db.upperMaskGfx;
+          if (upperWrap && upperWrap.mask === null) {
+            db.upperMaskGfx.visible = true;
+            upperWrap.mask = db.upperMaskGfx;
+          }
           if (lowerWrap) {
-            if (lowerWrap.mask === null) lowerWrap.mask = db.lowerMaskGfx;
+            if (lowerWrap.mask === null) {
+              db.lowerMaskGfx.visible = true;
+              lowerWrap.mask = db.lowerMaskGfx;
+            }
             lowerWrap.visible = true;
           }
         }
