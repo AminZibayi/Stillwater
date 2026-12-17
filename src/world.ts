@@ -290,6 +290,7 @@ export interface BiomeSignatureProp {
   lotusAwakenedCount?: number;
   heronPresent?: boolean;
   heronFlightT?: number;
+  heronFlightDir?: number;
   heronReturnTimer?: number;
   colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
   container: Container;
@@ -413,6 +414,450 @@ export function computeBottleHeave(
   };
 }
 
+interface ArticulatedFishStyle {
+  bodyColor: number;
+  bellyColor?: number;
+  finColor: number;
+  outlineColor: number;
+  outlineAlpha: number;
+  bodyAlpha: number;
+  finAlpha: number;
+  isKoi?: boolean;
+  rippleColor: number;
+}
+
+/**
+ * Renders an editorial hand-inked 6-node S-curve articulated fish (used for both
+ * Golden Koi visitors and underwater PondFish) with traveling-wave spine motion,
+ * feathering pectoral & pelvic fins, a silk-lagged forked veil tail, dorsal ridge,
+ * and Kohaku/Yamabuki koi markings.
+ */
+function drawArticulatedFish(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  ang: number,
+  size: number,
+  phase: number,
+  style: ArticulatedFishStyle,
+): void {
+  const ca = Math.cos(ang);
+  const sa = Math.sin(ang);
+  const nx = -sa;
+  const ny = ca;
+
+  // 6 spine nodes from snout (0) to tail peduncle (5) with progressive S-curve undulation
+  const totalLen = size * 2.1;
+  const widths = [0.06, 0.34, 0.37, 0.25, 0.12, 0.05];
+  const waveAmp = style.isKoi ? size * 0.24 : size * 0.2;
+  const spineX: number[] = [];
+  const spineY: number[] = [];
+  const leftX: number[] = [];
+  const leftY: number[] = [];
+  const rightX: number[] = [];
+  const rightY: number[] = [];
+
+  for (let i = 0; i < 6; i++) {
+    const s = i / 5;
+    const along = size * 0.92 - s * totalLen;
+    // Snout stays poised; mid-body and peduncle carry the traveling S-wave
+    const lat = Math.sin(phase - s * 3.1) * (s * s) * waveAmp;
+    const px = cx + ca * along + nx * lat;
+    const py = cy + sa * along + ny * lat;
+    spineX.push(px);
+    spineY.push(py);
+    const halfW = size * widths[i];
+    leftX.push(px + nx * halfW);
+    leftY.push(py + ny * halfW);
+    rightX.push(px - nx * halfW);
+    rightY.push(py - ny * halfW);
+  }
+
+  // Soft underwater cast shadow offset below the swimming fish
+  const shOffX = 2.6;
+  const shOffY = 4.2;
+  g.moveTo(spineX[0] + shOffX, spineY[0] + shOffY);
+  for (let i = 1; i < 6; i++) {
+    g.lineTo(leftX[i] + shOffX, leftY[i] + shOffY);
+  }
+  for (let i = 5; i >= 1; i--) {
+    g.lineTo(rightX[i] + shOffX, rightY[i] + shOffY);
+  }
+  g.closePath().fill({ color: 0x060b10, alpha: style.bodyAlpha * 0.22 });
+
+  // Flowing pectoral fins (attached at shoulder node 1) feathering gently out of phase
+  const pecSweep = Math.sin(phase - 0.8) * 0.22;
+  const pecLen = size * (style.isKoi ? 0.68 : 0.48);
+  const pecWid = size * (style.isKoi ? 0.28 : 0.2);
+  for (const side of [-1, 1] as const) {
+    const bx = side === 1 ? leftX[1] : rightX[1];
+    const by = side === 1 ? leftY[1] : rightY[1];
+    const finAng = ang + side * (Math.PI * 0.64 + pecSweep * side);
+    const fca = Math.cos(finAng);
+    const fsa = Math.sin(finAng);
+    const tipX = bx + fca * pecLen;
+    const tipY = by + fsa * pecLen;
+    const ctrl1X = bx + fca * pecLen * 0.55 - fsa * pecWid * side;
+    const ctrl1Y = by + fsa * pecLen * 0.55 + fca * pecWid * side;
+    const ctrl2X = bx + fca * pecLen * 0.35 + fsa * pecWid * 0.55 * side;
+    const ctrl2Y = by + fsa * pecLen * 0.35 - fca * pecWid * 0.55 * side;
+    g.moveTo(bx, by)
+      .quadraticCurveTo(ctrl1X, ctrl1Y, tipX, tipY)
+      .quadraticCurveTo(ctrl2X, ctrl2Y, bx - ca * size * 0.22, by - sa * size * 0.22)
+      .closePath()
+      .fill({ color: style.finColor, alpha: style.finAlpha })
+      .stroke({ width: 0.75, color: style.outlineColor, alpha: style.outlineAlpha * 0.65 });
+  }
+
+  // Smaller pelvic fins at mid-body (node 3) for Koi elegance
+  if (style.isKoi) {
+    const pelLen = size * 0.36;
+    for (const side of [-1, 1] as const) {
+      const bx = side === 1 ? leftX[3] : rightX[3];
+      const by = side === 1 ? leftY[3] : rightY[3];
+      const finAng = ang + side * (Math.PI * 0.72 - pecSweep * 0.5 * side);
+      const tipX = bx + Math.cos(finAng) * pelLen;
+      const tipY = by + Math.sin(finAng) * pelLen;
+      g.moveTo(bx, by)
+        .quadraticCurveTo((bx + tipX) * 0.5 - ca * 2, (by + tipY) * 0.5 - sa * 2, tipX, tipY)
+        .lineTo(bx - ca * size * 0.16, by - sa * size * 0.16)
+        .closePath()
+        .fill({ color: style.finColor, alpha: style.finAlpha * 0.85 });
+    }
+  }
+
+  // Silk-lagged flowing forked veil tail extending from peduncle (node 5)
+  const tailLag = Math.sin(phase - 3.9) * waveAmp * 1.35;
+  const tailLen = size * (style.isKoi ? 0.86 : 0.64);
+  const tailSpread = size * (style.isKoi ? 0.44 : 0.3);
+  const tBaseX = spineX[5];
+  const tBaseY = spineY[5];
+  const tMidX = tBaseX - ca * tailLen * 0.52 + nx * tailLag * 0.55;
+  const tMidY = tBaseY - sa * tailLen * 0.52 + ny * tailLag * 0.55;
+  const tForkX = tBaseX - ca * tailLen * 0.62 + nx * tailLag * 0.75;
+  const tForkY = tBaseY - sa * tailLen * 0.62 + ny * tailLag * 0.75;
+  const tLeftX = tBaseX - ca * tailLen + nx * (tailLag + tailSpread);
+  const tLeftY = tBaseY - sa * tailLen + ny * (tailLag + tailSpread);
+  const tRightX = tBaseX - ca * tailLen + nx * (tailLag - tailSpread);
+  const tRightY = tBaseY - sa * tailLen + ny * (tailLag - tailSpread);
+
+  g.moveTo(tBaseX, tBaseY)
+    .quadraticCurveTo(tMidX + nx * tailSpread * 0.5, tMidY + ny * tailSpread * 0.5, tLeftX, tLeftY)
+    .quadraticCurveTo(tForkX, tForkY, tRightX, tRightY)
+    .quadraticCurveTo(tMidX - nx * tailSpread * 0.5, tMidY - ny * tailSpread * 0.5, tBaseX, tBaseY)
+    .closePath()
+    .fill({ color: style.finColor, alpha: style.finAlpha })
+    .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.7 });
+
+  // Sculpted smooth fish body contour tracing left & right spine walls
+  g.moveTo(spineX[0], spineY[0])
+    .quadraticCurveTo(leftX[1], leftY[1], leftX[2], leftY[2])
+    .quadraticCurveTo(leftX[3], leftY[3], leftX[4], leftY[4])
+    .lineTo(spineX[5], spineY[5])
+    .lineTo(rightX[4], rightY[4])
+    .quadraticCurveTo(rightX[3], rightY[3], rightX[2], rightY[2])
+    .quadraticCurveTo(rightX[1], rightY[1], spineX[0], spineY[0])
+    .closePath()
+    .fill({ color: style.bodyColor, alpha: style.bodyAlpha })
+    .stroke({ width: style.isKoi ? 1.15 : 0.9, color: style.outlineColor, alpha: style.outlineAlpha });
+
+  if (style.isKoi) {
+    // Luminous cream belly shimmer + vermilion Kohaku saddle patches along the spine
+    if (style.bellyColor !== undefined) {
+      g.moveTo(spineX[0] - ca * size * 0.12, spineY[0] - sa * size * 0.12)
+        .quadraticCurveTo(
+          (spineX[1] + leftX[1]) * 0.5,
+          (spineY[1] + leftY[1]) * 0.5,
+          spineX[3],
+          spineY[3],
+        )
+        .quadraticCurveTo(
+          (spineX[1] + rightX[1]) * 0.5,
+          (spineY[1] + rightY[1]) * 0.5,
+          spineX[0] - ca * size * 0.12,
+          spineY[0] - sa * size * 0.12,
+        )
+        .closePath()
+        .fill({ color: style.bellyColor, alpha: style.bodyAlpha * 0.55 });
+    }
+
+    // Two organic vermilion-red Nishikigoi markings
+    g.circle(spineX[1] - ca * size * 0.08, spineY[1] - sa * size * 0.08, size * 0.24).fill({
+      color: 0xd95638,
+      alpha: style.bodyAlpha * 0.85,
+    });
+    g.circle(spineX[3], spineY[3], size * 0.16).fill({
+      color: 0xd95638,
+      alpha: style.bodyAlpha * 0.78,
+    });
+
+    // Translucent undulating dorsal fin ridge along spine nodes 1 -> 4
+    g.moveTo(spineX[1], spineY[1])
+      .quadraticCurveTo(
+        spineX[2] + nx * Math.sin(phase - 1.5) * 1.4,
+        spineY[2] + ny * Math.sin(phase - 1.5) * 1.4,
+        spineX[4],
+        spineY[4],
+      )
+      .stroke({ width: 1.45, color: 0xfbf1d8, alpha: style.bodyAlpha * 0.72, cap: 'round' });
+
+    // Subtle whisker barbels & tiny dark eyes near snout
+    const eyeAlong = size * 0.58;
+    const eyeHalf = size * 0.18;
+    for (const side of [-1, 1] as const) {
+      const ex = cx + ca * eyeAlong + nx * side * eyeHalf;
+      const ey = cy + sa * eyeAlong + ny * side * eyeHalf;
+      g.circle(ex, ey, 1.05).fill({ color: INK, alpha: style.bodyAlpha });
+      const bx = spineX[0] - ca * size * 0.08 + nx * side * size * 0.08;
+      const by = spineY[0] - sa * size * 0.08 + ny * side * size * 0.08;
+      g.moveTo(bx, by)
+        .lineTo(bx + ca * 2.2 + nx * side * 2.6, by + sa * 2.2 + ny * side * 2.6)
+        .stroke({ width: 0.7, color: 0xf7e6be, alpha: style.bodyAlpha * 0.7, cap: 'round' });
+    }
+  } else {
+    // Subtle dorsal spine line on regular pond fish
+    g.moveTo(spineX[1], spineY[1])
+      .quadraticCurveTo(spineX[2], spineY[2], spineX[4], spineY[4])
+      .stroke({ width: 0.9, color: style.outlineColor, alpha: style.outlineAlpha * 0.45, cap: 'round' });
+  }
+
+  // Delicate trailing wake shimmer behind the tail tip
+  g.moveTo(tForkX - ca * 2.5, tForkY - sa * 2.5)
+    .quadraticCurveTo(
+      tForkX - ca * 7.5 + nx * tailLag * 0.3,
+      tForkY - sa * 7.5 + ny * tailLag * 0.3,
+      tForkX - ca * 13,
+      tForkY - sa * 13,
+    )
+    .stroke({ width: 0.85, color: style.rippleColor, alpha: style.bodyAlpha * 0.3, cap: 'round' });
+}
+
+/**
+ * Draws a properly proportioned editorial Wading Heron (~44px tall) perched on a
+ * boardwalk plank with bent tarsus joints, layered folded wing coverts, graceful
+ * S-curved neck, crown crest plume, golden dagger beak, and subtle scanning idle motion.
+ */
+function drawPerchedHeron(g: Graphics, ox: number, oy: number, nowSec: number, phase: number): void {
+  const breath = Math.sin(nowSec * 1.45 + phase) * 0.55;
+  // Occasional gentle peer downward toward the water scanning for fish
+  const scanCycle = Math.sin(nowSec * 0.55 + phase * 1.3);
+  const peer = clamp((scanCycle - 0.55) / 0.45, 0, 1);
+  const plumeSway = Math.sin(nowSec * 2.1 + phase) * 1.3;
+
+  // Soft cast shadow on the boardwalk plank
+  g.ellipse(ox + 1.5, oy + 0.8, 10.5, 3.2).fill({ color: 0x060b10, alpha: 0.25 });
+
+  // Slender wading legs with realistic backward-bending ankle ("knee") joints & splayed toes
+  const legColor = 0x5c5b4e;
+  // Back leg (slightly stepped aft)
+  g.moveTo(ox - 1.5, oy - 16.5)
+    .lineTo(ox - 4.2, oy - 8.5)
+    .lineTo(ox - 2.6, oy)
+    .stroke({ width: 1.3, color: INK, cap: 'round', join: 'round' });
+  g.moveTo(ox - 1.5, oy - 16.5)
+    .lineTo(ox - 4.2, oy - 8.5)
+    .lineTo(ox - 2.6, oy)
+    .stroke({ width: 0.85, color: legColor, cap: 'round', join: 'round' });
+  // Front leg (poised weight-bearing)
+  g.moveTo(ox + 2.2, oy - 16.5)
+    .lineTo(ox + 0.2, oy - 8.2)
+    .lineTo(ox + 2.4, oy)
+    .stroke({ width: 1.35, color: INK, cap: 'round', join: 'round' });
+  g.moveTo(ox + 2.2, oy - 16.5)
+    .lineTo(ox + 0.2, oy - 8.2)
+    .lineTo(ox + 2.4, oy)
+    .stroke({ width: 0.9, color: legColor, cap: 'round', join: 'round' });
+  // Delicate splayed toes gripping the timber
+  g.moveTo(ox - 5.2, oy + 0.2)
+    .lineTo(ox - 0.4, oy + 0.2)
+    .moveTo(ox + 0.2, oy + 0.3)
+    .lineTo(ox + 5.8, oy + 0.3)
+    .stroke({ width: 1.0, color: INK, cap: 'round' });
+
+  // Tapered tail feathers extending down-left
+  g.moveTo(ox - 7.5, oy - 17.5)
+    .lineTo(ox - 14.5, oy - 12.2)
+    .lineTo(ox - 11.2, oy - 11.4)
+    .lineTo(ox - 5.5, oy - 15.2)
+    .closePath()
+    .fill(0x52616e)
+    .stroke({ width: 1.05, color: INK, join: 'round' });
+
+  // Sculpted teardrop torso (pale slate-grey breast & back)
+  g.moveTo(ox - 9.5, oy - 16.2)
+    .quadraticCurveTo(ox - 3.5, oy - 25.5 - breath, ox + 6.8, oy - 22.8 - breath)
+    .quadraticCurveTo(ox + 10.5, oy - 18.8 - breath * 0.5, ox + 5.2, oy - 14.8)
+    .quadraticCurveTo(ox - 2.8, oy - 13.5, ox - 9.5, oy - 16.2)
+    .closePath()
+    .fill(0x9fb0bd)
+    .stroke({ width: 1.25, color: INK, join: 'round' });
+
+  // Layered folded wing covert silhouette (deeper blue-slate with subtle feather highlight)
+  g.moveTo(ox - 9.2, oy - 16.2)
+    .quadraticCurveTo(ox - 2.5, oy - 23.6 - breath, ox + 4.8, oy - 20.6 - breath)
+    .quadraticCurveTo(ox + 0.5, oy - 15.6, ox - 9.2, oy - 16.2)
+    .closePath()
+    .fill(0x6e8090)
+    .stroke({ width: 1.1, color: INK, join: 'round' });
+  g.moveTo(ox - 6.8, oy - 17.4)
+    .quadraticCurveTo(ox - 1.5, oy - 20.8 - breath, ox + 2.8, oy - 19.6 - breath)
+    .stroke({ width: 0.9, color: 0xc2d0db, alpha: 0.7, cap: 'round' });
+
+  // Graceful S-curved neck (double-pass ink contour + pale cream-slate plumage)
+  const headX = ox + 8.5 + peer * 3.8;
+  const headY = oy - 38.2 - breath * 0.6 + peer * 5.2;
+  const neckCtrl1X = ox + 12.2 + peer * 1.4;
+  const neckCtrl1Y = oy - 26.5;
+  const neckCtrl2X = ox + 4.8 + peer * 2.4;
+  const neckCtrl2Y = oy - 34.5 + peer * 2.5;
+  g.moveTo(ox + 5.6, oy - 21.8 - breath)
+    .bezierCurveTo(neckCtrl1X, neckCtrl1Y, neckCtrl2X, neckCtrl2Y, headX, headY)
+    .stroke({ width: 4.5, color: INK, cap: 'round' });
+  g.moveTo(ox + 5.6, oy - 21.8 - breath)
+    .bezierCurveTo(neckCtrl1X, neckCtrl1Y, neckCtrl2X, neckCtrl2Y, headX, headY)
+    .stroke({ width: 2.7, color: 0xd4dde3, cap: 'round' });
+
+  // Sculpted head + trailing dark slate crown crest plumes
+  g.moveTo(headX - 1.5, headY - 1.5)
+    .quadraticCurveTo(headX - 6.2, headY - 2.6 + plumeSway * 0.4, headX - 9.8, headY + 0.6 + plumeSway)
+    .stroke({ width: 1.35, color: 0x26323d, cap: 'round' });
+  g.moveTo(headX - 1.8, headY - 0.6)
+    .quadraticCurveTo(headX - 5.2, headY - 1.2 + plumeSway * 0.3, headX - 7.8, headY + 1.5 + plumeSway * 0.8)
+    .stroke({ width: 0.95, color: 0x3b4956, cap: 'round' });
+
+  g.ellipse(headX + 0.6, headY, 3.8, 2.7)
+    .fill(0xe4e9ec)
+    .stroke({ width: 1.15, color: INK });
+  // Dark crown cap
+  g.arc(headX + 0.2, headY - 0.4, 3.1, Math.PI * 1.05, Math.PI * 1.92)
+    .stroke({ width: 1.35, color: 0x24303a, cap: 'round' });
+
+  // Sharp golden-ochre dagger beak (angled slightly downward when scanning water)
+  const beakTipX = headX + 12.2;
+  const beakTipY = headY + 0.8 + peer * 4.4;
+  g.moveTo(headX + 3.4, headY - 1.2)
+    .lineTo(beakTipX, beakTipY)
+    .lineTo(headX + 3.4, headY + 1.1)
+    .closePath()
+    .fill(0xdba752)
+    .stroke({ width: 1.0, color: INK, join: 'round' });
+
+  // Bright amber eye with dark pupil
+  g.circle(headX + 1.9, headY - 0.4, 1.05).fill(0xf2cf68);
+  g.circle(headX + 2.0, headY - 0.4, 0.55).fill(INK);
+}
+
+/**
+ * Draws a majestic, two-jointed articulated Heron in flight (rendered on airLayer):
+ * - True S-tucked neck & long straight trailing legs behind the tail
+ * - Articulated inner wing (shoulder -> wrist) + primary outer wing (wrist -> feathered tips)
+ *   with realistic wrist phase lag and alternating slow beats + soaring glides.
+ */
+function drawFlyingHeron(
+  g: Graphics,
+  fx: number,
+  fy: number,
+  dir: number,
+  ft: number,
+  alpha: number,
+): void {
+  if (alpha <= 0.01) return;
+
+  // Alternate between 3 slow, powerful beats (~2.3 Hz) and serene soaring glides
+  const cycle = ft % 2.4;
+  const isGliding = ft > 0.95 && cycle > 1.55;
+  const flapPhase = ft * 14.2;
+  const glideBlend = isGliding ? clamp((cycle - 1.55) / 0.25, 0, 1) * clamp((2.4 - cycle) / 0.25, 0, 1) : 0;
+
+  // Inner wing angle & phase-lagged outer primary wing angle (heavy downstroke, folded upstroke)
+  const innerFlap = lerp(Math.sin(flapPhase) * 0.92, -0.18, glideBlend);
+  const outerFlap = lerp(Math.sin(flapPhase - 0.65) * 1.22, 0.14, glideBlend);
+  const bodyBob = lerp(-Math.sin(flapPhase) * 2.2, 0, glideBlend);
+
+  const bx = fx;
+  const by = fy + bodyBob;
+  const legTuck = clamp((ft - 0.12) / 0.48, 0, 1);
+
+  // Far wing (drawn behind torso for proper 2.5D depth)
+  const drawWing = (isNear: boolean): void => {
+    const shX = bx + dir * (isNear ? 1.5 : 3.2);
+    const shY = by - (isNear ? 1.0 : 2.6);
+    const scale = isNear ? 1.0 : 0.86;
+    const innerY = shY + innerFlap * 15 * scale - (isNear ? 0 : 2);
+    const wristX = shX - dir * 10.5 * scale;
+    const tipX = wristX - dir * 15.5 * scale;
+    const tipY = innerY + outerFlap * 17 * scale;
+    const trailX = shX - dir * 9.5 * scale;
+    const trailY = by + 2.5 + innerFlap * 5 * scale;
+
+    const fillCol = isNear ? 0x8ea1b0 : 0x627484;
+    const primaryCol = isNear ? 0x3b4a58 : 0x2c3844;
+
+    // Wing membrane + primary feather tips
+    g.moveTo(shX + dir * 2.5, shY)
+      .quadraticCurveTo((shX + wristX) * 0.5, (shY + innerY) * 0.5 - 2.5, wristX, innerY)
+      .lineTo(tipX, tipY)
+      .quadraticCurveTo(
+        (tipX + trailX) * 0.5,
+        (tipY + trailY) * 0.5 + 3.2,
+        trailX,
+        trailY,
+      )
+      .closePath()
+      .fill({ color: fillCol, alpha })
+      .stroke({ width: 1.15, color: INK, alpha: alpha * 0.9, join: 'round' });
+
+    // Darker outer primary feather accent + fanned wingtip notches
+    g.moveTo(wristX, innerY)
+      .lineTo(tipX, tipY)
+      .lineTo(tipX + dir * 3.8, tipY + (outerFlap >= 0 ? -2.2 : 2.2))
+      .lineTo(wristX + dir * 2.2, innerY + 3.2)
+      .closePath()
+      .fill({ color: primaryCol, alpha: alpha * 0.85 });
+  };
+
+  drawWing(false);
+
+  // Long slender trailing legs (dangle briefly during push-off, then stream straight aft)
+  const legDrop = (1 - legTuck) * 14;
+  const legBack = lerp(8, 22, legTuck);
+  g.moveTo(bx - dir * 6, by + 1.5)
+    .lineTo(bx - dir * (legBack + 1), by + 2.2 + legDrop)
+    .moveTo(bx - dir * 5, by + 2.4)
+    .lineTo(bx - dir * (legBack - 1.5), by + 3.6 + legDrop)
+    .stroke({ width: 1.15, color: INK, alpha: alpha * 0.85, cap: 'round' });
+
+  // Streamlined flying torso
+  g.ellipse(bx, by, 10.5, 4.2)
+    .fill({ color: 0xa6b6c2, alpha })
+    .stroke({ width: 1.2, color: INK, alpha });
+
+  // Characteristic S-tucked heron neck + head + trailing crest plume + golden dagger beak
+  const headX = bx + dir * 12.2;
+  const headY = by - 2.2;
+  g.moveTo(bx + dir * 7.5, by - 0.5)
+    .quadraticCurveTo(bx + dir * 5.2, by - 5.2, headX, headY)
+    .stroke({ width: 3.8, color: INK, alpha, cap: 'round' });
+  g.moveTo(bx + dir * 7.5, by - 0.5)
+    .quadraticCurveTo(bx + dir * 5.2, by - 5.2, headX, headY)
+    .stroke({ width: 2.3, color: 0xd8e0e6, alpha, cap: 'round' });
+
+  g.ellipse(headX, headY, 3.4, 2.3)
+    .fill({ color: 0xe6ebee, alpha })
+    .stroke({ width: 1.1, color: INK, alpha });
+  g.moveTo(headX - dir * 2.2, headY - 1.2)
+    .lineTo(headX - dir * 8.2, headY - 1.6)
+    .stroke({ width: 1.15, color: 0x26323d, alpha, cap: 'round' });
+  g.moveTo(headX + dir * 2.8, headY - 1.0)
+    .lineTo(headX + dir * 11.8, headY + 0.2)
+    .lineTo(headX + dir * 2.8, headY + 1.0)
+    .closePath()
+    .fill({ color: 0xdba752, alpha })
+    .stroke({ width: 0.95, color: INK, alpha, join: 'round' });
+
+  drawWing(true);
+}
+
 function drawProceduralBottle(g: Graphics, variant: BottleVisualVariant): void {
   g.clear();
   const glass = variant === 'amber-glass' ? 0xb9864f : 0x72a99f;
@@ -490,6 +935,18 @@ export class PondWorld {
   public readonly litSanctuaries = new Set<string>(['lan:0,0']);
   public readonly wishLanterns: WishLantern[] = [];
   public readonly goldenKoi: GoldenKoiVisitor[] = [];
+  private readonly ambientBirds: {
+    x: number;
+    z: number;
+    vx: number;
+    vz: number;
+    alt: number;
+    phase: number;
+    scale: number;
+  }[] = [
+    { x: -340, z: -260, vx: 34, vz: 9, alt: 118, phase: 0.4, scale: 0.78 },
+    { x: 420, z: 210, vx: -30, vz: -11, alt: 136, phase: 2.7, scale: 0.72 },
+  ];
   public boathouseRestored = false;
 
   private readonly noise2D = createNoise2D(alea('stillwater-pond-v8'));
@@ -705,6 +1162,10 @@ export class PondWorld {
     for (const koi of this.goldenKoi) {
       koi.x += shiftX;
       koi.z += shiftZ;
+    }
+    for (const bird of this.ambientBirds) {
+      bird.x += shiftX;
+      bird.z += shiftZ;
     }
   }
 
@@ -2276,21 +2737,65 @@ export class PondWorld {
             const fg = f.gfx;
             fg.clear();
             const dir = f.vx >= 0 ? 1 : -1;
-            const wag = Math.sin(p * Math.PI * 6) * 2.4;
-            fg.ellipse(0, 2, f.size * (1 - h / 75), f.size * 0.34).fill({
+            // Pitch naturally along the parabolic leap arc (nose up on ascent, nose down on dive)
+            const arcPitch = (0.5 - p) * 1.15;
+            const bAng = dir === 1 ? -arcPitch : Math.PI + arcPitch;
+            const bca = Math.cos(bAng);
+            const bsa = Math.sin(bAng);
+            const bnx = -bsa * dir;
+            const bny = bca * dir;
+            const wag = Math.sin(p * Math.PI * 7) * 2.8;
+            const sz = f.size * 1.08;
+
+            // Shrinking water shadow directly beneath the leaping fish
+            fg.ellipse(0, 2, sz * (1 - h / 82), sz * 0.32).fill({
               color: 0x060b10,
-              alpha: 0.28,
+              alpha: 0.26 * (1 - h / 90),
             });
-            fg.ellipse(0, -h, f.size, f.size * 0.44)
-              .fill(fishBreachHex)
-              .stroke({ width: 1.2, color: INK });
-            fg.moveTo(-dir * f.size * 0.85, -h)
-              .lineTo(-dir * f.size * 1.5, -h - 3.4 + wag)
-              .lineTo(-dir * f.size * 1.5, -h + 3.4 + wag)
+
+            // Forked vermilion tail fin flexing in mid-air
+            const tBaseX = -bca * sz * 0.78;
+            const tBaseY = -h - bsa * sz * 0.78;
+            const tTipX = -bca * sz * 1.52 + bnx * wag * 0.45;
+            const tTipY = -h - bsa * sz * 1.52 + bny * wag * 0.45;
+            fg.moveTo(tBaseX, tBaseY)
+              .lineTo(tTipX + bnx * 3.8, tTipY + bny * 3.8)
+              .lineTo(tBaseX - bca * sz * 0.42, tBaseY - bsa * sz * 0.42)
+              .lineTo(tTipX - bnx * 3.8, tTipY - bny * 3.8)
               .closePath()
-              .fill(0xc97250)
-              .stroke({ width: 1.0, color: INK });
-            fg.circle(dir * f.size * 0.46, -h - 0.7, 1.0).fill(INK);
+              .fill(0xd96b48)
+              .stroke({ width: 0.95, color: INK, join: 'round' });
+
+            // Curved arched body silhouette with bright belly highlight & dorsal fin
+            const noseX = bca * sz * 0.92;
+            const noseY = -h + bsa * sz * 0.92;
+            const backX = bnx * sz * 0.44;
+            const backY = -h + bny * sz * 0.44;
+            const bellyX = -bnx * sz * 0.38;
+            const bellyY = -h - bny * sz * 0.38;
+            fg.moveTo(noseX, noseY)
+              .quadraticCurveTo(backX, backY, tBaseX, tBaseY)
+              .quadraticCurveTo(bellyX, bellyY, noseX, noseY)
+              .closePath()
+              .fill(fishBreachHex)
+              .stroke({ width: 1.2, color: INK, join: 'round' });
+            // Dorsal fin crest
+            fg.moveTo(bca * sz * 0.12 + bnx * sz * 0.28, -h + bsa * sz * 0.12 + bny * sz * 0.28)
+              .quadraticCurveTo(
+                -bca * sz * 0.18 + bnx * sz * 0.66,
+                -h - bsa * sz * 0.18 + bny * sz * 0.66,
+                -bca * sz * 0.46 + bnx * sz * 0.22,
+                -h - bsa * sz * 0.46 + bny * sz * 0.22,
+              )
+              .closePath()
+              .fill(0xd96b48)
+              .stroke({ width: 0.85, color: INK });
+            // Eye
+            fg.circle(
+              bca * sz * 0.5 + bnx * sz * 0.08,
+              -h + bsa * sz * 0.5 + bny * sz * 0.08,
+              1.05,
+            ).fill(INK);
           }
         } else {
           f.container.visible = false;
@@ -2327,44 +2832,21 @@ export class PondWorld {
           f.x += f.vx * dt;
           f.z += f.vz * dt;
 
-          // Draw readable silhouetted teardrop fish body + wagging forked tail + subtle motion ripple
+          // Draw articulated S-curve pond fish with pectoral fins, forked tail & wake shimmer
           if (isVisible(f.x, f.z)) {
             const iso = worldToIso(f.x, f.z);
             const ang = Math.atan2(f.vz * ISO_SQUASH, f.vx);
-            const ca = Math.cos(ang);
-            const sa = Math.sin(ang);
-            const wag = Math.sin(f.phase * 2.2) * 3.0;
-            const noseX = iso.x + ca * f.size;
-            const noseY = iso.y + sa * f.size;
-            const midLeftX = iso.x + ca * (f.size * 0.2) - sa * (f.size * 0.36);
-            const midLeftY = iso.y + sa * (f.size * 0.2) + ca * (f.size * 0.36);
-            const midRightX = iso.x + ca * (f.size * 0.2) + sa * (f.size * 0.36);
-            const midRightY = iso.y + sa * (f.size * 0.2) - ca * (f.size * 0.36);
-            const tailBaseX = iso.x - ca * f.size * 0.85 + sa * wag * 0.35;
-            const tailBaseY = iso.y - sa * f.size * 0.85 - ca * wag * 0.35;
-            const tailTipX = iso.x - ca * f.size * 1.55 + sa * wag;
-            const tailTipY = iso.y - sa * f.size * 1.55 - ca * wag;
-
-            const bodyAlpha = clamp(0.76 * fishVisibilityMul, 0.5, 0.96);
-            // Tapered teardrop silhouette
-            sg.moveTo(noseX, noseY)
-              .quadraticCurveTo(midLeftX, midLeftY, tailBaseX, tailBaseY)
-              .quadraticCurveTo(midRightX, midRightY, noseX, noseY)
-              .closePath()
-              .fill({ color: fishBodyHex, alpha: bodyAlpha })
-              .stroke({ width: 0.9, color: rgbToHex(palette.waveStroke), alpha: 0.55 });
-
-            // Wagging tail fin
-            sg.moveTo(tailBaseX, tailBaseY)
-              .lineTo(tailTipX - sa * 3.2, tailTipY + ca * 3.2)
-              .lineTo(tailTipX + sa * 3.2, tailTipY - ca * 3.2)
-              .closePath()
-              .fill({ color: fishBodyHex, alpha: 0.68 });
-
-            // Subtle trailing motion ripple
-            sg.moveTo(tailTipX - ca * 3, tailTipY - sa * 3)
-              .lineTo(tailTipX - ca * 11, tailTipY - sa * 11)
-              .stroke({ width: 0.85, color: rippleHex, alpha: 0.28, cap: 'round' });
+            const bodyAlpha = clamp(0.78 * fishVisibilityMul, 0.52, 0.94);
+            drawArticulatedFish(sg, iso.x, iso.y, ang, f.size, f.phase * 1.35, {
+              bodyColor: fishBodyHex,
+              finColor: mixColor(fishBodyHex, palette.waveStroke, 0.28),
+              outlineColor: rgbToHex(palette.waveStroke),
+              outlineAlpha: 0.52,
+              bodyAlpha,
+              finAlpha: bodyAlpha * 0.72,
+              isKoi: false,
+              rippleColor: rippleHex,
+            });
           }
         }
       }
@@ -2677,26 +3159,17 @@ export class PondWorld {
         const life = Math.min(1, koi.age * 1.2) * clamp((koi.maxAge - koi.age) / 1.8, 0, 1);
         const iso = worldToIso(koi.x, koi.z);
         const ang = Math.atan2(koi.vz * ISO_SQUASH, koi.vx);
-        const ca = Math.cos(ang);
-        const sa = Math.sin(ang);
-        const wag = Math.sin(koi.phase * 2) * 3.4;
-        const size = 13;
-        sg.moveTo(iso.x + ca * size, iso.y + sa * size)
-          .quadraticCurveTo(
-            iso.x + ca * 3 - sa * 5.2,
-            iso.y + sa * 3 + ca * 5.2,
-            iso.x - ca * size * 0.85 + sa * wag * 0.4,
-            iso.y - sa * size * 0.85 - ca * wag * 0.4,
-          )
-          .quadraticCurveTo(
-            iso.x + ca * 3 + sa * 5.2,
-            iso.y + sa * 3 - ca * 5.2,
-            iso.x + ca * size,
-            iso.y + sa * size,
-          )
-          .closePath()
-          .fill({ color: 0xe6ab52, alpha: 0.88 * life })
-          .stroke({ width: 1.0, color: 0xf9e5ab, alpha: 0.72 * life });
+        drawArticulatedFish(sg, iso.x, iso.y, ang, 18.5, koi.phase * 1.45, {
+          bodyColor: 0xeca844,
+          bellyColor: 0xf9ebd0,
+          finColor: 0xf7e2b2,
+          outlineColor: INK,
+          outlineAlpha: 0.78 * life,
+          bodyAlpha: 0.94 * life,
+          finAlpha: 0.78 * life,
+          isKoi: true,
+          rippleColor: 0xf6deaa,
+        });
       }
     }
 
@@ -3138,6 +3611,31 @@ export class PondWorld {
         g.circle(cx + ca * 5.1, cy + sa * 5.1, 1.35)
           .fill(dfHex)
           .stroke({ width: 0.75, color: INK, alpha: 0.75 });
+      }
+    }
+
+    // Serene high-altitude ambient pond egrets soaring gently across the sky
+    for (const bird of this.ambientBirds) {
+      bird.x += bird.vx * dt;
+      bird.z += (bird.vz + Math.sin(nowSec * 0.35 + bird.phase) * 4.5) * dt;
+      // Softly recycle birds well outside the viewport so they appear periodically
+      const relX = bird.x - boatX;
+      const relZ = bird.z - boatZ;
+      if (Math.abs(relX) > 1250 || Math.abs(relZ) > 950) {
+        const dir = bird.vx >= 0 ? 1 : -1;
+        bird.x = boatX - dir * 1050;
+        bird.z = boatZ + (Math.sin(nowSec * 0.7 + bird.phase) * 340);
+      }
+      if (Math.abs(bird.x - boatX) > cullX || Math.abs(bird.z - boatZ) > cullZ) continue;
+
+      const iso = worldToIso(bird.x, bird.z);
+      const dir = bird.vx >= 0 ? 1 : -1;
+      const edgeFade =
+        clamp((cullX - Math.abs(bird.x - boatX)) / 140, 0, 1) *
+        clamp((cullZ - Math.abs(bird.z - boatZ)) / 120, 0, 1);
+      const birdAlpha = 0.78 * edgeFade;
+      if (birdAlpha > 0.02) {
+        drawFlyingHeron(g, iso.x, iso.y - bird.alt, dir, nowSec * 0.85 + bird.phase, birdAlpha);
       }
     }
   }
@@ -3678,6 +4176,12 @@ export class PondWorld {
         surfaceGfx = new Graphics();
         this.surfaceLayer.addChild(surfaceGfx);
       }
+      if (type === 'ruined_boardwalk') {
+        airContainer = new Container();
+        airGfx = new Graphics();
+        airContainer.addChild(airGfx);
+        this.airLayer.addChild(airContainer);
+      }
       container.zIndex = Math.round(pz);
       this.entityLayer.addChild(container);
     }
@@ -3733,6 +4237,7 @@ export class PondWorld {
       lotusAwakenedCount: type === 'giant_lotus_altar' ? 0 : undefined,
       heronPresent: type === 'ruined_boardwalk' ? true : undefined,
       heronFlightT: type === 'ruined_boardwalk' ? 0 : undefined,
+      heronFlightDir: type === 'ruined_boardwalk' ? 1 : undefined,
       heronReturnTimer: type === 'ruined_boardwalk' ? 0 : undefined,
       colliders,
       container,
@@ -4160,18 +4665,21 @@ export class PondWorld {
         }
         g.roundRect(-28, -7, 56, 6.5, 1.5).fill(woodTone).stroke({ width: 1.3, color: INK });
 
-        // Patient Wading Heron silhouette perched quietly on the ruined boardwalk
+        // Patient Wading Heron perched on the ruined boardwalk (~44px tall, matching rower scale)
         const bDist = Math.hypot(boatX - prop.x, boatZ - prop.z);
         const bSpd = Math.hypot(boatVx, boatVz);
-        const heronAlertRadius = 120 * (motorActive ? 2.2 : 1.0);
+        const heronAlertRadius = 128 * (motorActive ? 2.2 : 1.0);
+        const heronFlightMax = 4.8;
         if (prop.heronPresent && bDist < heronAlertRadius && (bSpd >= 26 || motorActive)) {
           prop.heronPresent = false;
           prop.heronFlightT = 0.01;
+          prop.heronFlightDir = prop.x >= boatX ? 1 : -1;
           prop.heronReturnTimer = 18;
         } else if (!prop.heronPresent) {
-          if ((prop.heronFlightT ?? 0) > 0 && (prop.heronFlightT ?? 0) < 1.8) {
+          if ((prop.heronFlightT ?? 0) > 0 && (prop.heronFlightT ?? 0) < heronFlightMax) {
             prop.heronFlightT = (prop.heronFlightT ?? 0) + dt;
           } else {
+            prop.heronFlightT = 0;
             prop.heronReturnTimer = Math.max(0, (prop.heronReturnTimer ?? 0) - dt);
             if ((prop.heronReturnTimer ?? 0) <= 0 && bDist > 260) {
               prop.heronPresent = true;
@@ -4180,31 +4688,31 @@ export class PondWorld {
           }
         }
 
+        if (prop.airGfx) prop.airGfx.clear();
         if (prop.heronPresent) {
-          const headBob = Math.sin(nowSec * 1.1 + prop.phase) * 0.8;
-          g.moveTo(8, -7)
-            .lineTo(8, -16)
-            .moveTo(11, -7)
-            .lineTo(10, -15)
-            .stroke({ width: 1.15, color: INK, cap: 'round' });
-          g.ellipse(9, -18, 5.5, 3.2).fill(0x7c8a96).stroke({ width: 1.1, color: INK });
-          g.moveTo(11, -19)
-            .quadraticCurveTo(15, -26, 13, -31 + headBob)
-            .stroke({ width: 2.3, color: 0x9aa8b4, cap: 'round' });
-          g.circle(13, -31.5 + headBob, 2.2)
-            .fill(0xb8c4cf)
-            .stroke({ width: 0.9, color: INK });
-          g.moveTo(14.5, -31.5 + headBob)
-            .lineTo(20.5, -30.5 + headBob)
-            .stroke({ width: 1.2, color: 0xd4a45c, cap: 'round' });
-        } else if ((prop.heronFlightT ?? 0) > 0 && (prop.heronFlightT ?? 0) < 1.8) {
+          drawPerchedHeron(g, 9, -7, nowSec, prop.phase);
+        } else if (
+          (prop.heronFlightT ?? 0) > 0 &&
+          (prop.heronFlightT ?? 0) < heronFlightMax &&
+          prop.airContainer &&
+          prop.airGfx
+        ) {
           const ft = prop.heronFlightT ?? 0;
-          const fx = 10 + ft * 42;
-          const fy = -22 - ft * 28;
-          const wing = Math.sin(ft * 11) * 8;
-          g.moveTo(fx - 9, fy + wing)
-            .quadraticCurveTo(fx, fy - 4, fx + 9, fy + wing)
-            .stroke({ width: 1.6, color: 0x9aa8b4, cap: 'round' });
+          const dir = prop.heronFlightDir ?? 1;
+          // Graceful accelerating climb arcing away from the boat, fading softly near the end
+          const climbProgress = clamp(ft / heronFlightMax, 0, 1);
+          const horiz = dir * (10 + ft * 52 + ft * ft * 6.5);
+          const alt = 24 + ft * 34 + Math.sin(climbProgress * Math.PI * 0.8) * 18;
+          const fadeOut = clamp((heronFlightMax - ft) / 1.15, 0, 1);
+
+          // Gliding water shadow below the ascending heron (fades with altitude)
+          const shadowAlpha = clamp(1 - alt / 160, 0, 1) * 0.22 * fadeOut;
+          if (shadowAlpha > 0.01) {
+            g.ellipse(horiz, 6 + ft * 3, 14, 5.2).fill({ color: 0x060b10, alpha: shadowAlpha });
+          }
+
+          prop.airContainer.position.set(iso.x, iso.y);
+          drawFlyingHeron(prop.airGfx, horiz, -alt, dir, ft, fadeOut);
         }
         break;
       }
