@@ -555,7 +555,6 @@ async function bootstrap(): Promise<void> {
     },
     onOpenBottleLetter: () => audio.playPaperUnfold(boat.x, boat.z),
     onCloseBottleLetter: () => audio.playPaperFold(boat.x, boat.z),
-    onStartInkPressRitual: () => audio.playPaperUnfold(boat.x, boat.z),
     onJournalReceipt: () => audio.playJournalTuck(boat.x, boat.z),
   });
   hud.updateSanctuaries(world.litSanctuaries.size);

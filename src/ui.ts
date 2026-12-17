@@ -46,7 +46,6 @@ export interface HudCallbacks {
   onSelectCraft?: (craft: CraftType) => void;
   onOpenBottleLetter?: () => void;
   onCloseBottleLetter?: () => void;
-  onStartInkPressRitual?: () => void;
   onJournalReceipt?: () => void;
 }
 
