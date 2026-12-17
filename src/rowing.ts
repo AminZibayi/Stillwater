@@ -709,27 +709,37 @@ export class BoatSimulation {
         }
       } else if (approach.phase === 'gliding') {
         approachGliding = true;
-        dirX = 0;
-        dirZ = 0;
-        mag = 0;
+        // If hydrodynamic drag slows the skiff before reaching the dock pocket, apply a quiet feathering nudge
+        if (distToTarget > BOTTLE_APPROACH_ARRIVE_DIST && speedNow < 11 && distToTarget > 0.01) {
+          dirX = toTX / distToTarget;
+          dirZ = toTZ / distToTarget;
+          mag = 0.24;
+        } else {
+          dirX = 0;
+          dirZ = 0;
+          mag = 0;
+        }
         if (distToTarget < this.approachBestDist - 1.5) {
           this.approachBestDist = distToTarget;
           this.approachStuckSec = 0;
         } else {
           this.approachStuckSec += dt;
         }
-        if (speedNow < 5 && distToTarget > BOTTLE_APPROACH_ARRIVE_DIST) {
+        if (speedNow < 3.5 && distToTarget > BOTTLE_APPROACH_ARRIVE_DIST) {
           this.approachGlideStallSec += dt;
         } else {
           this.approachGlideStallSec = 0;
         }
         if (
           this.approachStuckSec > BOTTLE_APPROACH_STUCK_SEC ||
-          this.approachGlideStallSec > 1.2 ||
+          this.approachGlideStallSec > 1.6 ||
           approach.timeoutSec <= 0
         ) {
           this.cancelBottleApproach();
           approachGliding = false;
+          dirX = 0;
+          dirZ = 0;
+          mag = 0;
         }
       } else {
         dirX = 0;

@@ -190,6 +190,13 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const resolveStampAssetForBiome = (biomeId?: string | null): string => {
+    const match = biomeId
+      ? DRIFT_BOTTLE_CATALOG.find((item) => item.biomeId === biomeId)
+      : undefined;
+    return match ? match.stampImage : DRIFT_BOTTLE_CATALOG[0].stampImage;
+  };
+
   let unlockRitualSerial = 0;
   const queueUnlockRitual = (
     ritual: Omit<UnlockRitualPayload, 'id'>,
@@ -199,8 +206,11 @@ async function bootstrap(): Promise<void> {
       id: `unlock-${++unlockRitualSerial}`,
     };
     hud.enqueueUnlockRitual(payload, (handoff) => {
-      const anchor = payload.worldAnchor;
-      if (payload.style !== 'water-reflection' || !anchor) return;
+      // Always guarantee a valid world anchor so the FIFO unlock queue can never deadlock
+      const anchor = payload.worldAnchor ?? {
+        x: boat.x + Math.cos(boat.facingVisual) * 68,
+        z: boat.z + Math.sin(boat.facingVisual) * 68,
+      };
       audio.playWaterStampShimmer(anchor.x, anchor.z);
       vfx.spawnWaterStampReflection(
         payload.id,
@@ -209,17 +219,14 @@ async function bootstrap(): Promise<void> {
         anchor.z,
         rgbToHex(palette.lanternGlow),
         (wx, wz) => {
-          window.setTimeout(() => {
-            const iso = worldToIso(wx, wz);
-            const rect = app.canvas.getBoundingClientRect();
-            const screenX = worldRoot.position.x + iso.x;
-            const screenY = worldRoot.position.y + iso.y;
-            audio.playJournalTuck(wx, wz);
-            handoff(
-              rect.left + (screenX * rect.width) / app.screen.width,
-              rect.top + (screenY * rect.height) / app.screen.height,
-            );
-          }, 300);
+          const iso = worldToIso(wx, wz);
+          const rect = app.canvas.getBoundingClientRect();
+          const screenX = worldRoot.position.x + iso.x;
+          const screenY = worldRoot.position.y + iso.y;
+          handoff(
+            rect.left + (screenX * rect.width) / app.screen.width,
+            rect.top + (screenY * rect.height) / app.screen.height,
+          );
         },
       );
     });
@@ -254,6 +261,7 @@ async function bootstrap(): Promise<void> {
         });
       }
     }
+    const currentBiomeId = getBiomeAtWorld(boat.x, boat.z).id;
     if (res.unlockedChimes.length > 0) {
       const c = getChimeTimbre(res.unlockedChimes[0]);
       queueUnlockRitual({
@@ -262,14 +270,15 @@ async function bootstrap(): Promise<void> {
         subtitle: m.hud_discovery_chime_unlocked({
           name: c ? getChimeCopy(c.id).name : res.unlockedChimes[0],
         }),
-        stampAssetPath: DRIFT_BOTTLE_CATALOG[0].stampImage,
+        stampAssetPath: resolveStampAssetForBiome(currentBiomeId),
+        worldAnchor: ritualAnchor,
         journalTab: 'wardrobe',
       });
     } else if (res.completedRituals.length > 0) {
       queueUnlockRitual({
         style: 'ink-press',
         title: getRitualTitle(res.completedRituals[0]),
-        stampAssetPath: DRIFT_BOTTLE_CATALOG[0].stampImage,
+        stampAssetPath: resolveStampAssetForBiome(currentBiomeId),
         worldAnchor: ritualAnchor,
         journalTab: 'sightings',
       });
@@ -286,11 +295,12 @@ async function bootstrap(): Promise<void> {
         const entry = JOURNAL_NOTES.find((n) => n.id === id);
         if (entry) {
           const title = getJournalNoteCopy(entry.id).title;
-          hud.showDiscovery(title);
+          const stampBiomeId =
+            entry.kind === 'biome' ? entry.biomeId : getBiomeAtWorld(boat.x, boat.z).id;
           queueUnlockRitual({
             style: 'water-reflection',
             title,
-            stampAssetPath: entry.image,
+            stampAssetPath: resolveStampAssetForBiome(stampBiomeId),
             worldAnchor: {
               x: boat.x + Math.cos(boat.facingVisual) * 68,
               z: boat.z + Math.sin(boat.facingVisual) * 68,
@@ -410,7 +420,6 @@ async function bootstrap(): Promise<void> {
       if (col.added) {
         const entry = DRIFT_BOTTLE_CATALOG.find((b) => b.id === bottleId);
         if (entry) {
-          hud.showDiscovery(m.hud_discovery_drift_bottle({ title: getBottleCopy(entry.id).title }));
           hud.openBottleLetterModal(entry.id, entry.biomeId, targetTime);
         }
       }
@@ -547,6 +556,7 @@ async function bootstrap(): Promise<void> {
     onOpenBottleLetter: () => audio.playPaperUnfold(boat.x, boat.z),
     onCloseBottleLetter: () => audio.playPaperFold(boat.x, boat.z),
     onStartInkPressRitual: () => audio.playPaperUnfold(boat.x, boat.z),
+    onJournalReceipt: () => audio.playJournalTuck(boat.x, boat.z),
   });
   hud.updateSanctuaries(world.litSanctuaries.size);
   hud.updateJournal(journal);
@@ -790,6 +800,11 @@ async function bootstrap(): Promise<void> {
     elapsed += dt;
     bumpCooldown = Math.max(0, bumpCooldown - dt);
     if (bottlePickup) {
+      // Gently damp residual boat drift during the pickup beat instead of hard-freezing velocity
+      const damp = 0.86 ** (Math.min(dt, 0.05) * 60);
+      boat.vx *= damp;
+      boat.vz *= damp;
+      boat.body?.setLinvel({ x: boat.vx / 48, y: boat.vz / 48 }, true);
       bottlePickup.elapsed = Math.min(0.85, bottlePickup.elapsed + dt);
       boatRenderer.setPickupPose({
         active: true,
@@ -953,9 +968,9 @@ async function bootstrap(): Promise<void> {
             clinked: false,
             corked: false,
           };
-          boat.vx = 0;
-          boat.vz = 0;
-          boat.body?.setLinvel({ x: 0, y: 0 }, true);
+          boat.vx *= 0.55;
+          boat.vz *= 0.55;
+          boat.body?.setLinvel({ x: boat.vx / 48, y: boat.vz / 48 }, true);
           clickTarget = null;
           boatRenderer.setPickupPose({ active: true, side, progress: 0 });
           audio.playBottlePickupSequence(anchor.x, anchor.z, 'reach');

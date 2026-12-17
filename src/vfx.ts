@@ -1,4 +1,4 @@
-import { Assets, Container, Graphics, Particle, ParticleContainer, Sprite, Texture } from 'pixi.js';
+import { Assets, Container, Graphics, Particle, ParticleContainer, Sprite, type Texture } from 'pixi.js';
 import { toroidalDeltaX, toroidalDeltaZ } from './biomes';
 import { clamp, lerp } from './rowing';
 import { createRadialGlowTexture } from './textures';
@@ -113,6 +113,7 @@ interface WaterStampReflection {
   age: number;
   duration: number;
   sprite: Sprite;
+  glowSprite: Sprite;
   baseScaleX: number;
   baseScaleY: number;
   sized: boolean;
@@ -252,18 +253,26 @@ export class PondVfx {
     tint: number,
     onHandoff: (wx: number, wz: number) => void,
   ): void {
+    const glowSprite = new Sprite(this.glowTex);
+    glowSprite.anchor.set(0.5);
+    glowSprite.blendMode = 'screen';
+    glowSprite.tint = tint;
+    glowSprite.alpha = 0;
+
     const sprite = new Sprite();
     sprite.anchor.set(0.5);
+    sprite.blendMode = 'screen';
     sprite.alpha = 0;
     sprite.tint = tint;
-    this.waterStampLayer.addChild(sprite);
+    this.waterStampLayer.addChild(glowSprite, sprite);
     const reflection: WaterStampReflection = {
       id,
       wx,
       wz,
       age: 0,
-      duration: 1.85,
+      duration: 1.95,
       sprite,
+      glowSprite,
       // Stamp art loads asynchronously; base scales resolve once the texture arrives.
       baseScaleX: 0,
       baseScaleY: 0,
@@ -284,7 +293,11 @@ export class PondVfx {
     this.waterStampReflections.push(reflection);
     while (this.waterStampReflections.length > 4) {
       const oldest = this.waterStampReflections.shift();
-      if (oldest) this.waterStampLayer.removeChild(oldest.sprite);
+      if (oldest) {
+        this.waterStampLayer.removeChild(oldest.glowSprite, oldest.sprite);
+        oldest.glowSprite.destroy();
+        oldest.sprite.destroy();
+      }
     }
   }
 
@@ -519,7 +532,9 @@ export class PondVfx {
       const stamp = this.waterStampReflections[i];
       stamp.age = Math.min(stamp.duration, stamp.age + dt);
       if (stamp.age >= stamp.duration) {
-        this.waterStampLayer.removeChild(stamp.sprite);
+        this.waterStampLayer.removeChild(stamp.glowSprite, stamp.sprite);
+        stamp.glowSprite.destroy();
+        stamp.sprite.destroy();
         this.waterStampReflections.splice(i, 1);
         continue;
       }
@@ -527,34 +542,47 @@ export class PondVfx {
       const iso = worldToIso(stamp.wx, stamp.wz);
       const tex = stamp.sprite.texture;
       if (!stamp.sized && tex.width > 4) {
-        stamp.baseScaleX = 76 / tex.width;
-        stamp.baseScaleY = (76 * ISO_SQUASH) / tex.height;
+        stamp.baseScaleX = 82 / tex.width;
+        stamp.baseScaleY = (82 * ISO_SQUASH) / tex.height;
         stamp.sized = true;
       }
-      const bloom = clamp(stamp.age / 0.45, 0, 1);
-      const lift = clamp((stamp.age - 1.55) / 0.3, 0, 1);
-      const holdAlpha = 0.58 * Math.min(bloom, 1 - lift);
-      stamp.sprite.position.set(iso.x, iso.y);
-      stamp.sprite.alpha = holdAlpha;
-      stamp.sprite.scale.set(
-        stamp.baseScaleX * (1 + Math.sin(stamp.age * 3.2) * 0.035) * (1 - lift * 0.75),
-        stamp.baseScaleY * (1 + Math.cos(stamp.age * 2.8) * 0.04) * (1 - lift * 0.75),
-      );
-      stamp.sprite.skew.x = Math.sin(stamp.age * 2.4) * 0.04;
+      const bloom = clamp(stamp.age / 0.55, 0, 1);
+      const bloomEase = 1 - (1 - bloom) ** 3;
+      const lift = clamp((stamp.age - 1.62) / 0.33, 0, 1);
+      const liftEase = lift * lift;
+      const shimmer = 0.86 + Math.sin(stamp.age * 3.6) * 0.14;
+      const envelope = Math.min(bloomEase, 1 - liftEase);
 
-      const ringAge = stamp.age - 0.45;
+      // Soft warm light wash beneath the water-surface watermark
+      stamp.glowSprite.position.set(iso.x, iso.y);
+      stamp.glowSprite.scale.set(
+        (2.4 + Math.sin(stamp.age * 2.1) * 0.14) * (1 - liftEase * 0.6),
+        (2.4 * ISO_SQUASH + Math.cos(stamp.age * 2.1) * 0.08) * (1 - liftEase * 0.6),
+      );
+      stamp.glowSprite.alpha = 0.24 * envelope * shimmer;
+
+      stamp.sprite.position.set(iso.x, iso.y - liftEase * 8);
+      stamp.sprite.alpha = 0.44 * envelope * shimmer;
+      stamp.sprite.scale.set(
+        stamp.baseScaleX * (1 + Math.sin(stamp.age * 2.8) * 0.032) * (1 - liftEase * 0.72),
+        stamp.baseScaleY * (1 + Math.cos(stamp.age * 2.4) * 0.038) * (1 - liftEase * 0.72),
+      );
+      stamp.sprite.skew.x = Math.sin(stamp.age * 2.1) * 0.035;
+
+      const ringAge = stamp.age - 0.38;
       for (let ring = 0; ring < 2; ring++) {
-        const p = clamp((ringAge - ring * 0.16) / 1.1, 0, 1);
-        if (ringAge < ring * 0.16 || p >= 1) continue;
-        const radius = 18 + p * 40;
+        const p = clamp((ringAge - ring * 0.22) / 1.25, 0, 1);
+        if (ringAge < ring * 0.22 || p >= 1) continue;
+        const pEase = 1 - (1 - p) ** 2;
+        const radius = 16 + pEase * 44;
         this.waterStampGfx.ellipse(iso.x, iso.y, radius, radius * ISO_SQUASH).stroke({
-          width: 1.05 - p * 0.45,
+          width: 0.95 - p * 0.45,
           color: 0xe8c98a,
-          alpha: 0.3 * (1 - p),
+          alpha: 0.26 * (1 - p),
         });
       }
 
-      if (!stamp.handoffFired && stamp.age >= 1.55) {
+      if (!stamp.handoffFired && stamp.age >= 1.62) {
         stamp.handoffFired = true;
         stamp.onHandoff(stamp.wx, stamp.wz);
       }

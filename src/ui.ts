@@ -47,6 +47,7 @@ export interface HudCallbacks {
   onOpenBottleLetter?: () => void;
   onCloseBottleLetter?: () => void;
   onStartInkPressRitual?: () => void;
+  onJournalReceipt?: () => void;
 }
 
 export interface PondJournalStats {
@@ -685,9 +686,10 @@ export class HudController {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.bottleLetterBackdrop.classList.add('is-settled');
     } else {
+      // Begin ink fade-in during the unfurl rather than leaving the parchment blank
       this.letterSettleTimer = window.setTimeout(() => {
         this.bottleLetterBackdrop.classList.add('is-settled');
-      }, 550);
+      }, 160);
     }
     window.setTimeout(() => {
       if (this.bottleLetterBackdrop.classList.contains('is-open')) {
@@ -791,13 +793,14 @@ export class HudController {
     const arcTimer = window.setTimeout(() => {
       if (dismissed) return;
       const rect = slip.getBoundingClientRect();
-      removeSlip();
+      slip.classList.add('is-dissolving');
       this.animateWaterStampFlight(
         payload,
         rect.left + rect.width * 0.5,
-        rect.top + rect.height * 0.5,
+        rect.top + rect.height * 0.44,
         complete,
       );
+      window.setTimeout(removeSlip, 340);
     }, 2250);
     window.setTimeout(() => slip.classList.add('is-pressed'), 450);
   }
@@ -819,24 +822,45 @@ export class HudController {
 
     const targetRect = this.journalBtn.getBoundingClientRect();
     const p0 = { x: startX, y: startY };
-    const p2 = { x: targetRect.left + targetRect.width / 2, y: targetRect.top + targetRect.height / 2 };
-    const p1 = { x: (p0.x + p2.x) / 2, y: Math.min(p0.y, p2.y) - 90 };
+    const p2 = {
+      x: targetRect.left + targetRect.width / 2,
+      y: targetRect.top + targetRect.height / 2,
+    };
+    const p1 = { x: (p0.x + p2.x) / 2, y: Math.min(p0.y, p2.y) - 108 };
     const startedAt = performance.now();
-    const duration = 600;
+    const duration = 960;
+    let nextTrailAt = 90;
+
+    const spawnTrailMote = (tx: number, ty: number): void => {
+      const dot = document.createElement('span');
+      dot.className = 'water-stamp-trail';
+      dot.setAttribute('aria-hidden', 'true');
+      dot.style.left = `${tx}px`;
+      dot.style.top = `${ty}px`;
+      document.body.appendChild(dot);
+      window.setTimeout(() => dot.remove(), 460);
+    };
+
     const tick = (now: number): void => {
-      const t = Math.min(1, (now - startedAt) / duration);
+      const elapsedMs = now - startedAt;
+      const t = Math.min(1, elapsedMs / duration);
       const eased = t < 0.5 ? 4 * t ** 3 : 1 - ((-2 * t + 2) ** 3) / 2;
       const u = 1 - eased;
-      const x = u * u * p0.x + 2 * u * eased * p1.x + eased * eased * p2.x;
+      const sway = Math.sin(t * Math.PI * 2) * 8 * (1 - t);
+      const x = u * u * p0.x + 2 * u * eased * p1.x + eased * eased * p2.x + sway;
       const y = u * u * p0.y + 2 * u * eased * p1.y + eased * eased * p2.y;
-      mote.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(${1 - eased * 0.72})`;
-      mote.style.opacity = String(1 - eased * 0.18);
+      mote.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(${1 - eased * 0.68})`;
+      mote.style.opacity = String(Math.sin(Math.min(1, t * 4) * (Math.PI / 2)) * (1 - eased * 0.28));
+      if (elapsedMs >= nextTrailAt && t < 0.88) {
+        nextTrailAt += 115;
+        spawnTrailMote(x, y);
+      }
       if (t < 1) {
         requestAnimationFrame(tick);
       } else {
         mote.remove();
         this.presentUnlockReceipt(payload);
-        window.setTimeout(complete, 220);
+        window.setTimeout(complete, 240);
       }
     };
     mote.style.transform = `translate3d(${startX}px, ${startY}px, 0) translate(-50%, -50%)`;
@@ -848,7 +872,8 @@ export class HudController {
     this.journalBtn.classList.remove('journal-btn--received');
     void this.journalBtn.offsetWidth;
     this.journalBtn.classList.add('journal-btn--received');
-    this.showDiscovery(m.hud_unlock_stamp_recorded({ name: payload.title }));
+    this.cb.onJournalReceipt?.();
+    this.showDiscovery(m.hud_unlock_stamp_recorded({ name: payload.title }), false);
     window.setTimeout(() => this.journalBtn.classList.remove('journal-btn--received'), 680);
   }
 
@@ -1465,9 +1490,11 @@ export class HudController {
     });
   }
 
-  public showDiscovery(name: string): void {
-    this.biomeLabel.textContent = name;
-    this.syncHudTopInset();
+  public showDiscovery(name: string, updateBiomeLabel = true): void {
+    if (updateBiomeLabel) {
+      this.biomeLabel.textContent = name;
+      this.syncHudTopInset();
+    }
     this.discoveryBanner.textContent = name;
     this.bannerTween?.kill();
     this.bannerTween = gsap.fromTo(

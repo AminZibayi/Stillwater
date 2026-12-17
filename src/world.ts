@@ -1103,15 +1103,15 @@ export class PondWorld {
     lowerWrap.addChild(submergedSprite);
     upperWrap.addChild(bottleSprite);
 
-    const upperMaskGfx = new Graphics().rect(-24, -26, 48, 29.5).fill(0xffffff);
-    const lowerMaskGfx = new Graphics().rect(-24, 3.5, 48, 24).fill(0xffffff);
+    const upperMaskGfx = new Graphics().rect(-30, -34, 60, 38.5).fill(0xffffff);
+    const lowerMaskGfx = new Graphics().rect(-30, 4.5, 60, 30).fill(0xffffff);
     upperWrap.mask = upperMaskGfx;
     lowerWrap.mask = lowerMaskGfx;
 
-    // 5a. Masked diagonal specular glint layer
+    // 5a. Soft caustic shoulder sparkle (replaces hard-edged geometric sheen)
     const glintWrap = new Container();
     const glintGfx = new Graphics();
-    const glintMaskGfx = new Graphics().ellipse(0, -6, 15, 9.5).fill(0xffffff);
+    const glintMaskGfx = new Graphics().ellipse(0, -7, 18, 12).fill(0xffffff);
     glintWrap.addChild(glintGfx, glintMaskGfx);
     glintWrap.mask = glintMaskGfx;
     glintWrap.visible = false;
@@ -1135,9 +1135,9 @@ export class PondWorld {
 
     const glow = new Sprite(this.glowPoolTex);
     glow.anchor.set(0.5);
-    glow.blendMode = 'add';
-    glow.scale.set(0.9, 0.58);
-    glow.alpha = 0.16;
+    glow.blendMode = 'screen';
+    glow.scale.set(0.62, 0.38);
+    glow.alpha = 0.1;
     this.lightLayer.addChild(glow);
 
     const variant: BottleVisualVariant =
@@ -1197,8 +1197,8 @@ export class PondWorld {
       if (db.bottleSprite.texture !== tex) {
         db.bottleSprite.texture = tex;
         db.submergedSprite.texture = tex;
-        const sx = 34 / tex.width;
-        const sy = 34 / tex.height;
+        const sx = 44 / tex.width;
+        const sy = 44 / tex.height;
         db.bottleSprite.scale.set(sx, sy);
         db.submergedSprite.scale.set(sx, sy);
       }
@@ -2441,7 +2441,7 @@ export class PondWorld {
           db.vx += -db.driftOx * 0.45 * dt;
           db.vz += -db.driftOz * 0.45 * dt;
           db.angularVel += -db.extraTilt * 0.9 * dt;
-          const damping = Math.pow(0.92, Math.min(dt, 0.05) * 60);
+          const damping = 0.92 ** (Math.min(dt, 0.05) * 60);
           db.vx *= damping;
           db.vz *= damping;
           db.angularVel *= damping;
@@ -2511,79 +2511,115 @@ export class PondWorld {
         db.container.position.set(iso.x, iso.y);
         db.container.zIndex = Math.round(curZ) + (pickup ? 1 : 0);
 
-        // 1. Submerged shadow + refraction tint swaying out-of-phase with the bob
+        const waterFade = pickup ? clamp(1 - liftProgress * 1.4, 0, 1) : 1;
+
+        // 1. Submerged shadow + refraction tint swaying out-of-phase with the bob (fades on lift)
         const shadowGfx = db.shadowGfx;
         shadowGfx.clear();
-        const shadowSway = Math.sin(nowSec * 1.35 + db.phase + 0.65) * 1.5;
-        shadowGfx
-          .ellipse(
-            4 + shadowSway * 0.65,
-            5 + Math.cos(nowSec * 1.05 + db.phase + 0.65) * 1.1,
-            13.5,
-            13.5 * 0.44,
-          )
-          .fill({ color: mixColor(0x0b181d, palette.water, 0.35), alpha: 0.22 });
-        shadowGfx
-          .ellipse(4.4 + shadowSway * 0.3, 4.4, 9.2, 9.2 * 0.37)
-          .fill({ color: rgbToHex(palette.patchDark), alpha: 0.2 });
+        if (waterFade > 0.01) {
+          const shadowSway = Math.sin(nowSec * 1.35 + db.phase + 0.65) * 1.5;
+          shadowGfx
+            .ellipse(
+              4 + shadowSway * 0.65,
+              6 + Math.cos(nowSec * 1.05 + db.phase + 0.65) * 1.1,
+              15.5,
+              15.5 * 0.44,
+            )
+            .fill({ color: mixColor(0x0b181d, palette.water, 0.35), alpha: 0.2 * waterFade });
+          shadowGfx
+            .ellipse(4.4 + shadowSway * 0.3, 5.2, 10.5, 10.5 * 0.37)
+            .fill({ color: rgbToHex(palette.patchDark), alpha: 0.18 * waterFade });
+        }
 
         // Hover cue: slow-breathing warm ripple ring
         const hoverGfx = db.hoverRingGfx;
         hoverGfx.clear();
         if (db.hovered && db.pickupState === 'floating') {
-          const ringR = 17 + Math.sin(nowSec * 2.6) * 2;
-          const ringColor = mixColor(lanHex, [244, 234, 212], 0.35);
-          hoverGfx.ellipse(0, 2.5, ringR, ringR * ISO_SQUASH).stroke({
-            width: 1.3,
+          const ringR = 20 + Math.sin(nowSec * 2.4) * 2.2;
+          const ringColor = mixColor(lanHex, [244, 234, 212], 0.4);
+          hoverGfx.ellipse(0, 3.5, ringR, ringR * ISO_SQUASH).stroke({
+            width: 1.15,
             color: ringColor,
-            alpha: 0.42,
+            alpha: 0.38,
             cap: 'round',
           });
         }
 
-        // 2/3/5. Bottle rig: heave + wave derivative pitch + damped wake roll
-        db.rig.position.set(0, lerp(heave, 0, moveProgress) - liftProgress * 14);
-        const baseTilt = 0.54 + Math.sin(db.phase * 0.7) * 0.045;
-        db.rig.rotation =
-          baseTilt * (1 - liftProgress) + (bobDeriv * 0.048 + db.extraTilt) * (1 - liftProgress);
-        const bottleScale = lerp(1, 0.85, liftProgress);
-        db.rig.scale.set(bottleScale);
-        const lightTint = mixColor(0xffffff, palette.lanternGlow, 0.15);
-        db.bottleSprite.tint = lightTint;
-        db.submergedSprite.tint = mixColor(0xffffff, palette.water, 0.68);
-        db.submergedSprite.alpha = 0.55;
+        // Release waterline clipping masks as soon as the bottle lifts out of the pond
+        const upperWrap = db.bottleSprite.parent;
+        const lowerWrap = db.submergedSprite.parent;
+        if (pickup && liftProgress > 0.02) {
+          if (upperWrap && upperWrap.mask !== null) upperWrap.mask = null;
+          if (lowerWrap) {
+            lowerWrap.mask = null;
+            lowerWrap.visible = false;
+          }
+        } else if (!pickup && Boolean(getBottleTexture(db.variant))) {
+          if (upperWrap && upperWrap.mask === null) upperWrap.mask = db.upperMaskGfx;
+          if (lowerWrap) {
+            if (lowerWrap.mask === null) lowerWrap.mask = db.lowerMaskGfx;
+            lowerWrap.visible = true;
+          }
+        }
 
-        // 4. Delicate foam meniscus arc lapping the glass-water intersection
+        // 2/3/5. Bottle rig: illustrated PNGs already sit at ~30deg tilt, so only add subtle wave pitch
+        db.rig.position.set(0, lerp(heave, 0, moveProgress) - liftProgress * 16);
+        const baseTilt = Math.sin(db.phase * 0.7) * 0.04;
+        const liftUpright = liftProgress * 0.42;
+        db.rig.rotation =
+          baseTilt * (1 - liftProgress) +
+          (bobDeriv * 0.045 + db.extraTilt) * (1 - liftProgress) +
+          liftUpright;
+        const bottleScale = lerp(1, 0.86, liftProgress);
+        db.rig.scale.set(bottleScale);
+        const lightTint = mixColor(0xffffff, palette.lanternGlow, 0.14);
+        db.bottleSprite.tint = lightTint;
+        db.submergedSprite.tint = mixColor(0xffffff, palette.water, 0.66);
+        db.submergedSprite.alpha = 0.55 * waterFade;
+
+        // 4. Delicate foam meniscus arc lapping the glass-water intersection (fades on lift)
         const mg = db.meniscusGfx;
         mg.clear();
-        const waterlineY = 3.5 + Math.sin(nowSec * 1.8 + db.phase) * 0.45;
-        const meniscusColor = mixColor(rippleHex, [244, 239, 226], 0.5);
-        mg.moveTo(-12.5, waterlineY)
-          .quadraticCurveTo(0, waterlineY + 4.0, 12.5, waterlineY)
-          .stroke({ width: 1.1, color: meniscusColor, alpha: 0.56, cap: 'round' });
-        mg.moveTo(-8.5, waterlineY + 0.35)
-          .quadraticCurveTo(-4.5, waterlineY + 2.3, -0.5, waterlineY + 2.75)
-          .stroke({ width: 0.72, color: 0xf4efe2, alpha: 0.34, cap: 'round' });
+        if (waterFade > 0.01) {
+          const waterlineY = 4.5 + Math.sin(nowSec * 1.8 + db.phase) * 0.45;
+          const meniscusColor = mixColor(rippleHex, [244, 239, 226], 0.5);
+          mg.moveTo(-14.5, waterlineY)
+            .quadraticCurveTo(0, waterlineY + 4.2, 14.5, waterlineY)
+            .stroke({ width: 1.05, color: meniscusColor, alpha: 0.48 * waterFade, cap: 'round' });
+          mg.moveTo(-9.5, waterlineY + 0.35)
+            .quadraticCurveTo(-4.5, waterlineY + 2.4, -0.5, waterlineY + 2.85)
+            .stroke({ width: 0.68, color: 0xf4efe2, alpha: 0.28 * waterFade, cap: 'round' });
+        }
 
-        // 5b. Periodic diagonal specular glint sweep over the upper glass shoulder
+        // 5b. Quiet caustic sparkle breathing on the upper glass shoulder
         const glintWrap = db.glintGfx.parent;
-        if (db.glintPlay >= 0) {
+        if (db.glintPlay >= 0 && !pickup) {
           db.glintPlay += dt;
-          const gp = db.glintPlay / 0.85;
+          const gp = db.glintPlay / 1.15;
           if (gp >= 1) {
             db.glintPlay = -1;
-            db.glintTimer = 4.5 + Math.random() * 2.0;
+            db.glintTimer = 5.2 + Math.random() * 2.4;
             db.glintGfx.clear();
             if (glintWrap) glintWrap.visible = false;
           } else {
             if (glintWrap) glintWrap.visible = true;
-            const gx = lerp(-15, 15, gp);
-            const ga = Math.sin(gp * Math.PI) * 0.45;
+            const ga = Math.sin(gp * Math.PI) ** 1.6 * 0.55;
+            const gr = 1.6 + Math.sin(gp * Math.PI) * 2.2;
+            const gx = -4.5 + gp * 5.0;
+            const gy = -9.5 + gp * 1.8;
             db.glintGfx.clear();
             db.glintGfx
-              .poly([gx - 2.8, -20, gx + 2.4, -20, gx + 8.2, 4, gx + 3.0, 4])
-              .fill({ color: 0xfff9ec, alpha: ga });
+              .circle(gx, gy, gr * 1.8)
+              .fill({ color: 0xfff8e6, alpha: ga * 0.28 })
+              .moveTo(gx - gr * 1.5, gy)
+              .lineTo(gx + gr * 1.5, gy)
+              .moveTo(gx, gy - gr * 1.5)
+              .lineTo(gx, gy + gr * 1.5)
+              .stroke({ width: 0.85, color: 0xfffcf2, alpha: ga, cap: 'round' });
           }
+        } else if (pickup) {
+          db.glintGfx.clear();
+          if (glintWrap) glintWrap.visible = false;
         } else {
           db.glintTimer -= dt;
           if (db.glintTimer <= 0) {
@@ -2591,8 +2627,8 @@ export class PondWorld {
           }
         }
 
-        // Soft radial aura following the water surface
-        db.glow.position.set(iso.x, iso.y - 2 + heave * 0.25);
+        // Soft radial aura following the water surface (fades cleanly on lift)
+        db.glow.position.set(iso.x, iso.y - 1 + heave * 0.22);
         db.glow.tint = lanHex;
         db.glow.alpha =
           (((db.hovered ? 0.22 : 0.14) + Math.sin(nowSec * 2.2 + db.phase) * 0.04) *
