@@ -274,6 +274,7 @@ export interface GoldenKoiVisitor {
   age: number;
   maxAge: number;
   phase: number;
+  glow: Sprite;
 }
 
 export interface BiomeSignatureProp {
@@ -448,7 +449,10 @@ function drawArticulatedFish(
 
   // 6 spine nodes from snout (0) to tail peduncle (5) with progressive S-curve undulation
   const totalLen = size * 2.1;
-  const widths = [0.06, 0.34, 0.37, 0.25, 0.12, 0.05];
+  // Koi carry a rounder, fuller profile; pond fish keep the slimmer teardrop
+  const widths = style.isKoi
+    ? [0.14, 0.4, 0.42, 0.32, 0.18, 0.08]
+    : [0.06, 0.34, 0.37, 0.25, 0.12, 0.05];
   const waveAmp = style.isKoi ? size * 0.24 : size * 0.2;
   const spineX: number[] = [];
   const spineY: number[] = [];
@@ -485,69 +489,44 @@ function drawArticulatedFish(
   }
   g.closePath().fill({ color: 0x060b10, alpha: style.bodyAlpha * 0.22 });
 
-  // Flowing pectoral fins (attached at shoulder node 1) feathering gently out of phase
-  const pecSweep = Math.sin(phase - 0.8) * 0.22;
-  const pecLen = size * (style.isKoi ? 0.68 : 0.48);
-  const pecWid = size * (style.isKoi ? 0.28 : 0.2);
-  for (const side of [-1, 1] as const) {
-    const bx = side === 1 ? leftX[1] : rightX[1];
-    const by = side === 1 ? leftY[1] : rightY[1];
-    const finAng = ang + side * (Math.PI * 0.64 + pecSweep * side);
-    const fca = Math.cos(finAng);
-    const fsa = Math.sin(finAng);
-    const tipX = bx + fca * pecLen;
-    const tipY = by + fsa * pecLen;
-    const ctrl1X = bx + fca * pecLen * 0.55 - fsa * pecWid * side;
-    const ctrl1Y = by + fsa * pecLen * 0.55 + fca * pecWid * side;
-    const ctrl2X = bx + fca * pecLen * 0.35 + fsa * pecWid * 0.55 * side;
-    const ctrl2Y = by + fsa * pecLen * 0.35 - fca * pecWid * 0.55 * side;
-    g.moveTo(bx, by)
-      .quadraticCurveTo(ctrl1X, ctrl1Y, tipX, tipY)
-      .quadraticCurveTo(ctrl2X, ctrl2Y, bx - ca * size * 0.22, by - sa * size * 0.22)
-      .closePath()
-      .fill({ color: style.finColor, alpha: style.finAlpha })
-      .stroke({ width: 0.75, color: style.outlineColor, alpha: style.outlineAlpha * 0.65 });
-  }
-
-  // Smaller pelvic fins at mid-body (node 3) for Koi elegance
-  if (style.isKoi) {
-    const pelLen = size * 0.36;
-    for (const side of [-1, 1] as const) {
-      const bx = side === 1 ? leftX[3] : rightX[3];
-      const by = side === 1 ? leftY[3] : rightY[3];
-      const finAng = ang + side * (Math.PI * 0.72 - pecSweep * 0.5 * side);
-      const tipX = bx + Math.cos(finAng) * pelLen;
-      const tipY = by + Math.sin(finAng) * pelLen;
-      g.moveTo(bx, by)
-        .quadraticCurveTo((bx + tipX) * 0.5 - ca * 2, (by + tipY) * 0.5 - sa * 2, tipX, tipY)
-        .lineTo(bx - ca * size * 0.16, by - sa * size * 0.16)
-        .closePath()
-        .fill({ color: style.finColor, alpha: style.finAlpha * 0.85 });
-    }
-  }
-
-  // Silk-lagged flowing forked veil tail extending from peduncle (node 5)
+  // Silk-lagged flowing veil tail extending from peduncle (node 5)
   const tailLag = Math.sin(phase - 3.9) * waveAmp * 1.35;
-  const tailLen = size * (style.isKoi ? 0.86 : 0.64);
-  const tailSpread = size * (style.isKoi ? 0.44 : 0.3);
+  const tailLen = size * (style.isKoi ? 0.8 : 0.64);
+  const tailSpread = size * (style.isKoi ? 0.36 : 0.3);
   const tBaseX = spineX[5];
   const tBaseY = spineY[5];
   const tMidX = tBaseX - ca * tailLen * 0.52 + nx * tailLag * 0.55;
   const tMidY = tBaseY - sa * tailLen * 0.52 + ny * tailLag * 0.55;
   const tForkX = tBaseX - ca * tailLen * 0.62 + nx * tailLag * 0.75;
   const tForkY = tBaseY - sa * tailLen * 0.62 + ny * tailLag * 0.75;
-  const tLeftX = tBaseX - ca * tailLen + nx * (tailLag + tailSpread);
-  const tLeftY = tBaseY - sa * tailLen + ny * (tailLag + tailSpread);
-  const tRightX = tBaseX - ca * tailLen + nx * (tailLag - tailSpread);
-  const tRightY = tBaseY - sa * tailLen + ny * (tailLag - tailSpread);
-
-  g.moveTo(tBaseX, tBaseY)
-    .quadraticCurveTo(tMidX + nx * tailSpread * 0.5, tMidY + ny * tailSpread * 0.5, tLeftX, tLeftY)
-    .quadraticCurveTo(tForkX, tForkY, tRightX, tRightY)
-    .quadraticCurveTo(tMidX - nx * tailSpread * 0.5, tMidY - ny * tailSpread * 0.5, tBaseX, tBaseY)
-    .closePath()
-    .fill({ color: style.finColor, alpha: style.finAlpha })
-    .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.7 });
+  let tTipX: number;
+  let tTipY: number;
+  if (style.isKoi) {
+    // Koi: single soft rounded silk-veil lobe (no sharp fork)
+    tTipX = tBaseX - ca * tailLen * 0.92 + nx * tailLag * 0.9;
+    tTipY = tBaseY - sa * tailLen * 0.92 + ny * tailLag * 0.9;
+    g.moveTo(tBaseX, tBaseY)
+      .quadraticCurveTo(tMidX + nx * tailSpread * 0.8, tMidY + ny * tailSpread * 0.8, tTipX, tTipY)
+      .quadraticCurveTo(tMidX - nx * tailSpread * 0.8, tMidY - ny * tailSpread * 0.8, tBaseX, tBaseY)
+      .closePath()
+      .fill({ color: style.finColor, alpha: style.finAlpha * 0.85 })
+      .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.55 });
+  } else {
+    // Pond fish: forked veil tail with crisp notches
+    const tLeftX = tBaseX - ca * tailLen + nx * (tailLag + tailSpread);
+    const tLeftY = tBaseY - sa * tailLen + ny * (tailLag + tailSpread);
+    const tRightX = tBaseX - ca * tailLen + nx * (tailLag - tailSpread);
+    const tRightY = tBaseY - sa * tailLen + ny * (tailLag - tailSpread);
+    tTipX = tForkX;
+    tTipY = tForkY;
+    g.moveTo(tBaseX, tBaseY)
+      .quadraticCurveTo(tMidX + nx * tailSpread * 0.5, tMidY + ny * tailSpread * 0.5, tLeftX, tLeftY)
+      .quadraticCurveTo(tForkX, tForkY, tRightX, tRightY)
+      .quadraticCurveTo(tMidX - nx * tailSpread * 0.5, tMidY - ny * tailSpread * 0.5, tBaseX, tBaseY)
+      .closePath()
+      .fill({ color: style.finColor, alpha: style.finAlpha })
+      .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.7 });
+  }
 
   // Sculpted smooth fish body contour tracing left & right spine walls
   g.moveTo(spineX[0], spineY[0])
@@ -601,19 +580,6 @@ function drawArticulatedFish(
       )
       .stroke({ width: 1.45, color: 0xfbf1d8, alpha: style.bodyAlpha * 0.72, cap: 'round' });
 
-    // Subtle whisker barbels & tiny dark eyes near snout
-    const eyeAlong = size * 0.58;
-    const eyeHalf = size * 0.18;
-    for (const side of [-1, 1] as const) {
-      const ex = cx + ca * eyeAlong + nx * side * eyeHalf;
-      const ey = cy + sa * eyeAlong + ny * side * eyeHalf;
-      g.circle(ex, ey, 1.05).fill({ color: INK, alpha: style.bodyAlpha });
-      const bx = spineX[0] - ca * size * 0.08 + nx * side * size * 0.08;
-      const by = spineY[0] - sa * size * 0.08 + ny * side * size * 0.08;
-      g.moveTo(bx, by)
-        .lineTo(bx + ca * 2.2 + nx * side * 2.6, by + sa * 2.2 + ny * side * 2.6)
-        .stroke({ width: 0.7, color: 0xf7e6be, alpha: style.bodyAlpha * 0.7, cap: 'round' });
-    }
   } else {
     // Subtle dorsal spine line on regular pond fish
     g.moveTo(spineX[1], spineY[1])
@@ -622,12 +588,12 @@ function drawArticulatedFish(
   }
 
   // Delicate trailing wake shimmer behind the tail tip
-  g.moveTo(tForkX - ca * 2.5, tForkY - sa * 2.5)
+  g.moveTo(tTipX - ca * 2.5, tTipY - sa * 2.5)
     .quadraticCurveTo(
-      tForkX - ca * 7.5 + nx * tailLag * 0.3,
-      tForkY - sa * 7.5 + ny * tailLag * 0.3,
-      tForkX - ca * 13,
-      tForkY - sa * 13,
+      tTipX - ca * 7.5 + nx * tailLag * 0.3,
+      tTipY - sa * 7.5 + ny * tailLag * 0.3,
+      tTipX - ca * 13,
+      tTipY - sa * 13,
     )
     .stroke({ width: 0.85, color: style.rippleColor, alpha: style.bodyAlpha * 0.3, cap: 'round' });
 }
@@ -1171,8 +1137,19 @@ export class PondWorld {
 
   /** Spawns a serene golden koi gliding alongside the skiff for stillness/rain encounters. */
   public spawnGoldenKoi(boatX: number, boatZ: number): void {
-    if (this.goldenKoi.length >= 2) this.goldenKoi.shift();
+    if (this.goldenKoi.length >= 2) {
+      const oldest = this.goldenKoi.shift();
+      oldest?.glow.destroy();
+    }
     const angle = Math.random() * Math.PI * 2;
+    // Soft additive golden aura riding just beneath the koi on the water surface
+    const glow = new Sprite(this.glowPoolTex);
+    glow.anchor.set(0.5);
+    glow.blendMode = 'add';
+    glow.tint = 0xffc46a;
+    glow.scale.set(0.68, 0.4);
+    glow.alpha = 0;
+    this.surfaceLayer.addChildAt(glow, 0);
     this.goldenKoi.push({
       x: boatX + Math.cos(angle) * 58,
       z: boatZ + Math.sin(angle) * 44,
@@ -1181,6 +1158,7 @@ export class PondWorld {
       age: 0,
       maxAge: 11,
       phase: Math.random() * Math.PI * 2,
+      glow,
     });
   }
 
@@ -2779,17 +2757,6 @@ export class PondWorld {
               .closePath()
               .fill(fishBreachHex)
               .stroke({ width: 1.2, color: INK, join: 'round' });
-            // Dorsal fin crest
-            fg.moveTo(bca * sz * 0.12 + bnx * sz * 0.28, -h + bsa * sz * 0.12 + bny * sz * 0.28)
-              .quadraticCurveTo(
-                -bca * sz * 0.18 + bnx * sz * 0.66,
-                -h - bsa * sz * 0.18 + bny * sz * 0.66,
-                -bca * sz * 0.46 + bnx * sz * 0.22,
-                -h - bsa * sz * 0.46 + bny * sz * 0.22,
-              )
-              .closePath()
-              .fill(0xd96b48)
-              .stroke({ width: 0.85, color: INK });
             // Eye
             fg.circle(
               bca * sz * 0.5 + bnx * sz * 0.08,
@@ -3139,6 +3106,7 @@ export class PondWorld {
       const koi = this.goldenKoi[i];
       koi.age += dt;
       if (koi.age >= koi.maxAge) {
+        koi.glow.destroy();
         this.goldenKoi.splice(i, 1);
         continue;
       }
@@ -3155,9 +3123,12 @@ export class PondWorld {
       koi.z += koi.vz * dt;
       koi.phase += dt * 4.2;
 
-      if (isVisible(koi.x, koi.z)) {
-        const life = Math.min(1, koi.age * 1.2) * clamp((koi.maxAge - koi.age) / 1.8, 0, 1);
-        const iso = worldToIso(koi.x, koi.z);
+      const life = Math.min(1, koi.age * 1.2) * clamp((koi.maxAge - koi.age) / 1.8, 0, 1);
+      const iso = worldToIso(koi.x, koi.z);
+      const koiVisible = isVisible(koi.x, koi.z);
+      koi.glow.position.set(iso.x, iso.y);
+      koi.glow.alpha = koiVisible ? 0.3 * life * (0.85 + Math.sin(koi.phase * 0.55) * 0.15) : 0;
+      if (koiVisible) {
         const ang = Math.atan2(koi.vz * ISO_SQUASH, koi.vx);
         drawArticulatedFish(sg, iso.x, iso.y, ang, 18.5, koi.phase * 1.45, {
           bodyColor: 0xeca844,
