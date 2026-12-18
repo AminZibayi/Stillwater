@@ -593,6 +593,11 @@ async function bootstrap(): Promise<void> {
     });
   };
 
+  const dismissOnboardingHints = (): void => {
+    hud.dismissFirstHint();
+    vfx.dismissWaterHeadphoneCue();
+  };
+
   const handleGlobalUnlock = (e: Event): void => {
     if (e.target instanceof Element && e.target.closest('#muteBtn')) return;
     ensureAudioUnlocked();
@@ -636,7 +641,7 @@ async function bootstrap(): Promise<void> {
       boat.cancelBottleApproach();
       disengageAutoDrift();
       clickTarget = null;
-      hud.dismissFirstHint();
+      dismissOnboardingHints();
     }
 
     switch (shortcut) {
@@ -799,7 +804,7 @@ async function bootstrap(): Promise<void> {
 
     if (inputState.pointerDown) return;
 
-    hud.dismissFirstHint();
+    dismissOnboardingHints();
     const w = screenToWorld(e.clientX, e.clientY);
     const hitScale = getPointerHitScale(e.pointerType);
 
@@ -807,7 +812,7 @@ async function bootstrap(): Promise<void> {
     const bottleHit = world.findDriftBottleAt(w.x, w.z, BOTTLE_HIT_RADIUS * hitScale);
     if (bottleHit) {
       if (boat.startBottleApproach(bottleHit, world.getActiveIslands())) {
-        hud.dismissFirstHint();
+        dismissOnboardingHints();
         disengageAutoDrift();
         clickTarget = null;
         world.setHoveredBottle(bottleHit.id);
