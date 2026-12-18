@@ -31,10 +31,15 @@ import {
 } from './i18n';
 import {
   BOTTLE_HIT_RADIUS,
+  DEFAULT_CAMERA_ZOOM,
   InputState,
+  KEYBOARD_ZOOM_STEP,
+  clampCameraZoom,
+  computeWheelZoom,
   getPointerHitScale,
   isButtonActivationTarget,
   isTextInputOrSliderTarget,
+  stepCameraZoom,
 } from './input';
 import {
   MissionController,
@@ -210,8 +215,8 @@ async function bootstrap(): Promise<void> {
         (wx, wz) => {
           const iso = worldToIso(wx, wz);
           const rect = app.canvas.getBoundingClientRect();
-          const startX = worldRoot.position.x + iso.x;
-          const startY = worldRoot.position.y + iso.y;
+          const startX = worldRoot.position.x + iso.x * camZoom;
+          const startY = worldRoot.position.y + iso.y * camZoom;
           const targetClient = hud.getJournalButtonCenter();
           const targetX =
             rect.width > 0 ? ((targetClient.x - rect.left) * app.screen.width) / rect.width : startX;
@@ -329,6 +334,17 @@ async function bootstrap(): Promise<void> {
   let camZ = 0;
   let unwrappedCamX = 0;
   let unwrappedCamZ = 0;
+  let camZoom = DEFAULT_CAMERA_ZOOM;
+  let targetZoom = DEFAULT_CAMERA_ZOOM;
+  const setTargetZoom = (next: number): void => {
+    const clamped = clampCameraZoom(next);
+    if (Math.abs(clamped - targetZoom) < 0.0005) {
+      hud.showZoomWhisper(clamped);
+      return;
+    }
+    targetZoom = clamped;
+    hud.showZoomWhisper(targetZoom);
+  };
   let bumpCooldown = 0;
   let activeBiomeId = getBiomeAtWorld(boat.x, boat.z).id;
   let bottlePickup: {
@@ -578,11 +594,13 @@ async function bootstrap(): Promise<void> {
   // Keyboard & pointer controls
   const screenToWorld = (clientX: number, clientY: number): { x: number; z: number } => {
     const rect = app.canvas.getBoundingClientRect();
-    const sx = clientX - rect.left;
-    const sy = clientY - rect.top;
+    const sx =
+      rect.width > 0 ? ((clientX - rect.left) * app.screen.width) / rect.width : clientX - rect.left;
+    const sy =
+      rect.height > 0 ? ((clientY - rect.top) * app.screen.height) / rect.height : clientY - rect.top;
     const camIso = worldToIso(camX, camZ);
-    const ix = sx - app.screen.width * 0.5 + camIso.x;
-    const iy = sy - app.screen.height * 0.5 + camIso.y;
+    const ix = (sx - app.screen.width * 0.5) / camZoom + camIso.x;
+    const iy = (sy - app.screen.height * 0.5) / camZoom + camIso.y;
     return isoToWorld(ix, iy);
   };
 
@@ -641,8 +659,37 @@ async function bootstrap(): Promise<void> {
       case 'close_overlays':
         if (!hud.closeBottleLetter()) hud.closeDrawers();
         break;
+      case 'zoom_in':
+        setTargetZoom(stepCameraZoom(targetZoom, KEYBOARD_ZOOM_STEP));
+        break;
+      case 'zoom_out':
+        setTargetZoom(stepCameraZoom(targetZoom, 1 / KEYBOARD_ZOOM_STEP));
+        break;
+      case 'zoom_reset':
+        setTargetZoom(DEFAULT_CAMERA_ZOOM);
+        break;
     }
   });
+
+  app.canvas.addEventListener(
+    'wheel',
+    (e) => {
+      if (hud.isOverlayOpen()) return;
+      e.preventDefault();
+      setTargetZoom(computeWheelZoom(targetZoom, e.deltaY, e.deltaMode));
+    },
+    { passive: false },
+  );
+
+  // Two-finger touch pinch-to-zoom state
+  const activeTouches = new Map<number, { x: number; y: number }>();
+  let pinchStartDist = 0;
+  let pinchStartZoom = DEFAULT_CAMERA_ZOOM;
+  const getTouchPairDist = (): number => {
+    const pts = Array.from(activeTouches.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  };
 
   window.addEventListener('keyup', (e) => {
     inputState.handleKeyUp(e);
@@ -660,6 +707,18 @@ async function bootstrap(): Promise<void> {
 
   app.canvas.addEventListener('pointerdown', (e) => {
     ensureAudioUnlocked();
+    if (e.pointerType === 'touch') {
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeTouches.size >= 2) {
+        if (inputState.activePointerId !== null) {
+          inputState.endPointerDrag(inputState.activePointerId);
+        }
+        clickTarget = null;
+        pinchStartDist = getTouchPairDist();
+        pinchStartZoom = targetZoom;
+        return;
+      }
+    }
     if (bottlePickup) return;
 
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -725,6 +784,16 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch' && activeTouches.has(e.pointerId)) {
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeTouches.size >= 2) {
+        const dist = getTouchPairDist();
+        if (pinchStartDist > 8 && dist > 0) {
+          setTargetZoom(pinchStartZoom * (dist / pinchStartDist));
+        }
+        return;
+      }
+    }
     const isActive = inputState.isActivePointer(e.pointerId);
     if (e.pointerType !== 'touch' || isActive) {
       const w = screenToWorld(e.clientX, e.clientY);
@@ -745,6 +814,10 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('pointerup', (e) => {
+    if (e.pointerType === 'touch') {
+      activeTouches.delete(e.pointerId);
+      if (activeTouches.size < 2) pinchStartDist = 0;
+    }
     if (inputState.endPointerDrag(e.pointerId) && e.pointerType === 'touch') {
       hoverWorld = null;
       world.setHoveredBottle(null);
@@ -753,6 +826,10 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('pointercancel', (e) => {
+    if (e.pointerType === 'touch') {
+      activeTouches.delete(e.pointerId);
+      if (activeTouches.size < 2) pinchStartDist = 0;
+    }
     if (inputState.endPointerDrag(e.pointerId) && e.pointerType === 'touch') {
       hoverWorld = null;
       world.setHoveredBottle(null);
@@ -786,10 +863,18 @@ async function bootstrap(): Promise<void> {
       getCamera: () => ({
         camX,
         camZ,
+        zoom: camZoom,
+        targetZoom,
         screenW: app.screen.width,
         screenH: app.screen.height,
         rect: app.canvas.getBoundingClientRect().toJSON(),
       }),
+      setZoom: (z: number) => {
+        targetZoom = clampCameraZoom(z);
+        camZoom = targetZoom;
+        hud.showZoomWhisper(targetZoom);
+        return camZoom;
+      },
     };
   }
 
@@ -1068,6 +1153,7 @@ async function bootstrap(): Promise<void> {
       lens.fishVisibilityMul,
       lens.fishBreachFreqMul,
       boat.motorActive,
+      camZoom,
     );
 
     // Render editorial hand-inked skiff / Quiet Launch + rower + choreographed wish lantern
@@ -1097,6 +1183,7 @@ async function bootstrap(): Promise<void> {
       palette.water,
       palette.patchDark,
       currentTheme.water,
+      camZoom,
     );
 
     const fireflyTarget = lens.fireflyGuideActive
@@ -1122,9 +1209,14 @@ async function bootstrap(): Promise<void> {
       palette,
       (rx, rz) => audio.playRaindropPlink(rx, rz),
       fireflyTarget,
+      camZoom,
     );
 
-    // Smooth camera follow + continuous unwrapped delta tracking
+    // Smooth camera follow + continuous unwrapped delta tracking + smooth zoom (75%-200%)
+    camZoom = lerp(camZoom, targetZoom, Math.min(1, dt * 10));
+    if (Math.abs(targetZoom - camZoom) < 0.0005) {
+      camZoom = targetZoom;
+    }
     const nextCamX = lerp(camX, boat.x + boat.vx * 0.35, Math.min(1, dt * 3.8));
     const nextCamZ = lerp(camZ, boat.z + boat.vz * 0.35, Math.min(1, dt * 3.8));
     unwrappedCamX += nextCamX - camX;
@@ -1132,9 +1224,10 @@ async function bootstrap(): Promise<void> {
     camX = nextCamX;
     camZ = nextCamZ;
     const camIso = worldToIso(camX, camZ);
+    worldRoot.scale.set(camZoom, camZoom);
     worldRoot.position.set(
-      Math.round(app.screen.width * 0.5 - camIso.x),
-      Math.round(app.screen.height * 0.5 - camIso.y),
+      Math.round(app.screen.width * 0.5 - camIso.x * camZoom),
+      Math.round(app.screen.height * 0.5 - camIso.y * camZoom),
     );
 
     // Update 3D spatial audio listener + hull glide + electric motor + HUD telemetry + living world

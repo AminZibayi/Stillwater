@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_CAMERA_ZOOM,
   DEFAULT_HIT_SCALE,
   InputState,
+  KEYBOARD_ZOOM_STEP,
+  MAX_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM,
   TOUCH_HIT_SCALE,
+  clampCameraZoom,
   computeKeyboardSteerVector,
+  computeWheelZoom,
   getPointerHitScale,
   isButtonActivationTarget,
   isTextInputOrSliderTarget,
   resolveMovementKey,
   resolveShortcutAction,
+  stepCameraZoom,
 } from './input';
 
 describe('resolveMovementKey', () => {
@@ -218,5 +225,34 @@ describe('getPointerHitScale', () => {
     expect(getPointerHitScale('mouse')).toBe(DEFAULT_HIT_SCALE);
     expect(getPointerHitScale('pen')).toBe(DEFAULT_HIT_SCALE);
     expect(getPointerHitScale(undefined)).toBe(DEFAULT_HIT_SCALE);
+  });
+});
+
+describe('camera zoom helpers & shortcuts', () => {
+  it('clamps zoom strictly to 75%-200% and handles invalid values', () => {
+    expect(clampCameraZoom(0.2)).toBe(MIN_CAMERA_ZOOM);
+    expect(clampCameraZoom(0.75)).toBe(0.75);
+    expect(clampCameraZoom(1.4)).toBe(1.4);
+    expect(clampCameraZoom(3.5)).toBe(MAX_CAMERA_ZOOM);
+    expect(clampCameraZoom(Number.NaN)).toBe(DEFAULT_CAMERA_ZOOM);
+  });
+
+  it('steps and wheel-zooms smoothly within bounds', () => {
+    expect(stepCameraZoom(1.0, KEYBOARD_ZOOM_STEP)).toBeCloseTo(1.15, 5);
+    expect(stepCameraZoom(1.9, KEYBOARD_ZOOM_STEP)).toBe(MAX_CAMERA_ZOOM);
+    expect(stepCameraZoom(0.8, 1 / KEYBOARD_ZOOM_STEP)).toBe(MIN_CAMERA_ZOOM);
+    expect(computeWheelZoom(1.0, -120)).toBeGreaterThan(1.0);
+    expect(computeWheelZoom(1.0, 120)).toBeLessThan(1.0);
+    expect(computeWheelZoom(2.0, -200)).toBe(MAX_CAMERA_ZOOM);
+    expect(computeWheelZoom(0.75, 200)).toBe(MIN_CAMERA_ZOOM);
+  });
+
+  it('maps keyboard zoom shortcuts (+/-/0)', () => {
+    expect(resolveShortcutAction({ code: 'Equal', key: '=' })).toBe('zoom_in');
+    expect(resolveShortcutAction({ code: 'NumpadAdd', key: '+' })).toBe('zoom_in');
+    expect(resolveShortcutAction({ code: 'Minus', key: '-' })).toBe('zoom_out');
+    expect(resolveShortcutAction({ code: 'NumpadSubtract', key: '-' })).toBe('zoom_out');
+    expect(resolveShortcutAction({ code: 'Digit0', key: '0' })).toBe('zoom_reset');
+    expect(resolveShortcutAction({ code: 'Numpad0', key: '0' })).toBe('zoom_reset');
   });
 });

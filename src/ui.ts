@@ -112,6 +112,11 @@ const GUIDE_ENTRIES: readonly GuideEntry[] = [
     touch: m.guide_row_lantern_touch,
   },
   {
+    label: m.guide_row_zoom,
+    desktop: m.guide_row_zoom_desktop,
+    touch: m.guide_row_zoom_touch,
+  },
+  {
     label: m.guide_row_audio,
     desktop: m.guide_row_audio_desktop,
     touch: m.guide_row_audio_touch,
@@ -193,6 +198,7 @@ export class HudController {
   private readonly sanctuaryMapOverlay = document.getElementById(
     'sanctuaryMapOverlay',
   ) as HTMLElement;
+  private readonly zoomWhisper = document.getElementById('zoomWhisper') as HTMLElement | null;
   private readonly firstHint = document.getElementById('firstHint') as HTMLElement;
   private readonly compassWrap = document.getElementById('compassWrap') as HTMLElement;
   private readonly compassBtn = document.getElementById('compassBtn') as HTMLButtonElement;
@@ -228,6 +234,7 @@ export class HudController {
   private readonly seenUnlockKeys = new Set<string>();
   private unlockRitualActive = false;
   private unlockPumpTimer = 0;
+  private zoomWhisperTimer = 0;
 
   constructor(private readonly cb: HudCallbacks) {
     this.journalUnreadPip.className = 'journal-unread-pip hidden';
@@ -1394,6 +1401,17 @@ export class HudController {
     this.zenBtn.classList.toggle('active', next);
     this.zenBtn.setAttribute('aria-pressed', String(next));
     if (next) this.closeDrawers();
+  }
+
+  public showZoomWhisper(zoom: number): void {
+    if (!this.zoomWhisper) return;
+    const pct = Math.round(zoom * 100);
+    this.zoomWhisper.textContent = `${formatNumber(pct)}%`;
+    this.zoomWhisper.classList.add('visible');
+    window.clearTimeout(this.zoomWhisperTimer);
+    this.zoomWhisperTimer = window.setTimeout(() => {
+      this.zoomWhisper?.classList.remove('visible');
+    }, 1150);
   }
 
   public dismissFirstHint(): void {

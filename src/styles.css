@@ -101,6 +101,7 @@ body,
 
 .hud-hidden .hud-top,
 .hud-hidden .hud-bottom,
+.hud-hidden .zoom-whisper,
 .hud-hidden .first-hint,
 .hud-hidden .discovery-banner {
   opacity: 0 !important;
@@ -774,6 +775,27 @@ body,
 
 .discovery-banner::after {
   background: linear-gradient(90deg, rgba(243, 239, 230, 0.85), transparent);
+}
+
+.zoom-whisper {
+  position: fixed;
+  bottom: max(58px, calc(50px + env(safe-area-inset-bottom, 0px)));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  pointer-events: none;
+  font-family: 'Newsreader', Georgia, serif;
+  font-style: italic;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: rgba(240, 236, 226, 0.78);
+  text-shadow: 0 1px 10px rgba(8, 12, 16, 0.75);
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.zoom-whisper.visible {
+  opacity: 1;
 }
 
 .first-hint {

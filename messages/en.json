@@ -1,9 +1,7 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-
   "meta_page_title": "Stillwater",
   "meta_brand_title": "Stillwater",
-
   "hud_sanctuary_lit": "{count} lit",
   "hud_sources_nearby": "{count} nearby",
   "hud_sanctuary_progress_title": "Lit lanterns and shrines",
@@ -47,7 +45,6 @@
   "bottle_letter_dialog_aria": "A letter found in a drift bottle",
   "bottle_letter_close_aria": "Fold and close letter",
   "bottle_letter_whisper": "Tap anywhere or row to tuck into journal",
-
   "atmosphere_title": "Sky & Water",
   "atmosphere_aria": "Sky and Water",
   "atmosphere_hour_label": "Hour",
@@ -80,7 +77,6 @@
   "atmosphere_channel_music": "Ambient",
   "atmosphere_channel_music_aria": "Ambient music volume",
   "atmosphere_reset_journey": "Reset Journey",
-
   "guide_title": "Field Guide",
   "guide_tip": "Field Guide (?)",
   "guide_row_steer": "Row & steer",
@@ -118,7 +114,6 @@
   "guide_tally_fish": "fish",
   "guide_tally_dragonflies": "perches",
   "guide_tally_lanterns": "lanterns",
-
   "wardrobe_title": "Pier Wardrobe",
   "wardrobe_attire_title": "Rower Attire",
   "wardrobe_skiff_title": "Skiff Craft",
@@ -136,7 +131,6 @@
   "wardrobe_status_unlocked": "Unlocked",
   "wardrobe_status_locked": "Locked",
   "wardrobe_status_active": "Active",
-
   "journal_title": "Field Journal",
   "journal_tab_notes": "Field Notes",
   "journal_tab_postcards": "Postcards",
@@ -162,7 +156,6 @@
   "journal_track_active": "Following compass glint",
   "journal_track_follow": "Follow compass glint",
   "journal_stamp_locked_label": "{number} · {biomeName}",
-
   "compass_north_short": "N",
   "compass_south_short": "S",
   "compass_east_short": "E",
@@ -174,7 +167,6 @@
   "compass_verb_rowing": "Rowing",
   "compass_verb_gliding": "Gliding",
   "compass_verb_resting": "Resting",
-
   "biome_whispering_reeds_name": "Whispering Reeds",
   "biome_lantern_cove_name": "Lantern Cove",
   "biome_mossy_shallows_name": "Mossy Shallows",
@@ -185,7 +177,6 @@
   "biome_dragonfly_reach_name": "Dragonfly Reach",
   "biome_moonlit_inlet_name": "Moonlit Inlet",
   "biome_cattail_hollow_name": "Cattail Hollow",
-
   "costume_classic_rower_name": "Classic Rower",
   "costume_classic_rower_tagline": "Slate-blue knit & cream wool",
   "costume_classic_rower_clue": "Waiting at the boathouse.",
@@ -207,7 +198,6 @@
   "costume_moonlit_robe_name": "Moonlit Robe",
   "costume_moonlit_robe_tagline": "Pale silver-cream wide-sleeve coat",
   "costume_moonlit_robe_clue": "Find Moonlit Inlet and rest in stillness for 60s.",
-
   "skin_terracotta_skiff_name": "Terracotta Skiff",
   "skin_terracotta_skiff_tagline": "Curved oak & terracotta hull",
   "skin_terracotta_skiff_clue": "Your first craft at the pier.",
@@ -229,7 +219,6 @@
   "skin_midnight_lacquer_name": "Midnight Lacquer",
   "skin_midnight_lacquer_tagline": "Obsidian gloss & silver waterline",
   "skin_midnight_lacquer_clue": "Find Moonlit Inlet and light 6 shrines.",
-
   "chime_default_bell_name": "Bronze Water Bell",
   "chime_default_bell_clue": "Warm bronze bell carried from the boathouse.",
   "chime_bamboo_chime_name": "Bamboo Wind Chime",
@@ -238,7 +227,6 @@
   "chime_singing_bowl_clue": "A deep, humming ring that lingers across the cove. Unlocks at 6 stamps.",
   "chime_warm_kalimba_name": "Warm Kalimba",
   "chime_warm_kalimba_clue": "Soft plucked tines, light as rain on leaves. Unlocks at all 10 stamps.",
-
   "note_whispering_reeds_title": "Whispering Reeds",
   "note_whispering_reeds_note": "Narrow sandbar channels where hollow bamboo posts lean and sing as your wake rolls past.",
   "note_whispering_reeds_clue": "Follow the narrow reed corridors beyond the cove.",
@@ -287,7 +275,6 @@
   "note_silver_mist_veil_title": "Silver Mist",
   "note_silver_mist_veil_note": "Morning fog softens the shore, while bell notes carry clear through the haze.",
   "note_silver_mist_veil_clue": "Row through dawn while it rains.",
-
   "bottle_01_flute_title": "The Reed Flute",
   "bottle_01_flute_quote": "Lost my reed flute where the channel narrows. Pass slow, and the wind still finds a note in the posts.",
   "bottle_01_flute_hint": "Pass softly beside the bamboo posts in Whispering Reeds.",
@@ -328,7 +315,6 @@
   "bottle_10_nest_quote": "Every stray lantern the wind takes ends up in the hollow stump at Cattail Hollow. Add one more to the nest.",
   "bottle_10_nest_hint": "Guide a lantern to the hollow stump shrine in Cattail Hollow.",
   "bottle_10_nest_stamp": "Woven Reed Nest",
-
   "scenario_firefly_drift_name": "The Firefly Drift",
   "scenario_morning_chorus_name": "Morning Chorus",
   "scenario_lantern_tide_name": "Lantern Tide",
@@ -344,5 +330,8 @@
   "scenario_patient_heron_name": "The Patient Heron",
   "scenario_iridescent_halo_name": "Iridescent Halo",
   "scenario_tidal_resonance_name": "Tidal Resonance",
-  "scenario_seed_fluff_drift_name": "Seed-Fluff Drift"
+  "scenario_seed_fluff_drift_name": "Seed-Fluff Drift",
+  "guide_row_zoom": "Zoom",
+  "guide_row_zoom_desktop": "Scroll · + / − · 0",
+  "guide_row_zoom_touch": "Pinch"
 }

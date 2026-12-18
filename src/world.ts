@@ -2285,16 +2285,20 @@ export class PondWorld {
     fishVisibilityMul = 1.0,
     fishBreachFreqMul = 1.0,
     motorActive = false,
+    cameraZoom = 1.0,
   ): void {
+    const safeZoom = Math.max(0.25, cameraZoom);
+    const worldViewW = viewW / safeZoom;
+    const worldViewH = viewH / safeZoom;
     const alertMul = motorActive ? 2.2 : 1.0;
-    const cullX = viewW * 0.65 + 160;
-    const cullZ = (viewH * 0.65) / ISO_SQUASH + 200;
+    const cullX = worldViewW * 0.65 + 160;
+    const cullZ = (worldViewH * 0.65) / ISO_SQUASH + 200;
     const isVisible = (wx: number, wz: number): boolean =>
       Math.abs(wx - camX) < cullX && Math.abs(wz - camZ) < cullZ;
 
     // 1. Parallax upper horizon shoreline + delicate hand-drawn water strokes
     this.renderHorizon(nowSec, horizonCamX, viewW, palette);
-    this.renderWaterStrokes(nowSec, camX, camZ, viewW, viewH, palette);
+    this.renderWaterStrokes(nowSec, camX, camZ, worldViewW, worldViewH, palette);
 
     // 2. Surface layer (readable underwater fish silhouettes + tiny drifting leaves)
     const sg = this.surfaceGfx;

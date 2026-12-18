@@ -564,7 +564,11 @@ export class PondVfx {
     palette: PondPalette,
     onRaindropPlink?: (wx: number, wz: number) => void,
     fireflyTarget?: { x: number; z: number } | null,
+    cameraZoom = 1.0,
   ): void {
+    const safeZoom = Math.max(0.25, cameraZoom);
+    const worldViewW = viewW / safeZoom;
+    const worldViewH = viewH / safeZoom;
     const speed = Math.hypot(boatVx, boatVz);
     const wakeHex = rgbToHex(palette.wake);
     const rippleHex = rgbToHex(palette.ripple);
@@ -852,16 +856,16 @@ export class PondVfx {
       // World-space concentric surface impact rings across visible pond
       this.rainRingTimer -= dt;
       if (this.rainRingTimer <= 0) {
-        const rx = camX + (Math.random() - 0.5) * viewW * 0.95;
-        const rz = camZ + (Math.random() - 0.5) * (viewH / ISO_SQUASH) * 0.9;
+        const rx = camX + (Math.random() - 0.5) * worldViewW * 0.95;
+        const rz = camZ + (Math.random() - 0.5) * (worldViewH / ISO_SQUASH) * 0.9;
         this.spawnRipple(rx, rz, 14 + Math.random() * 10, 0.72 + Math.random() * 0.35, 0.85, 0.34);
         this.rainRingTimer = 0.055;
       }
 
       this.rainPlinkTimer -= dt;
       if (this.rainPlinkTimer <= 0) {
-        const px = camX + (Math.random() - 0.5) * viewW * 0.7;
-        const pz = camZ + (Math.random() - 0.5) * (viewH / ISO_SQUASH) * 0.7;
+        const px = camX + (Math.random() - 0.5) * worldViewW * 0.7;
+        const pz = camZ + (Math.random() - 0.5) * (worldViewH / ISO_SQUASH) * 0.7;
         onRaindropPlink?.(px, pz);
         this.rainPlinkTimer = 0.28 + Math.random() * 0.34;
       }
