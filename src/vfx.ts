@@ -824,6 +824,9 @@ export class PondVfx {
           const haloAlpha = 0.2 * envelope * shimmer;
 
           // Soft outer bloom on arched headband
+          // (beginPath isolates each arc: PixiJS v8 stroke() leaves an implicit moveTo at the
+          // previous end point, which would otherwise draw a straight bridge to the next arc.)
+          ig.beginPath();
           ig.arc(0, 3, 21, Math.PI * 1.06, Math.PI * 1.94).stroke({
             width: 4.8,
             color: cue.tint,
@@ -831,6 +834,7 @@ export class PondVfx {
             cap: 'round',
           });
           // Crisp luminous headband arch
+          ig.beginPath();
           ig.arc(0, 3, 21, Math.PI * 1.06, Math.PI * 1.94).stroke({
             width: 2.1,
             color: 0xf7e8c4,
@@ -838,6 +842,7 @@ export class PondVfx {
             cap: 'round',
           });
           // Delicate inner headband highlight
+          ig.beginPath();
           ig.arc(0, 3, 17.5, Math.PI * 1.18, Math.PI * 1.82).stroke({
             width: 1.05,
             color: cue.tint,
@@ -853,10 +858,11 @@ export class PondVfx {
             .fill({ color: cue.tint, alpha: 0.14 * envelope * shimmer })
             .stroke({ width: 1.85, color: 0xf7e8c4, alpha: strokeAlpha });
 
-          // Inner earcup cushion seams
+          // Inner earcup cushion seams (separate strokes so no bridge is drawn between them)
           ig.moveTo(-19.5, 3.2)
             .lineTo(-19.5, 13.3)
-            .moveTo(19.5, 3.2)
+            .stroke({ width: 1.1, color: cue.tint, alpha: strokeAlpha * 0.6, cap: 'round' });
+          ig.moveTo(19.5, 3.2)
             .lineTo(19.5, 13.3)
             .stroke({ width: 1.1, color: cue.tint, alpha: strokeAlpha * 0.6, cap: 'round' });
 
@@ -867,6 +873,7 @@ export class PondVfx {
             const waveR = 11 + wavePhase * 18;
             if (waveAlpha > 0.01) {
               // Left radiating arc
+              ig.beginPath();
               ig.arc(-22, 8.2, waveR, Math.PI * 0.74, Math.PI * 1.26).stroke({
                 width: 1.35 - wavePhase * 0.5,
                 color: cue.tint,
@@ -874,6 +881,7 @@ export class PondVfx {
                 cap: 'round',
               });
               // Right radiating arc
+              ig.beginPath();
               ig.arc(22, 8.2, waveR, -Math.PI * 0.26, Math.PI * 0.26).stroke({
                 width: 1.35 - wavePhase * 0.5,
                 color: cue.tint,
