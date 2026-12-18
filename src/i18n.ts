@@ -4,6 +4,7 @@ import type { ChimeTimbreId, RitualId } from './missions';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
 import type { ScenarioId } from './scenarios';
+import type { SplashStrings, SplashVariant } from './splashScreen';
 
 export { m };
 
@@ -310,6 +311,35 @@ export function getScenarioName(id: ScenarioId): string {
 
 export function getRitualTitle(id: RitualId): string {
   return RITUAL_TITLES[id]();
+}
+
+const SPLASH_STAGE_COPY: Record<SplashVariant, [() => string, () => string, () => string]> = {
+  lotus: [m.splash_lotus_stage_0, m.splash_lotus_stage_1, m.splash_lotus_stage_2],
+  lantern: [m.splash_lantern_stage_0, m.splash_lantern_stage_1, m.splash_lantern_stage_2],
+  boat: [m.splash_boat_stage_0, m.splash_boat_stage_1, m.splash_boat_stage_2],
+};
+
+function splashStageCopy(variant: SplashVariant): [string, string, string] {
+  const [stage0, stage1, stage2] = SPLASH_STAGE_COPY[variant];
+  return [stage0(), stage1(), stage2()];
+}
+
+/**
+ * Localized copy for the adaptive loading splash screen.
+ * Passed into mountSplashScreen({ strings }) so the splash stays dependency-free.
+ */
+export function getSplashStrings(): SplashStrings {
+  return {
+    title: m.splash_title(),
+    enterCue: m.splash_enter_cue(),
+    ready: m.splash_ready(),
+    stages: {
+      lotus: splashStageCopy('lotus'),
+      lantern: splashStageCopy('lantern'),
+      boat: splashStageCopy('boat'),
+    },
+    slowWhispers: [m.splash_slow_0(), m.splash_slow_1(), m.splash_slow_2()],
+  };
 }
 
 const numberFormatCache = new Map<string, Intl.NumberFormat>();

@@ -14,6 +14,7 @@ import {
   getJournalNoteCopy,
   getRitualTitle,
   getScenarioName,
+  getSplashStrings,
 } from './i18n';
 import { CHIME_TIMBRES, type RitualId } from './missions';
 import { SAVE_STORAGE_KEY, createDefaultSave, loadSave } from './persistence';
@@ -76,6 +77,24 @@ describe('i18n facade', () => {
     ];
     for (const id of ritualIds) {
       expect(getRitualTitle(id).trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  it('resolves complete localized copy for the adaptive splash screen', () => {
+    const strings = getSplashStrings();
+    expect(strings.title.trim().length).toBeGreaterThan(0);
+    expect(strings.enterCue.trim().length).toBeGreaterThan(0);
+    expect(strings.ready.trim().length).toBeGreaterThan(0);
+    expect(strings.slowWhispers.length).toBeGreaterThan(0);
+    for (const whisper of strings.slowWhispers) {
+      expect(whisper.trim().length).toBeGreaterThan(0);
+    }
+    for (const variant of ['lotus', 'lantern', 'boat'] as const) {
+      const stages = strings.stages[variant];
+      expect(stages).toHaveLength(3);
+      for (const stage of stages) {
+        expect(stage.trim().length).toBeGreaterThan(0);
+      }
     }
   });
 
