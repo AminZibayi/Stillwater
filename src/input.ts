@@ -44,6 +44,8 @@ export interface SteeringVector {
 
 export const TOUCH_HIT_SCALE = 1.45;
 export const DEFAULT_HIT_SCALE = 1;
+/** Generous base world-space click/tap radius for floating drift bottles. */
+export const BOTTLE_HIT_RADIUS = 30;
 
 const CODE_TO_MOVEMENT: Record<string, MovementKey> = {
   KeyW: 'KeyW',

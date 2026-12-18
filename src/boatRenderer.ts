@@ -6,6 +6,7 @@ import {
   type PaddleRig3D,
   type Vec2,
   clamp,
+  easeInOutCubic,
   lerp,
   projBoat3D,
   solveTwoBoneIK,
@@ -25,6 +26,12 @@ const LAUNCH_BRASS = 0xd8a852;
 const LAUNCH_BRASS_DARK = 0x9e742d;
 const LAUNCH_BRASS_LIGHT = 0xedd085;
 const LAUNCH_OAR = 0xc8935d;
+
+export interface PickupPoseState {
+  active: boolean;
+  side: 'port' | 'starboard';
+  progress: number;
+}
 
 type LaunchBoatState = BoatSimulation & {
   motorThrottle?: number;
@@ -59,6 +66,7 @@ export class BoatRenderer {
   private scarfWave = 0;
   private propAngle = 0.45;
   private lastRenderSec = -1;
+  private pickupPose: PickupPoseState = { active: false, side: 'starboard', progress: 0 };
 
   constructor() {
     this.torsoGroup.addChild(this.torsoGfx);
@@ -92,6 +100,82 @@ export class BoatRenderer {
 
   public setPreviewCraft(craft: CraftType | null): void {
     this.previewCraft = craft;
+  }
+
+  public setPickupPose(pose: PickupPoseState): void {
+    this.pickupPose = { ...pose, progress: clamp(pose.progress, 0, 1) };
+  }
+
+  /**
+   * Three-beat organic gunwale pickup kinematics:
+   *  - 0.00..0.38: gentle lean & dip down to the waterline
+   *  - 0.38..0.56: soft grasp & vertical lift with the bottle
+   *  - 0.56..1.00: cradle softly toward the rower's lap/chest and settle back
+   */
+  private getPickupKinematics(): {
+    reachWeight: number;
+    handTarget: { x: number; y: number; z: number };
+    leanBias: number;
+    twistBias: number;
+    rollBias: number;
+    headBias: number;
+    hipShiftY: number;
+  } {
+    if (!this.pickupPose.active) {
+      return {
+        reachWeight: 0,
+        handTarget: { x: 10, y: 0, z: 10 },
+        leanBias: 0,
+        twistBias: 0,
+        rollBias: 0,
+        headBias: 0,
+        hipShiftY: 0,
+      };
+    }
+    const p = clamp(this.pickupPose.progress, 0, 1);
+    const s = this.pickupPose.side === 'starboard' ? 1 : -1;
+
+    let reachWeight: number;
+    let handTarget: { x: number; y: number; z: number };
+
+    if (p < 0.38) {
+      const u = easeInOutCubic(p / 0.38);
+      reachWeight = u;
+      // Dip smoothly outward and down toward the waterline
+      handTarget = {
+        x: lerp(10, 14, u),
+        y: s * lerp(9, 17.5, u),
+        z: lerp(10, -1.5, u),
+      };
+    } else if (p < 0.56) {
+      const u = easeInOutCubic((p - 0.38) / 0.18);
+      reachWeight = 1;
+      // Soft grasp & lift bottle clear of the surface
+      handTarget = {
+        x: lerp(14, 12, u),
+        y: s * lerp(17.5, 13.5, u),
+        z: lerp(-1.5, 6.5, u),
+      };
+    } else {
+      const u = easeInOutCubic((p - 0.56) / 0.44);
+      reachWeight = 1 - u;
+      // Cradle gently inward toward chest/lap while returning to neutral posture
+      handTarget = {
+        x: lerp(12, 8, u),
+        y: s * lerp(13.5, 5, u),
+        z: lerp(6.5, 13.5, u),
+      };
+    }
+
+    return {
+      reachWeight,
+      handTarget,
+      leanBias: 0.22 * reachWeight,
+      twistBias: s * 0.2 * reachWeight,
+      rollBias: s * 0.042 * reachWeight,
+      headBias: s * 0.14 * reachWeight,
+      hipShiftY: s * 1.9 * reachWeight,
+    };
   }
 
   public getActiveCraft(): CraftType {
@@ -156,7 +240,8 @@ export class BoatRenderer {
     const rig = boat.rig;
     const choreo = boat.lanternChoreo;
     const holdingLantern = choreo.stage !== 'idle';
-    const roll = boat.roll;
+    const pickupKin = this.getPickupKinematics();
+    const roll = boat.roll + pickupKin.rollBias;
     const midRollY = roll * 40;
 
     const isBirch = skin.hullStyle === 'birchbark';
@@ -282,8 +367,8 @@ export class BoatRenderer {
       .fill(0x2f4863)
       .stroke({ width: 1.3, color: INK });
 
-    const lean = boat.torsoLean;
-    const twist = boat.torsoTwist;
+    const lean = boat.torsoLean + pickupKin.leanBias;
+    const twist = boat.torsoTwist + pickupKin.twistBias;
     const chest = {
       x: hip.x + Math.sin(lean) * 21,
       y: hip.y + Math.sin(twist) * 3.2,
@@ -306,21 +391,29 @@ export class BoatRenderer {
     const pH2 = holdingLantern
       ? { x: pLantern.x + 4, y: pLantern.y + 1 }
       : projBoat3D(rig.h2, roll);
-    const nearHand = holdingLantern || rig.activeSide >= 0 ? pH1 : pH2;
+    const baseNearHand = holdingLantern || rig.activeSide >= 0 ? pH1 : pH2;
+    const reachHand = projBoat3D(pickupKin.handTarget, roll);
+    const nearHand = holdingLantern
+      ? baseNearHand
+      : {
+          x: lerp(baseNearHand.x, reachHand.x, pickupKin.reachWeight),
+          y: lerp(baseNearHand.y, reachHand.y, pickupKin.reachWeight),
+        };
     const farHand = holdingLantern || rig.activeSide >= 0 ? pH2 : pH1;
 
     const farElbow = solveTwoBoneIK(pFarSh, farHand, 14.2, 13.8, 1);
     this.drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false, costume);
 
     // Rower torso & costume details
-    this.torsoGroup.position.set(pHip.x, pHip.y);
+    this.torsoGroup.position.set(pHip.x, pHip.y + pickupKin.hipShiftY);
     this.torsoGroup.rotation = lean * 0.86;
     const dropOffset = boat.shoulderDrop * 0.6;
     this.drawCostumeTorso(gTorso, costume, twist, dropOffset, nowSec, choreo.warmth, lanHex);
 
     // Head & costume headwear
     this.headGroup.position.set(1.4 + boat.headGaze * 3.4, -32.2 + dropOffset + boat.headBob * 0.4);
-    this.headGroup.rotation = -lean * 0.28 + boat.headGaze * 0.36;
+    this.headGroup.rotation =
+      -lean * 0.28 + boat.headGaze * 0.36 + pickupKin.headBias;
     this.drawCostumeHead(gHead, costume, nowSec);
 
     // [Z=3] Outer skiff hull + skin geometry details
@@ -378,7 +471,8 @@ export class BoatRenderer {
 
     const choreo = boat.lanternChoreo;
     const holdingLantern = choreo.stage !== 'idle';
-    const roll = boat.roll;
+    const pickupKin = this.getPickupKinematics();
+    const roll = boat.roll + pickupKin.rollBias;
     const midRollY = roll * 40;
     const speed = Math.hypot(boat.vx, boat.vz);
     const motorThrottle = boat.motorThrottle ?? 0;
@@ -532,8 +626,8 @@ export class BoatRenderer {
       .fill(0x2f4863)
       .stroke({ width: 1.3, color: INK });
 
-    const lean = boat.torsoLean;
-    const twist = boat.torsoTwist;
+    const lean = boat.torsoLean + pickupKin.leanBias;
+    const twist = boat.torsoTwist + pickupKin.twistBias;
     const chest = {
       x: hip.x + Math.sin(lean) * 21,
       y: hip.y + Math.sin(twist) * 3.2,
@@ -561,21 +655,29 @@ export class BoatRenderer {
     const pFwdRest = projBoat3D({ x: 10.5, y: -3.0, z: 9.5 }, roll);
 
     const pLantern = projBoat3D(choreo.localPos, roll);
-    const nearHand = holdingLantern ? { x: pLantern.x - 4, y: pLantern.y + 2 } : pTillerGrip;
+    const baseNearHand = holdingLantern ? { x: pLantern.x - 4, y: pLantern.y + 2 } : pTillerGrip;
+    const reachHand = projBoat3D(pickupKin.handTarget, roll);
+    const nearHand = holdingLantern
+      ? baseNearHand
+      : {
+          x: lerp(baseNearHand.x, reachHand.x, pickupKin.reachWeight),
+          y: lerp(baseNearHand.y, reachHand.y, pickupKin.reachWeight),
+        };
     const farHand = holdingLantern ? { x: pLantern.x + 4, y: pLantern.y + 1 } : pFwdRest;
 
     const farElbow = solveTwoBoneIK(pFarSh, farHand, 14.2, 13.8, 1);
     this.drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false, costume);
 
     // Rower torso & costume details (all 7 Character Costumes supported identically)
-    this.torsoGroup.position.set(pHip.x, pHip.y);
+    this.torsoGroup.position.set(pHip.x, pHip.y + pickupKin.hipShiftY);
     this.torsoGroup.rotation = lean * 0.86;
     const dropOffset = boat.shoulderDrop * 0.6;
     this.drawCostumeTorso(gTorso, costume, twist, dropOffset, nowSec, choreo.warmth, lanHex);
 
     // Head & costume headwear
     this.headGroup.position.set(1.4 + boat.headGaze * 3.4, -32.2 + dropOffset + boat.headBob * 0.4);
-    this.headGroup.rotation = -lean * 0.28 + boat.headGaze * 0.36;
+    this.headGroup.rotation =
+      -lean * 0.28 + boat.headGaze * 0.36 + pickupKin.headBias;
     this.drawCostumeHead(gHead, costume, nowSec);
 
     // [Z=3] Outer mahogany hull, squared transom, varnished foredeck & brass trim

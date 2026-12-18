@@ -128,6 +128,7 @@ export class PondAudioEngine {
   private splashPool: SpatialVoice<Tone.NoiseSynth>[] = [];
   private plinkPool: SpatialVoice<Tone.Synth>[] = [];
   private reedPool: SpatialVoice<Tone.NoiseSynth>[] = [];
+  private paperPool: SpatialVoice<Tone.NoiseSynth>[] = [];
   private bumpVoice!: SpatialVoice<Tone.MembraneSynth>;
 
   private catchIdx = 0;
@@ -138,6 +139,7 @@ export class PondAudioEngine {
   private splashIdx = 0;
   private plinkIdx = 0;
   private reedIdx = 0;
+  private paperIdx = 0;
 
   private readonly volumes: Record<VolumeChannel, number> = {
     master: 1.0,
@@ -373,6 +375,17 @@ export class PondAudioEngine {
       this.reedPool.push({ panner: p, filter: f, synth: s });
     }
 
+    for (let i = 0; i < 2; i++) {
+      const p = this.createPanner(this.waterBus);
+      const f = new Tone.Filter({ type: 'highpass', frequency: 1400 }).connect(p);
+      const s = new Tone.NoiseSynth({
+        noise: { type: 'pink' },
+        envelope: { attack: 0.008, decay: 0.12, sustain: 0, release: 0.055 },
+      }).connect(f);
+      s.volume.value = -24;
+      this.paperPool.push({ panner: p, filter: f, synth: s });
+    }
+
     const bp = this.createPanner(this.waterBus);
     const bs = new Tone.MembraneSynth({
       pitchDecay: 0.06,
@@ -470,6 +483,7 @@ export class PondAudioEngine {
     shiftPool(this.splashPool);
     shiftPool(this.plinkPool);
     shiftPool(this.reedPool);
+    shiftPool(this.paperPool);
     this.bumpVoice.panner.positionX.value += ox;
     this.bumpVoice.panner.positionZ.value += oz;
   }
@@ -556,6 +570,56 @@ export class PondAudioEngine {
     v.synth.frequency.exponentialRampTo(940 + Math.random() * 160, 0.07, now);
   }
 
+  /** Tiny soft water-tap confirmation when clicking a floating drift bottle. */
+  public playWaterTap(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const v = this.plinkPool[this.plinkIdx++ % this.plinkPool.length];
+    this.positionPanner(v.panner, wx, wz);
+    const now = Tone.now();
+    v.synth.triggerAttackRelease(640, 0.055, now, 0.55);
+  }
+
+  /** Spatial foley beats for the live gunwale reach, water lift, glass clink, and cork. */
+  public playBottlePickupSequence(
+    wx: number,
+    wz: number,
+    beat: 'reach' | 'lift' | 'clink' | 'cork',
+  ): void {
+    if (!this.initialized || !this.enabled) return;
+    if (beat === 'reach') {
+      this.playWoodBump(wx, wz, 0.18);
+      this.playReedRustle(wx, wz);
+    } else if (beat === 'lift') {
+      const v = this.dripPool[this.dripIdx++ % this.dripPool.length];
+      this.positionPanner(v.panner, wx, wz);
+      v.synth.triggerAttackRelease(520, 0.09, Tone.now(), 0.3);
+    } else if (beat === 'clink') {
+      const v = this.plinkPool[this.plinkIdx++ % this.plinkPool.length];
+      this.positionPanner(v.panner, wx, wz);
+      v.synth.triggerAttackRelease(820, 0.11, Tone.now(), 0.28);
+    } else {
+      this.playWoodBump(wx, wz, 0.16);
+    }
+  }
+
+  /** Filtered short pink-noise brush for the letter's paper unfurl. */
+  public playPaperUnfold(wx: number, wz: number): void {
+    this.playPaperBrush(wx, wz);
+  }
+
+  /** Short filtered paper fold with a muted wooden tuck at the letter close. */
+  public playPaperFold(wx: number, wz: number): void {
+    this.playPaperBrush(wx, wz);
+    this.playWoodBump(wx, wz, 0.12);
+  }
+
+  private playPaperBrush(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const v = this.paperPool[this.paperIdx++ % this.paperPool.length];
+    this.positionPanner(v.panner, wx, wz);
+    v.synth.triggerAttackRelease('16n');
+  }
+
   public playWoodBump(wx: number, wz: number, intensity = 0.7): void {
     if (!this.initialized || !this.enabled) return;
     this.positionPanner(this.bumpVoice.panner, wx, wz);
@@ -624,6 +688,23 @@ export class PondAudioEngine {
     const v = this.swellPool[this.swellIdx++ % this.swellPool.length];
     this.positionPanner(v.panner, wx, wz);
     v.synth.triggerAttackRelease(CHORD_SWELL_NOTES, 2.4, Tone.now(), 0.65);
+  }
+
+  /** Soft D5+A5 harmonic dyad shimmer when a stamp watermark blooms on the water. */
+  public playWaterStampShimmer(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const v = this.chimePool[this.chimeIdx++ % this.chimePool.length];
+    this.positionPanner(v.panner, wx, wz);
+    v.notes2[0] = Tone.Frequency('D5').toFrequency();
+    v.notes2[1] = Tone.Frequency('A5').toFrequency();
+    v.synth.triggerAttackRelease(v.notes2, 1.02, Tone.now(), 0.12);
+  }
+
+  /** Short paper-air brush + muted wooden thump when the mote tucks into the Journal. */
+  public playJournalTuck(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    this.playPaperBrush(wx, wz);
+    this.playWoodBump(wx, wz, 0.5);
   }
 
   public playSplash(wx: number, wz: number): void {

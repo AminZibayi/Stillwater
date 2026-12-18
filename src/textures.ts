@@ -1,4 +1,13 @@
-import { Texture } from 'pixi.js';
+import { Assets, Texture } from 'pixi.js';
+
+export type BottleVisualVariant = 'sea-glass' | 'amber-glass';
+
+const BOTTLE_ASSET_URLS: Record<BottleVisualVariant, string> = {
+  'sea-glass': '/assets/bottles/bottle_sea_glass.png',
+  'amber-glass': '/assets/bottles/bottle_amber_glass.png',
+};
+
+const bottleTextures: Partial<Record<BottleVisualVariant, Texture>> = {};
 
 /**
  * Bakes a true continuous exponential-falloff radial glow texture via offscreen Canvas2D.
@@ -21,4 +30,90 @@ export function createRadialGlowTexture(size = 128): Texture {
     ctx.fillRect(0, 0, size, size);
   }
   return Texture.from(canvas);
+}
+
+/** Preloads illustrated drift-bottle sprites; failures gracefully fall back to procedural art. */
+export async function preloadBottleTextures(): Promise<void> {
+  await Promise.all(
+    (Object.keys(BOTTLE_ASSET_URLS) as BottleVisualVariant[]).map(async (variant) => {
+      try {
+        const tex = await Assets.load<Texture>(BOTTLE_ASSET_URLS[variant]);
+        if (tex) bottleTextures[variant] = tex;
+      } catch {
+        // Procedural drift-bottle fallback handles missing or blocked assets.
+      }
+    }),
+  );
+}
+
+export function getBottleTexture(variant: BottleVisualVariant): Texture | null {
+  return bottleTextures[variant] ?? null;
+}
+
+const goldenLineArtCache = new Map<string, Texture>();
+
+/**
+ * Extracts dark hand-inked linework from a stamp PNG and remaps it into luminous
+ * warm gold (#F6D992) while fading interior watercolor fills to a gossamer wash.
+ * Results are cached per asset URL so pond reflections read as golden line-art.
+ */
+export async function loadGoldenLineArtStampTexture(assetPath: string): Promise<Texture | null> {
+  const cached = goldenLineArtCache.get(assetPath);
+  if (cached) return cached;
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    try {
+      return await Assets.load<Texture>(assetPath);
+    } catch {
+      return null;
+    }
+  }
+
+  return await new Promise<Texture | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (w <= 0 || h <= 0) {
+          resolve(null);
+          return;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const imageData = ctx.getImageData(0, 0, w, h);
+        const d = imageData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const a = d[i + 3];
+          if (a < 10) {
+            d[i + 3] = 0;
+            continue;
+          }
+          const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+          // Dark ink lines -> crisp warm gold; lighter interior wash -> faint translucent shimmer
+          const lineStrength = Math.max(0, Math.min(1, (0.7 - lum) / 0.52));
+          const boosted = lineStrength ** 0.72;
+          d[i] = 250;
+          d[i + 1] = 224;
+          d[i + 2] = 156;
+          d[i + 3] = Math.round(a * (0.07 + boosted * 0.93));
+        }
+        ctx.putImageData(imageData, 0, 0);
+        const generated = Texture.from(canvas);
+        goldenLineArtCache.set(assetPath, generated);
+        resolve(generated);
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = assetPath;
+  });
 }

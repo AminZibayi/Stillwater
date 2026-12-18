@@ -55,7 +55,7 @@
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&family=Vazirmatn:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/src/styles.css" />
 </head>
 <body>
@@ -344,6 +344,18 @@
       </div>
     </div>
   </section>
+
+  <div class="bottle-letter-backdrop" id="bottleLetterBackdrop" aria-hidden="true">
+    <div class="bottle-letter-wrap" id="bottleLetterWrap">
+      <article class="bottle-letter-sheet" id="bottleLetterSheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="A letter found in a drift bottle" data-i18n-aria="bottle_letter_dialog_aria">
+        <header class="bottle-letter-origin" id="bottleLetterOrigin"></header>
+        <h2 class="bottle-letter-title" id="bottleLetterTitle"></h2>
+        <p class="bottle-letter-body" id="bottleLetterBody" dir="auto"></p>
+        <img class="bottle-letter-seal" src="/assets/bottles/letter_wax_seal.png" alt="" aria-hidden="true" />
+      </article>
+      <p class="bottle-letter-whisper" id="bottleLetterWhisper" aria-hidden="true" data-i18n="bottle_letter_whisper">Tap anywhere or row to tuck into journal</p>
+    </div>
+  </div>
 
   <div class="first-hint" id="firstHint" data-i18n="hud_first_hint_desktop">Click, drag, or use WASD to row</div>
 

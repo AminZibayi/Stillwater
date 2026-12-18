@@ -22,7 +22,11 @@ import {
   getDriftBottleSpawnPlan,
 } from './missions';
 import { type IslandObstacle, clamp, lerp } from './rowing';
-import { createRadialGlowTexture } from './textures';
+import {
+  type BottleVisualVariant,
+  createRadialGlowTexture,
+  getBottleTexture,
+} from './textures';
 import {
   CHUNK_SIZE,
   ISO_SQUASH,
@@ -270,6 +274,7 @@ export interface GoldenKoiVisitor {
   age: number;
   maxAge: number;
   phase: number;
+  glow: Sprite;
 }
 
 export interface BiomeSignatureProp {
@@ -286,6 +291,7 @@ export interface BiomeSignatureProp {
   lotusAwakenedCount?: number;
   heronPresent?: boolean;
   heronFlightT?: number;
+  heronFlightDir?: number;
   heronReturnTimer?: number;
   colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
   container: Container;
@@ -335,14 +341,516 @@ export interface MooringPierInfo {
   inSlip: boolean;
 }
 
+export type DriftBottlePickupState = 'floating' | 'lifting' | 'collected';
+
 export interface DriftBottleActor {
   id: string;
   x: number;
   z: number;
+  baseX: number;
+  baseZ: number;
   phase: number;
+  variant: BottleVisualVariant;
+  // Buoyancy & wake coupling
+  driftOx: number;
+  driftOz: number;
+  vx: number;
+  vz: number;
+  angularVel: number;
+  extraTilt: number;
+  prevBobDeriv: number;
+  glintTimer: number;
+  glintPlay: number;
+  hovered: boolean;
+  // Pickup lift state (shared with the gunwale pickup beat)
+  pickupState: DriftBottlePickupState;
+  pickupProgress: number;
+  pickupStartX: number;
+  pickupStartZ: number;
+  pickupTargetX: number;
+  pickupTargetZ: number;
+  // Five-layer waterline composite
   container: Container;
-  gfx: Graphics;
+  rig: Container;
+  shadowGfx: Graphics;
+  bottleSprite: Sprite;
+  submergedSprite: Sprite;
+  fallbackGfx: Graphics;
+  fallbackVariant: BottleVisualVariant | null;
+  upperMaskGfx: Graphics;
+  lowerMaskGfx: Graphics;
+  meniscusGfx: Graphics;
+  glintGfx: Graphics;
+  glintMaskGfx: Graphics;
+  hoverRingGfx: Graphics;
   glow: Sprite;
+}
+
+/** Maps the active pond mood/biome to sea-green daytime glass or warm lantern amber. */
+export function resolveBottleVisualVariant(
+  paletteName: string,
+  biomeId?: BiomeId,
+): BottleVisualVariant {
+  if (
+    biomeId === 'lantern_cove' ||
+    paletteName === 'Amber Dusk' ||
+    paletteName === 'Midnight Pond'
+  ) {
+    return 'amber-glass';
+  }
+  return 'sea-glass';
+}
+
+/** Coupled dual-frequency heave and its analytic derivative (rad/s amplitude units). */
+export function computeBottleHeave(
+  nowSec: number,
+  phase: number,
+): { heave: number; bobDeriv: number } {
+  return {
+    heave:
+      Math.sin(nowSec * 1.35 + phase) * 2.1 + Math.sin(nowSec * 0.62 + phase * 1.7) * 1.05,
+    bobDeriv:
+      Math.cos(nowSec * 1.35 + phase) * 1.35 * 2.1 +
+      Math.cos(nowSec * 0.62 + phase * 1.7) * 0.62 * 1.05,
+  };
+}
+
+interface ArticulatedFishStyle {
+  bodyColor: number;
+  bellyColor?: number;
+  finColor: number;
+  outlineColor: number;
+  outlineAlpha: number;
+  bodyAlpha: number;
+  finAlpha: number;
+  isKoi?: boolean;
+  rippleColor: number;
+}
+
+/**
+ * Renders an editorial hand-inked 6-node S-curve articulated fish (used for both
+ * Golden Koi visitors and underwater PondFish) with traveling-wave spine motion,
+ * feathering pectoral & pelvic fins, a silk-lagged forked veil tail, dorsal ridge,
+ * and Kohaku/Yamabuki koi markings.
+ */
+function drawArticulatedFish(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  ang: number,
+  size: number,
+  phase: number,
+  style: ArticulatedFishStyle,
+): void {
+  const ca = Math.cos(ang);
+  const sa = Math.sin(ang);
+  const nx = -sa;
+  const ny = ca;
+
+  // 6 spine nodes from snout (0) to tail peduncle (5) with progressive S-curve undulation
+  const totalLen = size * 2.1;
+  // Koi carry a rounder, fuller profile; pond fish keep the slimmer teardrop
+  const widths = style.isKoi
+    ? [0.14, 0.4, 0.42, 0.32, 0.18, 0.08]
+    : [0.06, 0.34, 0.37, 0.25, 0.12, 0.05];
+  const waveAmp = style.isKoi ? size * 0.24 : size * 0.2;
+  const spineX: number[] = [];
+  const spineY: number[] = [];
+  const leftX: number[] = [];
+  const leftY: number[] = [];
+  const rightX: number[] = [];
+  const rightY: number[] = [];
+
+  for (let i = 0; i < 6; i++) {
+    const s = i / 5;
+    const along = size * 0.92 - s * totalLen;
+    // Snout stays poised; mid-body and peduncle carry the traveling S-wave
+    const lat = Math.sin(phase - s * 3.1) * (s * s) * waveAmp;
+    const px = cx + ca * along + nx * lat;
+    const py = cy + sa * along + ny * lat;
+    spineX.push(px);
+    spineY.push(py);
+    const halfW = size * widths[i];
+    leftX.push(px + nx * halfW);
+    leftY.push(py + ny * halfW);
+    rightX.push(px - nx * halfW);
+    rightY.push(py - ny * halfW);
+  }
+
+  // Soft underwater cast shadow offset below the swimming fish
+  const shOffX = 2.6;
+  const shOffY = 4.2;
+  g.moveTo(spineX[0] + shOffX, spineY[0] + shOffY);
+  for (let i = 1; i < 6; i++) {
+    g.lineTo(leftX[i] + shOffX, leftY[i] + shOffY);
+  }
+  for (let i = 5; i >= 1; i--) {
+    g.lineTo(rightX[i] + shOffX, rightY[i] + shOffY);
+  }
+  g.closePath().fill({ color: 0x060b10, alpha: style.bodyAlpha * 0.22 });
+
+  // Silk-lagged flowing veil tail extending from peduncle (node 5)
+  const tailLag = Math.sin(phase - 3.9) * waveAmp * 1.35;
+  const tailLen = size * (style.isKoi ? 0.8 : 0.64);
+  const tailSpread = size * (style.isKoi ? 0.36 : 0.3);
+  const tBaseX = spineX[5];
+  const tBaseY = spineY[5];
+  const tMidX = tBaseX - ca * tailLen * 0.52 + nx * tailLag * 0.55;
+  const tMidY = tBaseY - sa * tailLen * 0.52 + ny * tailLag * 0.55;
+  const tForkX = tBaseX - ca * tailLen * 0.62 + nx * tailLag * 0.75;
+  const tForkY = tBaseY - sa * tailLen * 0.62 + ny * tailLag * 0.75;
+  let tTipX: number;
+  let tTipY: number;
+  if (style.isKoi) {
+    // Koi: single soft rounded silk-veil lobe (no sharp fork)
+    tTipX = tBaseX - ca * tailLen * 0.92 + nx * tailLag * 0.9;
+    tTipY = tBaseY - sa * tailLen * 0.92 + ny * tailLag * 0.9;
+    g.moveTo(tBaseX, tBaseY)
+      .quadraticCurveTo(tMidX + nx * tailSpread * 0.8, tMidY + ny * tailSpread * 0.8, tTipX, tTipY)
+      .quadraticCurveTo(tMidX - nx * tailSpread * 0.8, tMidY - ny * tailSpread * 0.8, tBaseX, tBaseY)
+      .closePath()
+      .fill({ color: style.finColor, alpha: style.finAlpha * 0.85 })
+      .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.55 });
+  } else {
+    // Pond fish: forked veil tail with crisp notches
+    const tLeftX = tBaseX - ca * tailLen + nx * (tailLag + tailSpread);
+    const tLeftY = tBaseY - sa * tailLen + ny * (tailLag + tailSpread);
+    const tRightX = tBaseX - ca * tailLen + nx * (tailLag - tailSpread);
+    const tRightY = tBaseY - sa * tailLen + ny * (tailLag - tailSpread);
+    tTipX = tForkX;
+    tTipY = tForkY;
+    g.moveTo(tBaseX, tBaseY)
+      .quadraticCurveTo(tMidX + nx * tailSpread * 0.5, tMidY + ny * tailSpread * 0.5, tLeftX, tLeftY)
+      .quadraticCurveTo(tForkX, tForkY, tRightX, tRightY)
+      .quadraticCurveTo(tMidX - nx * tailSpread * 0.5, tMidY - ny * tailSpread * 0.5, tBaseX, tBaseY)
+      .closePath()
+      .fill({ color: style.finColor, alpha: style.finAlpha })
+      .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.7 });
+  }
+
+  // Sculpted smooth fish body contour tracing left & right spine walls
+  g.moveTo(spineX[0], spineY[0])
+    .quadraticCurveTo(leftX[1], leftY[1], leftX[2], leftY[2])
+    .quadraticCurveTo(leftX[3], leftY[3], leftX[4], leftY[4])
+    .lineTo(spineX[5], spineY[5])
+    .lineTo(rightX[4], rightY[4])
+    .quadraticCurveTo(rightX[3], rightY[3], rightX[2], rightY[2])
+    .quadraticCurveTo(rightX[1], rightY[1], spineX[0], spineY[0])
+    .closePath()
+    .fill({ color: style.bodyColor, alpha: style.bodyAlpha })
+    .stroke({ width: style.isKoi ? 1.15 : 0.9, color: style.outlineColor, alpha: style.outlineAlpha });
+
+  if (style.isKoi) {
+    // Luminous cream belly shimmer + vermilion Kohaku saddle patches along the spine
+    if (style.bellyColor !== undefined) {
+      g.moveTo(spineX[0] - ca * size * 0.12, spineY[0] - sa * size * 0.12)
+        .quadraticCurveTo(
+          (spineX[1] + leftX[1]) * 0.5,
+          (spineY[1] + leftY[1]) * 0.5,
+          spineX[3],
+          spineY[3],
+        )
+        .quadraticCurveTo(
+          (spineX[1] + rightX[1]) * 0.5,
+          (spineY[1] + rightY[1]) * 0.5,
+          spineX[0] - ca * size * 0.12,
+          spineY[0] - sa * size * 0.12,
+        )
+        .closePath()
+        .fill({ color: style.bellyColor, alpha: style.bodyAlpha * 0.55 });
+    }
+
+    // Two organic vermilion-red Nishikigoi markings
+    g.circle(spineX[1] - ca * size * 0.08, spineY[1] - sa * size * 0.08, size * 0.24).fill({
+      color: 0xd95638,
+      alpha: style.bodyAlpha * 0.85,
+    });
+    g.circle(spineX[3], spineY[3], size * 0.16).fill({
+      color: 0xd95638,
+      alpha: style.bodyAlpha * 0.78,
+    });
+
+    // Translucent undulating dorsal fin ridge along spine nodes 1 -> 4
+    g.moveTo(spineX[1], spineY[1])
+      .quadraticCurveTo(
+        spineX[2] + nx * Math.sin(phase - 1.5) * 1.4,
+        spineY[2] + ny * Math.sin(phase - 1.5) * 1.4,
+        spineX[4],
+        spineY[4],
+      )
+      .stroke({ width: 1.45, color: 0xfbf1d8, alpha: style.bodyAlpha * 0.72, cap: 'round' });
+
+  } else {
+    // Subtle dorsal spine line on regular pond fish
+    g.moveTo(spineX[1], spineY[1])
+      .quadraticCurveTo(spineX[2], spineY[2], spineX[4], spineY[4])
+      .stroke({ width: 0.9, color: style.outlineColor, alpha: style.outlineAlpha * 0.45, cap: 'round' });
+  }
+
+  // Delicate trailing wake shimmer behind the tail tip
+  g.moveTo(tTipX - ca * 2.5, tTipY - sa * 2.5)
+    .quadraticCurveTo(
+      tTipX - ca * 7.5 + nx * tailLag * 0.3,
+      tTipY - sa * 7.5 + ny * tailLag * 0.3,
+      tTipX - ca * 13,
+      tTipY - sa * 13,
+    )
+    .stroke({ width: 0.85, color: style.rippleColor, alpha: style.bodyAlpha * 0.3, cap: 'round' });
+}
+
+/**
+ * Draws a properly proportioned editorial Wading Heron (~44px tall) perched on a
+ * boardwalk plank with bent tarsus joints, layered folded wing coverts, graceful
+ * S-curved neck, crown crest plume, golden dagger beak, and subtle scanning idle motion.
+ */
+function drawPerchedHeron(g: Graphics, ox: number, oy: number, nowSec: number, phase: number): void {
+  const breath = Math.sin(nowSec * 1.45 + phase) * 0.55;
+  // Occasional gentle peer downward toward the water scanning for fish
+  const scanCycle = Math.sin(nowSec * 0.55 + phase * 1.3);
+  const peer = clamp((scanCycle - 0.55) / 0.45, 0, 1);
+  const plumeSway = Math.sin(nowSec * 2.1 + phase) * 1.3;
+
+  // Soft cast shadow on the boardwalk plank
+  g.ellipse(ox + 1.5, oy + 0.8, 10.5, 3.2).fill({ color: 0x060b10, alpha: 0.25 });
+
+  // Slender wading legs with realistic backward-bending ankle ("knee") joints & splayed toes
+  const legColor = 0x5c5b4e;
+  // Back leg (slightly stepped aft)
+  g.moveTo(ox - 1.5, oy - 16.5)
+    .lineTo(ox - 4.2, oy - 8.5)
+    .lineTo(ox - 2.6, oy)
+    .stroke({ width: 1.3, color: INK, cap: 'round', join: 'round' });
+  g.moveTo(ox - 1.5, oy - 16.5)
+    .lineTo(ox - 4.2, oy - 8.5)
+    .lineTo(ox - 2.6, oy)
+    .stroke({ width: 0.85, color: legColor, cap: 'round', join: 'round' });
+  // Front leg (poised weight-bearing)
+  g.moveTo(ox + 2.2, oy - 16.5)
+    .lineTo(ox + 0.2, oy - 8.2)
+    .lineTo(ox + 2.4, oy)
+    .stroke({ width: 1.35, color: INK, cap: 'round', join: 'round' });
+  g.moveTo(ox + 2.2, oy - 16.5)
+    .lineTo(ox + 0.2, oy - 8.2)
+    .lineTo(ox + 2.4, oy)
+    .stroke({ width: 0.9, color: legColor, cap: 'round', join: 'round' });
+  // Delicate splayed toes gripping the timber
+  g.moveTo(ox - 5.2, oy + 0.2)
+    .lineTo(ox - 0.4, oy + 0.2)
+    .moveTo(ox + 0.2, oy + 0.3)
+    .lineTo(ox + 5.8, oy + 0.3)
+    .stroke({ width: 1.0, color: INK, cap: 'round' });
+
+  // Tapered tail feathers extending down-left
+  g.moveTo(ox - 7.5, oy - 17.5)
+    .lineTo(ox - 14.5, oy - 12.2)
+    .lineTo(ox - 11.2, oy - 11.4)
+    .lineTo(ox - 5.5, oy - 15.2)
+    .closePath()
+    .fill(0x52616e)
+    .stroke({ width: 1.05, color: INK, join: 'round' });
+
+  // Sculpted teardrop torso (pale slate-grey breast & back)
+  g.moveTo(ox - 9.5, oy - 16.2)
+    .quadraticCurveTo(ox - 3.5, oy - 25.5 - breath, ox + 6.8, oy - 22.8 - breath)
+    .quadraticCurveTo(ox + 10.5, oy - 18.8 - breath * 0.5, ox + 5.2, oy - 14.8)
+    .quadraticCurveTo(ox - 2.8, oy - 13.5, ox - 9.5, oy - 16.2)
+    .closePath()
+    .fill(0x9fb0bd)
+    .stroke({ width: 1.25, color: INK, join: 'round' });
+
+  // Layered folded wing covert silhouette (deeper blue-slate with subtle feather highlight)
+  g.moveTo(ox - 9.2, oy - 16.2)
+    .quadraticCurveTo(ox - 2.5, oy - 23.6 - breath, ox + 4.8, oy - 20.6 - breath)
+    .quadraticCurveTo(ox + 0.5, oy - 15.6, ox - 9.2, oy - 16.2)
+    .closePath()
+    .fill(0x6e8090)
+    .stroke({ width: 1.1, color: INK, join: 'round' });
+  g.moveTo(ox - 6.8, oy - 17.4)
+    .quadraticCurveTo(ox - 1.5, oy - 20.8 - breath, ox + 2.8, oy - 19.6 - breath)
+    .stroke({ width: 0.9, color: 0xc2d0db, alpha: 0.7, cap: 'round' });
+
+  // Graceful S-curved neck (double-pass ink contour + pale cream-slate plumage)
+  const headX = ox + 8.5 + peer * 3.8;
+  const headY = oy - 38.2 - breath * 0.6 + peer * 5.2;
+  const neckCtrl1X = ox + 12.2 + peer * 1.4;
+  const neckCtrl1Y = oy - 26.5;
+  const neckCtrl2X = ox + 4.8 + peer * 2.4;
+  const neckCtrl2Y = oy - 34.5 + peer * 2.5;
+  g.moveTo(ox + 5.6, oy - 21.8 - breath)
+    .bezierCurveTo(neckCtrl1X, neckCtrl1Y, neckCtrl2X, neckCtrl2Y, headX, headY)
+    .stroke({ width: 4.5, color: INK, cap: 'round' });
+  g.moveTo(ox + 5.6, oy - 21.8 - breath)
+    .bezierCurveTo(neckCtrl1X, neckCtrl1Y, neckCtrl2X, neckCtrl2Y, headX, headY)
+    .stroke({ width: 2.7, color: 0xd4dde3, cap: 'round' });
+
+  // Sculpted head + trailing dark slate crown crest plumes
+  g.moveTo(headX - 1.5, headY - 1.5)
+    .quadraticCurveTo(headX - 6.2, headY - 2.6 + plumeSway * 0.4, headX - 9.8, headY + 0.6 + plumeSway)
+    .stroke({ width: 1.35, color: 0x26323d, cap: 'round' });
+  g.moveTo(headX - 1.8, headY - 0.6)
+    .quadraticCurveTo(headX - 5.2, headY - 1.2 + plumeSway * 0.3, headX - 7.8, headY + 1.5 + plumeSway * 0.8)
+    .stroke({ width: 0.95, color: 0x3b4956, cap: 'round' });
+
+  g.ellipse(headX + 0.6, headY, 3.8, 2.7)
+    .fill(0xe4e9ec)
+    .stroke({ width: 1.15, color: INK });
+  // Dark crown cap
+  g.arc(headX + 0.2, headY - 0.4, 3.1, Math.PI * 1.05, Math.PI * 1.92)
+    .stroke({ width: 1.35, color: 0x24303a, cap: 'round' });
+
+  // Sharp golden-ochre dagger beak (angled slightly downward when scanning water)
+  const beakTipX = headX + 12.2;
+  const beakTipY = headY + 0.8 + peer * 4.4;
+  g.moveTo(headX + 3.4, headY - 1.2)
+    .lineTo(beakTipX, beakTipY)
+    .lineTo(headX + 3.4, headY + 1.1)
+    .closePath()
+    .fill(0xdba752)
+    .stroke({ width: 1.0, color: INK, join: 'round' });
+
+  // Bright amber eye with dark pupil
+  g.circle(headX + 1.9, headY - 0.4, 1.05).fill(0xf2cf68);
+  g.circle(headX + 2.0, headY - 0.4, 0.55).fill(INK);
+}
+
+/**
+ * Draws a majestic, two-jointed articulated Heron in flight (rendered on airLayer):
+ * - True S-tucked neck & long straight trailing legs behind the tail
+ * - Articulated inner wing (shoulder -> wrist) + primary outer wing (wrist -> feathered tips)
+ *   with realistic wrist phase lag and alternating slow beats + soaring glides.
+ */
+function drawFlyingHeron(
+  g: Graphics,
+  fx: number,
+  fy: number,
+  dir: number,
+  ft: number,
+  alpha: number,
+): void {
+  if (alpha <= 0.01) return;
+
+  // Alternate between 3 slow, powerful beats (~2.3 Hz) and serene soaring glides
+  const cycle = ft % 2.4;
+  const isGliding = ft > 0.95 && cycle > 1.55;
+  const flapPhase = ft * 14.2;
+  const glideBlend = isGliding ? clamp((cycle - 1.55) / 0.25, 0, 1) * clamp((2.4 - cycle) / 0.25, 0, 1) : 0;
+
+  // Inner wing angle & phase-lagged outer primary wing angle (heavy downstroke, folded upstroke)
+  const innerFlap = lerp(Math.sin(flapPhase) * 0.92, -0.18, glideBlend);
+  const outerFlap = lerp(Math.sin(flapPhase - 0.65) * 1.22, 0.14, glideBlend);
+  const bodyBob = lerp(-Math.sin(flapPhase) * 2.2, 0, glideBlend);
+
+  const bx = fx;
+  const by = fy + bodyBob;
+  const legTuck = clamp((ft - 0.12) / 0.48, 0, 1);
+
+  // Far wing (drawn behind torso for proper 2.5D depth)
+  const drawWing = (isNear: boolean): void => {
+    const shX = bx + dir * (isNear ? 1.5 : 3.2);
+    const shY = by - (isNear ? 1.0 : 2.6);
+    const scale = isNear ? 1.0 : 0.86;
+    const innerY = shY + innerFlap * 15 * scale - (isNear ? 0 : 2);
+    const wristX = shX - dir * 10.5 * scale;
+    const tipX = wristX - dir * 15.5 * scale;
+    const tipY = innerY + outerFlap * 17 * scale;
+    const trailX = shX - dir * 9.5 * scale;
+    const trailY = by + 2.5 + innerFlap * 5 * scale;
+
+    const fillCol = isNear ? 0x8ea1b0 : 0x627484;
+    const primaryCol = isNear ? 0x3b4a58 : 0x2c3844;
+
+    // Wing membrane + primary feather tips
+    g.moveTo(shX + dir * 2.5, shY)
+      .quadraticCurveTo((shX + wristX) * 0.5, (shY + innerY) * 0.5 - 2.5, wristX, innerY)
+      .lineTo(tipX, tipY)
+      .quadraticCurveTo(
+        (tipX + trailX) * 0.5,
+        (tipY + trailY) * 0.5 + 3.2,
+        trailX,
+        trailY,
+      )
+      .closePath()
+      .fill({ color: fillCol, alpha })
+      .stroke({ width: 1.15, color: INK, alpha: alpha * 0.9, join: 'round' });
+
+    // Darker outer primary feather accent + fanned wingtip notches
+    g.moveTo(wristX, innerY)
+      .lineTo(tipX, tipY)
+      .lineTo(tipX + dir * 3.8, tipY + (outerFlap >= 0 ? -2.2 : 2.2))
+      .lineTo(wristX + dir * 2.2, innerY + 3.2)
+      .closePath()
+      .fill({ color: primaryCol, alpha: alpha * 0.85 });
+  };
+
+  drawWing(false);
+
+  // Long slender trailing legs (dangle briefly during push-off, then stream straight aft)
+  const legDrop = (1 - legTuck) * 14;
+  const legBack = lerp(8, 22, legTuck);
+  g.moveTo(bx - dir * 6, by + 1.5)
+    .lineTo(bx - dir * (legBack + 1), by + 2.2 + legDrop)
+    .moveTo(bx - dir * 5, by + 2.4)
+    .lineTo(bx - dir * (legBack - 1.5), by + 3.6 + legDrop)
+    .stroke({ width: 1.15, color: INK, alpha: alpha * 0.85, cap: 'round' });
+
+  // Streamlined flying torso
+  g.ellipse(bx, by, 10.5, 4.2)
+    .fill({ color: 0xa6b6c2, alpha })
+    .stroke({ width: 1.2, color: INK, alpha });
+
+  // Characteristic S-tucked heron neck + head + trailing crest plume + golden dagger beak
+  const headX = bx + dir * 12.2;
+  const headY = by - 2.2;
+  g.moveTo(bx + dir * 7.5, by - 0.5)
+    .quadraticCurveTo(bx + dir * 5.2, by - 5.2, headX, headY)
+    .stroke({ width: 3.8, color: INK, alpha, cap: 'round' });
+  g.moveTo(bx + dir * 7.5, by - 0.5)
+    .quadraticCurveTo(bx + dir * 5.2, by - 5.2, headX, headY)
+    .stroke({ width: 2.3, color: 0xd8e0e6, alpha, cap: 'round' });
+
+  g.ellipse(headX, headY, 3.4, 2.3)
+    .fill({ color: 0xe6ebee, alpha })
+    .stroke({ width: 1.1, color: INK, alpha });
+  g.moveTo(headX - dir * 2.2, headY - 1.2)
+    .lineTo(headX - dir * 8.2, headY - 1.6)
+    .stroke({ width: 1.15, color: 0x26323d, alpha, cap: 'round' });
+  g.moveTo(headX + dir * 2.8, headY - 1.0)
+    .lineTo(headX + dir * 11.8, headY + 0.2)
+    .lineTo(headX + dir * 2.8, headY + 1.0)
+    .closePath()
+    .fill({ color: 0xdba752, alpha })
+    .stroke({ width: 0.95, color: INK, alpha, join: 'round' });
+
+  drawWing(true);
+}
+
+function drawProceduralBottle(g: Graphics, variant: BottleVisualVariant): void {
+  g.clear();
+  const glass = variant === 'amber-glass' ? 0xb9864f : 0x72a99f;
+  const glassHi = variant === 'amber-glass' ? 0xe3b77a : 0xa8d3c8;
+  const glassLow = variant === 'amber-glass' ? 0x845a32 : 0x4e7d76;
+
+  // Tilted editorial glass silhouette around the waterline
+  g.roundRect(-7.5, -9, 15, 22, 5.5)
+    .fill({ color: glass, alpha: 0.92 })
+    .stroke({ width: 1.35, color: INK, join: 'round' });
+  g.moveTo(-3.2, -9)
+    .lineTo(-2.6, -15)
+    .lineTo(2.6, -15)
+    .lineTo(3.2, -9)
+    .fill({ color: glass, alpha: 0.95 })
+    .stroke({ width: 1.25, color: INK, join: 'round' });
+  // Rolled parchment scroll & twine
+  g.roundRect(-4.2, -4.2, 8.4, 13.8, 4.2)
+    .fill({ color: 0xf0e4ca, alpha: 0.94 })
+    .stroke({ width: 1.05, color: 0x6d5d48, join: 'round' });
+  g.moveTo(-4, 1.2).lineTo(4, 1.2).stroke({ width: 1.2, color: 0xb0a080, cap: 'round' });
+  // Cork + shoulder glint
+  g.roundRect(-2.7, -18.4, 5.4, 3.8, 1.4)
+    .fill({ color: 0xba8652 })
+    .stroke({ width: 1.05, color: INK });
+  g.moveTo(-4.4, -6.5).lineTo(-4.4, 5.5).stroke({ width: 1.35, color: glassHi, alpha: 0.55, cap: 'round' });
+  g.ellipse(1.6, 10.5, 5.5, 3.2).fill({ color: glassLow, alpha: 0.45 });
 }
 
 export interface PondChunk {
@@ -377,6 +885,7 @@ export interface WorldCallbacks {
   onDragonflyPerch: () => void;
   onWishLanternReclaim?: (wx: number, wz: number) => void;
   onBottleCollected?: (bottleId: string, wx: number, wz: number) => void;
+  onBottleTroughRipple?: (wx: number, wz: number) => void;
 }
 
 export class PondWorld {
@@ -392,6 +901,40 @@ export class PondWorld {
   public readonly litSanctuaries = new Set<string>(['lan:0,0']);
   public readonly wishLanterns: WishLantern[] = [];
   public readonly goldenKoi: GoldenKoiVisitor[] = [];
+  private readonly ambientBirds: {
+    x: number;
+    z: number;
+    vx: number;
+    vz: number;
+    alt: number;
+    phase: number;
+    scale: number;
+    container: Container;
+    gfx: Graphics;
+  }[] = [
+    {
+      x: -340,
+      z: -260,
+      vx: 34,
+      vz: 9,
+      alt: 118,
+      phase: 0.4,
+      scale: 0.78,
+      container: new Container(),
+      gfx: new Graphics(),
+    },
+    {
+      x: 420,
+      z: 210,
+      vx: -30,
+      vz: -11,
+      alt: 136,
+      phase: 2.7,
+      scale: 0.72,
+      container: new Container(),
+      gfx: new Graphics(),
+    },
+  ];
   public boathouseRestored = false;
 
   private readonly noise2D = createNoise2D(alea('stillwater-pond-v8'));
@@ -411,6 +954,10 @@ export class PondWorld {
     this.surfaceLayer.addChild(this.surfaceGfx);
     this.entityLayer.sortableChildren = true;
     this.airLayer.addChild(this.dragonflyGfx);
+    for (const bird of this.ambientBirds) {
+      bird.container.addChild(bird.gfx);
+      this.airLayer.addChild(bird.container);
+    }
 
     // True continuous exponential-falloff radial gradient texture (zero banding!)
     this.glowPoolTex = createRadialGlowTexture(160);
@@ -427,11 +974,100 @@ export class PondWorld {
     }
     for (const ch of this.chunks.values()) {
       if (ch.driftBottle && this.collectedBottles.has(ch.driftBottle.id)) {
-        ch.driftBottle.container.destroy({ children: true });
-        ch.driftBottle.glow.destroy();
+        this.disposeDriftBottleActor(ch.driftBottle);
         ch.driftBottle = undefined;
       }
     }
+  }
+
+  /**
+   * Finds the nearest visible, floating drift bottle within `hitRadius` world units.
+   * Used for generous pointer hover/click hit-testing (30px desktop, 43.5px touch).
+   */
+  public findDriftBottleAt(
+    worldX: number,
+    worldZ: number,
+    hitRadius: number,
+  ): { id: string; x: number; z: number } | null {
+    if (!Number.isFinite(hitRadius) || hitRadius <= 0) return null;
+    let best: { id: string; x: number; z: number; dist: number } | null = null;
+    for (const ch of this.chunks.values()) {
+      const db = ch.driftBottle;
+      if (!db || db.pickupState !== 'floating' || !db.container.visible) continue;
+      const bx = db.x + db.driftOx;
+      const bz = db.z + db.driftOz;
+      const dist = Math.hypot(bx - worldX, bz - worldZ);
+      if (dist <= hitRadius && (!best || dist < best.dist)) {
+        best = { id: db.id, x: bx, z: bz, dist };
+      }
+    }
+    return best ? { id: best.id, x: best.x, z: best.z } : null;
+  }
+
+  /** Marks one bottle id as hovered (or clears hover with null) across wrapped chunk copies. */
+  public setHoveredBottle(bottleId: string | null): void {
+    for (const ch of this.chunks.values()) {
+      const db = ch.driftBottle;
+      if (!db) continue;
+      db.hovered =
+        bottleId !== null &&
+        db.id === bottleId &&
+        db.pickupState === 'floating' &&
+        db.container.visible;
+    }
+  }
+
+  /** Returns the current drifted position of a bottle nearest to `(nearX, nearZ)` for live approach tracking. */
+  public getDriftBottlePositionNear(
+    bottleId: string,
+    nearX: number,
+    nearZ: number,
+  ): { x: number; z: number } | null {
+    let best: { x: number; z: number; d: number } | null = null;
+    for (const ch of this.chunks.values()) {
+      const db = ch.driftBottle;
+      if (!db || db.id !== bottleId || db.pickupState !== 'floating') continue;
+      const bx = db.x + db.driftOx;
+      const bz = db.z + db.driftOz;
+      const d = Math.hypot(bx - nearX, bz - nearZ);
+      if (!best || d < best.d) best = { x: bx, z: bz, d };
+    }
+    return best ? { x: best.x, z: best.z } : null;
+  }
+
+  /** Finalizes collection of a drift bottle id in any chunk, firing `onBottleCollected` once. */
+  public collectDriftBottleById(bottleId: string, cb: WorldCallbacks): boolean {
+    for (const ch of this.chunks.values()) {
+      if (ch.driftBottle?.id === bottleId) {
+        this.collectDriftBottleActor(ch, cb);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Starts the shared 0.85s visual pickup lift and returns the bottle's current world anchor. */
+  public beginDriftBottlePickupById(
+    bottleId: string,
+    boatX: number,
+    boatZ: number,
+    boatFacing: number,
+  ): { x: number; z: number } | null {
+    for (const ch of this.chunks.values()) {
+      const db = ch.driftBottle;
+      if (!db || db.id !== bottleId || db.pickupState !== 'floating') continue;
+      const x = db.x + db.driftOx;
+      const z = db.z + db.driftOz;
+      db.pickupState = 'lifting';
+      db.pickupProgress = 0;
+      db.pickupStartX = x;
+      db.pickupStartZ = z;
+      db.pickupTargetX = boatX + boatFacing * 9;
+      db.pickupTargetZ = boatZ + 3;
+      db.hovered = false;
+      return { x, z };
+    }
+    return null;
   }
 
   public getActiveIslands(): IslandObstacle[] {
@@ -519,12 +1155,27 @@ export class PondWorld {
       koi.x += shiftX;
       koi.z += shiftZ;
     }
+    for (const bird of this.ambientBirds) {
+      bird.x += shiftX;
+      bird.z += shiftZ;
+    }
   }
 
   /** Spawns a serene golden koi gliding alongside the skiff for stillness/rain encounters. */
   public spawnGoldenKoi(boatX: number, boatZ: number): void {
-    if (this.goldenKoi.length >= 2) this.goldenKoi.shift();
+    if (this.goldenKoi.length >= 2) {
+      const oldest = this.goldenKoi.shift();
+      oldest?.glow.destroy();
+    }
     const angle = Math.random() * Math.PI * 2;
+    // Soft additive golden aura riding just beneath the koi on the water surface
+    const glow = new Sprite(this.glowPoolTex);
+    glow.anchor.set(0.5);
+    glow.blendMode = 'add';
+    glow.tint = 0xffc46a;
+    glow.scale.set(0.68, 0.4);
+    glow.alpha = 0;
+    this.surfaceLayer.addChildAt(glow, 0);
     this.goldenKoi.push({
       x: boatX + Math.cos(angle) * 58,
       z: boatZ + Math.sin(angle) * 44,
@@ -533,6 +1184,7 @@ export class PondWorld {
       age: 0,
       maxAge: 11,
       phase: Math.random() * Math.PI * 2,
+      glow,
     });
   }
 
@@ -887,9 +1539,146 @@ export class PondWorld {
       }
     }
     if (ch.driftBottle) {
-      ch.driftBottle.container.destroy({ children: true });
-      ch.driftBottle.glow.destroy();
+      this.disposeDriftBottleActor(ch.driftBottle);
     }
+  }
+
+  private createDriftBottleActor(
+    id: string,
+    bx: number,
+    bz: number,
+    phase: number,
+    biomeId: BiomeId,
+  ): DriftBottleActor {
+    const container = new Container();
+    const shadowGfx = new Graphics();
+    const hoverRingGfx = new Graphics();
+    const meniscusGfx = new Graphics();
+    const rig = new Container();
+
+    // 2. Lower submerged hull & 3. emergent glass body wrapped in horizontal waterline masks
+    const lowerWrap = new Container();
+    const upperWrap = new Container();
+    const submergedSprite = new Sprite();
+    const bottleSprite = new Sprite();
+    for (const sprite of [submergedSprite, bottleSprite]) {
+      sprite.anchor.set(0.5, 0.55);
+    }
+    submergedSprite.alpha = 0.55;
+    lowerWrap.addChild(submergedSprite);
+    upperWrap.addChild(bottleSprite);
+
+    const upperMaskGfx = new Graphics().rect(-30, -34, 60, 38.5).fill(0xffffff);
+    const lowerMaskGfx = new Graphics().rect(-30, 4.5, 60, 30).fill(0xffffff);
+    upperWrap.mask = upperMaskGfx;
+    lowerWrap.mask = lowerMaskGfx;
+
+    // 5a. Soft caustic shoulder sparkle (replaces hard-edged geometric sheen)
+    const glintWrap = new Container();
+    const glintGfx = new Graphics();
+    const glintMaskGfx = new Graphics().ellipse(0, -7, 18, 12).fill(0xffffff);
+    glintWrap.addChild(glintGfx, glintMaskGfx);
+    glintWrap.mask = glintMaskGfx;
+    glintWrap.visible = false;
+
+    // Procedural fallback if sprites have not loaded yet
+    const fallbackGfx = new Graphics();
+    drawProceduralBottle(fallbackGfx, 'sea-glass');
+
+    rig.addChild(lowerWrap, upperWrap, glintWrap, fallbackGfx);
+    // Waterline masks live in container-local coordinates so the water plane stays horizontal
+    container.addChild(
+      shadowGfx,
+      hoverRingGfx,
+      rig,
+      meniscusGfx,
+      upperMaskGfx,
+      lowerMaskGfx,
+    );
+    container.zIndex = Math.round(bz);
+    this.entityLayer.addChild(container);
+
+    const glow = new Sprite(this.glowPoolTex);
+    glow.anchor.set(0.5);
+    glow.blendMode = 'screen';
+    glow.scale.set(0.62, 0.38);
+    glow.alpha = 0.1;
+    this.lightLayer.addChild(glow);
+
+    const variant: BottleVisualVariant =
+      biomeId === 'lantern_cove' ? 'amber-glass' : 'sea-glass';
+    const actor: DriftBottleActor = {
+      id,
+      x: bx,
+      z: bz,
+      baseX: bx,
+      baseZ: bz,
+      phase,
+      variant,
+      driftOx: 0,
+      driftOz: 0,
+      vx: 0,
+      vz: 0,
+      angularVel: 0,
+      extraTilt: 0,
+      prevBobDeriv: 0,
+      glintTimer: 1.6 + (phase % 1) * 2.8,
+      glintPlay: -1,
+      hovered: false,
+      pickupState: 'floating',
+      pickupProgress: 0,
+      pickupStartX: bx,
+      pickupStartZ: bz,
+      pickupTargetX: bx,
+      pickupTargetZ: bz,
+      container,
+      rig,
+      shadowGfx,
+      bottleSprite,
+      submergedSprite,
+      fallbackGfx,
+      fallbackVariant: null,
+      upperMaskGfx,
+      lowerMaskGfx,
+      meniscusGfx,
+      glintGfx,
+      glintMaskGfx,
+      hoverRingGfx,
+      glow,
+    };
+    this.syncDriftBottleVisual(actor);
+    return actor;
+  }
+
+  private syncDriftBottleVisual(db: DriftBottleActor): void {
+    const tex = getBottleTexture(db.variant);
+    const upperWrap = db.bottleSprite.parent;
+    const lowerWrap = db.submergedSprite.parent;
+    const hasTex = Boolean(tex);
+    if (upperWrap) upperWrap.visible = hasTex;
+    if (lowerWrap) lowerWrap.visible = hasTex;
+    db.fallbackGfx.visible = !hasTex;
+    if (tex) {
+      if (db.bottleSprite.texture !== tex) {
+        db.bottleSprite.texture = tex;
+        db.submergedSprite.texture = tex;
+        const sx = 44 / tex.width;
+        const sy = 44 / tex.height;
+        db.bottleSprite.scale.set(sx, sy);
+        db.submergedSprite.scale.set(sx, sy);
+      }
+    } else if (db.fallbackVariant !== db.variant) {
+      drawProceduralBottle(db.fallbackGfx, db.variant);
+      db.fallbackVariant = db.variant;
+    }
+  }
+
+  private disposeDriftBottleActor(db: DriftBottleActor): void {
+    if (db.bottleSprite.parent) db.bottleSprite.parent.mask = null;
+    if (db.submergedSprite.parent) db.submergedSprite.parent.mask = null;
+    if (db.glintGfx.parent) db.glintGfx.parent.mask = null;
+    db.container.destroy({ children: true });
+    db.glow.destroy();
   }
 
   private generateChunk(
@@ -1265,28 +2054,13 @@ export class PondWorld {
     if (bottlePlan && !this.collectedBottles.has(bottlePlan.bottleId)) {
       const bx = ox + (bottlePlan.x - canonicalCx * CHUNK_SIZE);
       const bz = oz + (bottlePlan.z - canonicalCz * CHUNK_SIZE);
-      const bContainer = new Container();
-      const bGfx = new Graphics();
-      bContainer.addChild(bGfx);
-      bContainer.zIndex = Math.round(bz);
-      this.entityLayer.addChild(bContainer);
-
-      const bGlow = new Sprite(this.glowPoolTex);
-      bGlow.anchor.set(0.5);
-      bGlow.blendMode = 'add';
-      bGlow.scale.set(0.9, 0.58);
-      bGlow.alpha = 0.24;
-      this.lightLayer.addChild(bGlow);
-
-      driftBottle = {
-        id: bottlePlan.bottleId,
-        x: bx,
-        z: bz,
-        phase: rng() * Math.PI * 2,
-        container: bContainer,
-        gfx: bGfx,
-        glow: bGlow,
-      };
+      driftBottle = this.createDriftBottleActor(
+        bottlePlan.bottleId,
+        bx,
+        bz,
+        rng() * Math.PI * 2,
+        biome.id,
+      );
     }
 
     return {
@@ -1355,18 +2129,6 @@ export class PondWorld {
     }
 
     for (const ch of this.chunks.values()) {
-      // 0b. Drift bottle click
-      if (ch.driftBottle) {
-        const db = ch.driftBottle;
-        if (
-          Math.hypot(wx - db.x, wz - db.z) < 48 * scale &&
-          Math.hypot(boatX - db.x, boatZ - db.z) < 240
-        ) {
-          this.collectDriftBottleActor(ch, cb);
-          return true;
-        }
-      }
-
       // 1. Stone lantern click
       const lan = ch.lantern;
       if (Math.hypot(wx - lan.x, wz - lan.z) < 52 * scale) {
@@ -1461,15 +2223,15 @@ export class PondWorld {
   private collectDriftBottleActor(ch: PondChunk, cb: WorldCallbacks): void {
     const db = ch.driftBottle;
     if (!db) return;
-    const { id, x, z } = db;
+    const { id } = db;
+    const x = db.x + db.driftOx;
+    const z = db.z + db.driftOz;
     this.collectedBottles.add(id);
-    db.container.destroy({ children: true });
-    db.glow.destroy();
+    this.disposeDriftBottleActor(db);
     ch.driftBottle = undefined;
     for (const other of this.chunks.values()) {
       if (other.driftBottle?.id === id) {
-        other.driftBottle.container.destroy({ children: true });
-        other.driftBottle.glow.destroy();
+        this.disposeDriftBottleActor(other.driftBottle);
         other.driftBottle = undefined;
       }
     }
@@ -1979,21 +2741,54 @@ export class PondWorld {
             const fg = f.gfx;
             fg.clear();
             const dir = f.vx >= 0 ? 1 : -1;
-            const wag = Math.sin(p * Math.PI * 6) * 2.4;
-            fg.ellipse(0, 2, f.size * (1 - h / 75), f.size * 0.34).fill({
+            // Pitch naturally along the parabolic leap arc (nose up on ascent, nose down on dive)
+            const arcPitch = (0.5 - p) * 1.15;
+            const bAng = dir === 1 ? -arcPitch : Math.PI + arcPitch;
+            const bca = Math.cos(bAng);
+            const bsa = Math.sin(bAng);
+            const bnx = -bsa * dir;
+            const bny = bca * dir;
+            const wag = Math.sin(p * Math.PI * 7) * 2.8;
+            const sz = f.size * 1.08;
+
+            // Shrinking water shadow directly beneath the leaping fish
+            fg.ellipse(0, 2, sz * (1 - h / 82), sz * 0.32).fill({
               color: 0x060b10,
-              alpha: 0.28,
+              alpha: 0.26 * (1 - h / 90),
             });
-            fg.ellipse(0, -h, f.size, f.size * 0.44)
-              .fill(fishBreachHex)
-              .stroke({ width: 1.2, color: INK });
-            fg.moveTo(-dir * f.size * 0.85, -h)
-              .lineTo(-dir * f.size * 1.5, -h - 3.4 + wag)
-              .lineTo(-dir * f.size * 1.5, -h + 3.4 + wag)
+
+            // Forked vermilion tail fin flexing in mid-air
+            const tBaseX = -bca * sz * 0.78;
+            const tBaseY = -h - bsa * sz * 0.78;
+            const tTipX = -bca * sz * 1.52 + bnx * wag * 0.45;
+            const tTipY = -h - bsa * sz * 1.52 + bny * wag * 0.45;
+            fg.moveTo(tBaseX, tBaseY)
+              .lineTo(tTipX + bnx * 3.8, tTipY + bny * 3.8)
+              .lineTo(tBaseX - bca * sz * 0.42, tBaseY - bsa * sz * 0.42)
+              .lineTo(tTipX - bnx * 3.8, tTipY - bny * 3.8)
               .closePath()
-              .fill(0xc97250)
-              .stroke({ width: 1.0, color: INK });
-            fg.circle(dir * f.size * 0.46, -h - 0.7, 1.0).fill(INK);
+              .fill(0xd96b48)
+              .stroke({ width: 0.95, color: INK, join: 'round' });
+
+            // Curved arched body silhouette with bright belly highlight & dorsal fin
+            const noseX = bca * sz * 0.92;
+            const noseY = -h + bsa * sz * 0.92;
+            const backX = bnx * sz * 0.44;
+            const backY = -h + bny * sz * 0.44;
+            const bellyX = -bnx * sz * 0.38;
+            const bellyY = -h - bny * sz * 0.38;
+            fg.moveTo(noseX, noseY)
+              .quadraticCurveTo(backX, backY, tBaseX, tBaseY)
+              .quadraticCurveTo(bellyX, bellyY, noseX, noseY)
+              .closePath()
+              .fill(fishBreachHex)
+              .stroke({ width: 1.2, color: INK, join: 'round' });
+            // Eye
+            fg.circle(
+              bca * sz * 0.5 + bnx * sz * 0.08,
+              -h + bsa * sz * 0.5 + bny * sz * 0.08,
+              1.05,
+            ).fill(INK);
           }
         } else {
           f.container.visible = false;
@@ -2030,44 +2825,21 @@ export class PondWorld {
           f.x += f.vx * dt;
           f.z += f.vz * dt;
 
-          // Draw readable silhouetted teardrop fish body + wagging forked tail + subtle motion ripple
+          // Draw articulated S-curve pond fish with pectoral fins, forked tail & wake shimmer
           if (isVisible(f.x, f.z)) {
             const iso = worldToIso(f.x, f.z);
             const ang = Math.atan2(f.vz * ISO_SQUASH, f.vx);
-            const ca = Math.cos(ang);
-            const sa = Math.sin(ang);
-            const wag = Math.sin(f.phase * 2.2) * 3.0;
-            const noseX = iso.x + ca * f.size;
-            const noseY = iso.y + sa * f.size;
-            const midLeftX = iso.x + ca * (f.size * 0.2) - sa * (f.size * 0.36);
-            const midLeftY = iso.y + sa * (f.size * 0.2) + ca * (f.size * 0.36);
-            const midRightX = iso.x + ca * (f.size * 0.2) + sa * (f.size * 0.36);
-            const midRightY = iso.y + sa * (f.size * 0.2) - ca * (f.size * 0.36);
-            const tailBaseX = iso.x - ca * f.size * 0.85 + sa * wag * 0.35;
-            const tailBaseY = iso.y - sa * f.size * 0.85 - ca * wag * 0.35;
-            const tailTipX = iso.x - ca * f.size * 1.55 + sa * wag;
-            const tailTipY = iso.y - sa * f.size * 1.55 - ca * wag;
-
-            const bodyAlpha = clamp(0.76 * fishVisibilityMul, 0.5, 0.96);
-            // Tapered teardrop silhouette
-            sg.moveTo(noseX, noseY)
-              .quadraticCurveTo(midLeftX, midLeftY, tailBaseX, tailBaseY)
-              .quadraticCurveTo(midRightX, midRightY, noseX, noseY)
-              .closePath()
-              .fill({ color: fishBodyHex, alpha: bodyAlpha })
-              .stroke({ width: 0.9, color: rgbToHex(palette.waveStroke), alpha: 0.55 });
-
-            // Wagging tail fin
-            sg.moveTo(tailBaseX, tailBaseY)
-              .lineTo(tailTipX - sa * 3.2, tailTipY + ca * 3.2)
-              .lineTo(tailTipX + sa * 3.2, tailTipY - ca * 3.2)
-              .closePath()
-              .fill({ color: fishBodyHex, alpha: 0.68 });
-
-            // Subtle trailing motion ripple
-            sg.moveTo(tailTipX - ca * 3, tailTipY - sa * 3)
-              .lineTo(tailTipX - ca * 11, tailTipY - sa * 11)
-              .stroke({ width: 0.85, color: rippleHex, alpha: 0.28, cap: 'round' });
+            const bodyAlpha = clamp(0.78 * fishVisibilityMul, 0.52, 0.94);
+            drawArticulatedFish(sg, iso.x, iso.y, ang, f.size, f.phase * 1.35, {
+              bodyColor: fishBodyHex,
+              finColor: mixColor(fishBodyHex, palette.waveStroke, 0.28),
+              outlineColor: rgbToHex(palette.waveStroke),
+              outlineAlpha: 0.52,
+              bodyAlpha,
+              finAlpha: bodyAlpha * 0.72,
+              isKoi: false,
+              rippleColor: rippleHex,
+            });
           }
         }
       }
@@ -2103,43 +2875,255 @@ export class PondWorld {
 
       if (ch.driftBottle) {
         const db = ch.driftBottle;
-        const bDist = Math.hypot(boatX - db.x, boatZ - db.z);
-        if (bDist < 72) {
-          this.collectDriftBottleActor(ch, cb);
-        } else {
-          const vis = isVisible(db.x, db.z);
-          db.container.visible = vis;
-          db.glow.visible = vis;
-          if (vis) {
-            const bob = Math.sin(nowSec * 1.9 + db.phase) * 1.6;
-            const iso = worldToIso(db.x, db.z);
-            db.container.position.set(iso.x, iso.y + bob);
-            db.container.zIndex = Math.round(db.z);
-            db.glow.position.set(iso.x, iso.y - 2);
-            db.glow.tint = lanHex;
-            db.glow.alpha = (0.2 + Math.sin(nowSec * 2.5 + db.phase) * 0.08) * lanternGlowMul;
-
-            const dg = db.gfx;
-            dg.clear();
-            dg.ellipse(0, 2.5, 13, 6.2).stroke({
-              width: 0.95,
-              color: rippleHex,
-              alpha: 0.38 + Math.sin(nowSec * 2.2 + db.phase) * 0.12,
-            });
-            // Tilted sea-glass bottle with rolled parchment & cork
-            dg.moveTo(-7, 2)
-              .lineTo(4, -5.5)
-              .lineTo(8, -2.5)
-              .lineTo(-3, 5.5)
-              .closePath()
-              .fill({ color: 0x6ea69e, alpha: 0.85 })
-              .stroke({ width: 1.15, color: INK, join: 'round' });
-            dg.moveTo(-3.5, 1.8)
-              .lineTo(2.5, -2.2)
-              .stroke({ width: 2.3, color: 0xf0e4ca, cap: 'round' });
-            dg.circle(7, -4.5, 2.0).fill(0xb98552).stroke({ width: 0.95, color: INK });
+        if (db.pickupState === 'collected') {
+          db.container.visible = false;
+          db.glow.visible = false;
+          continue;
+        }
+        if (db.pickupState === 'lifting') {
+          db.pickupProgress = Math.min(1, db.pickupProgress + dt / 0.85);
+          if (db.pickupProgress >= 1) {
+            this.collectDriftBottleActor(ch, cb);
+            continue;
           }
         }
+
+        const amber = resolveBottleVisualVariant(palette.name, ch.biomeId) === 'amber-glass';
+        if ((db.variant === 'amber-glass') !== amber) {
+          db.variant = amber ? 'amber-glass' : 'sea-glass';
+        }
+        this.syncDriftBottleVisual(db);
+
+        // Coupled spring-pocket drift + boat-wake impulse coupling
+        if (db.pickupState === 'floating') {
+          const curBottleX = db.x + db.driftOx;
+          const curBottleZ = db.z + db.driftOz;
+          const relX = curBottleX - boatX;
+          const relZ = curBottleZ - boatZ;
+          const dist = Math.hypot(relX, relZ);
+          const boatSpd = Math.hypot(boatVx, boatVz);
+          if (dist > 0.5 && dist < 150 && boatSpd > 0.5) {
+            const w = Math.max(0, 1 - dist / 150);
+            const nx = relX / dist;
+            const nz = relZ / dist;
+            db.vx += nx * w * boatSpd * 0.18 * dt;
+            db.vz += nz * w * boatSpd * 0.18 * dt;
+            const cross = boatVx * relZ - boatVz * relX;
+            const crossSign = cross >= 0 ? 1 : -1;
+            db.angularVel += crossSign * w * boatSpd * 0.02 * dt;
+          }
+          // Soft spring-back toward its quiet pocket of water (k = 0.45)
+          db.vx += -db.driftOx * 0.45 * dt;
+          db.vz += -db.driftOz * 0.45 * dt;
+          db.angularVel += -db.extraTilt * 0.9 * dt;
+          const damping = 0.92 ** (Math.min(dt, 0.05) * 60);
+          db.vx *= damping;
+          db.vz *= damping;
+          db.angularVel *= damping;
+          db.driftOx += db.vx * dt;
+          db.driftOz += db.vz * dt;
+          db.extraTilt = clamp(db.extraTilt + db.angularVel * dt, -0.3, 0.3);
+
+          // Clamp to a calm drift pocket and keep clear of solid shoals
+          const driftLen = Math.hypot(db.driftOx, db.driftOz);
+          if (driftLen > 44) {
+            const k = 44 / driftLen;
+            db.driftOx *= k;
+            db.driftOz *= k;
+            db.vx *= 0.5;
+            db.vz *= 0.5;
+          }
+          if (driftLen > 0.01 || Math.abs(db.vx) > 0.01 || Math.abs(db.vz) > 0.01) {
+            const bxNow = db.x + db.driftOx;
+            const bzNow = db.z + db.driftOz;
+            for (const otherChunk of this.chunks.values()) {
+              for (const isl of otherChunk.islands) {
+                const diX = bxNow - isl.x;
+                const diZ = bzNow - isl.z;
+                const di = Math.hypot(diX, diZ);
+                const minClear = isl.r + 16;
+                if (di < minClear && di > 0.01) {
+                  const push = minClear - di;
+                  db.driftOx += (diX / di) * push;
+                  db.driftOz += (diZ / di) * push;
+                  db.vx *= 0.5;
+                  db.vz *= 0.5;
+                }
+              }
+            }
+          }
+        }
+
+        const { heave, bobDeriv } = computeBottleHeave(nowSec, db.phase);
+        const pickup = db.pickupState === 'lifting';
+        // Sync bottle lift directly to the rower's 3-beat grasp (0.38..0.56) and cradle (0.56..1.00)
+        const liftRaw = pickup ? clamp((db.pickupProgress - 0.38) / 0.22, 0, 1) : 0;
+        const liftProgress = liftRaw < 0.5 ? 4 * liftRaw ** 3 : 1 - ((-2 * liftRaw + 2) ** 3) / 2;
+        const moveProgress = pickup ? clamp((db.pickupProgress - 0.38) / 0.62, 0, 1) : 0;
+        const moveEase = 1 - (1 - moveProgress) ** 3;
+        const curX = pickup
+          ? lerp(db.pickupStartX, db.pickupTargetX, moveEase)
+          : db.x + db.driftOx;
+        const curZ = pickup
+          ? lerp(db.pickupStartZ, db.pickupTargetZ, moveEase)
+          : db.z + db.driftOz;
+        const pickupAlpha = pickup
+          ? clamp(1 - Math.max(0, db.pickupProgress - 0.72) / 0.28, 0, 1)
+          : 1;
+        db.container.alpha = pickupAlpha;
+        const vis = isVisible(curX, curZ);
+        db.container.visible = vis;
+        db.glow.visible = vis;
+        if (!vis) {
+          db.prevBobDeriv = bobDeriv;
+          continue;
+        }
+
+        if (db.pickupState === 'floating' && db.prevBobDeriv < 0 && bobDeriv >= 0) {
+          cb.onBottleTroughRipple?.(curX, curZ);
+        }
+        db.prevBobDeriv = bobDeriv;
+
+        const iso = worldToIso(curX, curZ);
+        db.container.position.set(iso.x, iso.y);
+        db.container.zIndex = Math.round(curZ) + (pickup ? 1 : 0);
+
+        const waterFade = pickup ? clamp(1 - liftProgress * 1.4, 0, 1) : 1;
+
+        // 1. Submerged shadow + refraction tint swaying out-of-phase with the bob (fades on lift)
+        const shadowGfx = db.shadowGfx;
+        shadowGfx.clear();
+        if (waterFade > 0.01) {
+          const shadowSway = Math.sin(nowSec * 1.35 + db.phase + 0.65) * 1.5;
+          shadowGfx
+            .ellipse(
+              4 + shadowSway * 0.65,
+              6 + Math.cos(nowSec * 1.05 + db.phase + 0.65) * 1.1,
+              15.5,
+              15.5 * 0.44,
+            )
+            .fill({ color: mixColor(0x0b181d, palette.water, 0.35), alpha: 0.2 * waterFade });
+          shadowGfx
+            .ellipse(4.4 + shadowSway * 0.3, 5.2, 10.5, 10.5 * 0.37)
+            .fill({ color: rgbToHex(palette.patchDark), alpha: 0.18 * waterFade });
+        }
+
+        // Hover cue: slow-breathing warm ripple ring
+        const hoverGfx = db.hoverRingGfx;
+        hoverGfx.clear();
+        if (db.hovered && db.pickupState === 'floating') {
+          const ringR = 20 + Math.sin(nowSec * 2.4) * 2.2;
+          const ringColor = mixColor(lanHex, [244, 234, 212], 0.4);
+          hoverGfx.ellipse(0, 3.5, ringR, ringR * ISO_SQUASH).stroke({
+            width: 1.15,
+            color: ringColor,
+            alpha: 0.38,
+            cap: 'round',
+          });
+        }
+
+        // Release waterline clipping masks as soon as the bottle lifts out of the pond
+        const upperWrap = db.bottleSprite.parent;
+        const lowerWrap = db.submergedSprite.parent;
+        if (pickup && liftProgress > 0.02) {
+          if (upperWrap && upperWrap.mask !== null) {
+            upperWrap.mask = null;
+            // An unassigned mask Graphics becomes a normal child and would flash as a white rectangle.
+            db.upperMaskGfx.visible = false;
+          }
+          if (lowerWrap) {
+            if (lowerWrap.mask !== null) {
+              lowerWrap.mask = null;
+              db.lowerMaskGfx.visible = false;
+            }
+            lowerWrap.visible = false;
+          }
+        } else if (!pickup && Boolean(getBottleTexture(db.variant))) {
+          if (upperWrap && upperWrap.mask === null) {
+            db.upperMaskGfx.visible = true;
+            upperWrap.mask = db.upperMaskGfx;
+          }
+          if (lowerWrap) {
+            if (lowerWrap.mask === null) {
+              db.lowerMaskGfx.visible = true;
+              lowerWrap.mask = db.lowerMaskGfx;
+            }
+            lowerWrap.visible = true;
+          }
+        }
+
+        // 2/3/5. Bottle rig: illustrated PNGs already sit at ~30deg tilt, so only add subtle wave pitch
+        db.rig.position.set(0, lerp(heave, 0, moveProgress) - liftProgress * 16);
+        const baseTilt = Math.sin(db.phase * 0.7) * 0.04;
+        const liftUpright = liftProgress * 0.42;
+        db.rig.rotation =
+          baseTilt * (1 - liftProgress) +
+          (bobDeriv * 0.045 + db.extraTilt) * (1 - liftProgress) +
+          liftUpright;
+        const bottleScale = lerp(1, 0.86, liftProgress);
+        db.rig.scale.set(bottleScale);
+        const lightTint = mixColor(0xffffff, palette.lanternGlow, 0.14);
+        db.bottleSprite.tint = lightTint;
+        db.submergedSprite.tint = mixColor(0xffffff, palette.water, 0.66);
+        db.submergedSprite.alpha = 0.55 * waterFade;
+
+        // 4. Delicate foam meniscus arc lapping the glass-water intersection (fades on lift)
+        const mg = db.meniscusGfx;
+        mg.clear();
+        if (waterFade > 0.01) {
+          const waterlineY = 4.5 + Math.sin(nowSec * 1.8 + db.phase) * 0.45;
+          const meniscusColor = mixColor(rippleHex, [244, 239, 226], 0.5);
+          mg.moveTo(-14.5, waterlineY)
+            .quadraticCurveTo(0, waterlineY + 4.2, 14.5, waterlineY)
+            .stroke({ width: 1.05, color: meniscusColor, alpha: 0.48 * waterFade, cap: 'round' });
+          mg.moveTo(-9.5, waterlineY + 0.35)
+            .quadraticCurveTo(-4.5, waterlineY + 2.4, -0.5, waterlineY + 2.85)
+            .stroke({ width: 0.68, color: 0xf4efe2, alpha: 0.28 * waterFade, cap: 'round' });
+        }
+
+        // 5b. Quiet caustic sparkle breathing on the upper glass shoulder
+        const glintWrap = db.glintGfx.parent;
+        if (db.glintPlay >= 0 && !pickup) {
+          db.glintPlay += dt;
+          const gp = db.glintPlay / 1.15;
+          if (gp >= 1) {
+            db.glintPlay = -1;
+            db.glintTimer = 5.2 + Math.random() * 2.4;
+            db.glintGfx.clear();
+            if (glintWrap) glintWrap.visible = false;
+          } else {
+            if (glintWrap) glintWrap.visible = true;
+            const ga = Math.sin(gp * Math.PI) ** 1.6 * 0.55;
+            const gr = 1.6 + Math.sin(gp * Math.PI) * 2.2;
+            const gx = -4.5 + gp * 5.0;
+            const gy = -9.5 + gp * 1.8;
+            db.glintGfx.clear();
+            db.glintGfx
+              .circle(gx, gy, gr * 1.8)
+              .fill({ color: 0xfff8e6, alpha: ga * 0.28 })
+              .moveTo(gx - gr * 1.5, gy)
+              .lineTo(gx + gr * 1.5, gy)
+              .moveTo(gx, gy - gr * 1.5)
+              .lineTo(gx, gy + gr * 1.5)
+              .stroke({ width: 0.85, color: 0xfffcf2, alpha: ga, cap: 'round' });
+          }
+        } else if (pickup) {
+          db.glintGfx.clear();
+          if (glintWrap) glintWrap.visible = false;
+        } else {
+          db.glintTimer -= dt;
+          if (db.glintTimer <= 0) {
+            db.glintPlay = 0;
+          }
+        }
+
+        // Soft radial aura following the water surface (fades cleanly on lift)
+        db.glow.position.set(iso.x, iso.y - 1 + heave * 0.22);
+        db.glow.tint = lanHex;
+        db.glow.alpha =
+          (((db.hovered ? 0.22 : 0.14) + Math.sin(nowSec * 2.2 + db.phase) * 0.04) *
+            lanternGlowMul) *
+          pickupAlpha;
       }
     }
 
@@ -2148,6 +3132,7 @@ export class PondWorld {
       const koi = this.goldenKoi[i];
       koi.age += dt;
       if (koi.age >= koi.maxAge) {
+        koi.glow.destroy();
         this.goldenKoi.splice(i, 1);
         continue;
       }
@@ -2164,30 +3149,24 @@ export class PondWorld {
       koi.z += koi.vz * dt;
       koi.phase += dt * 4.2;
 
-      if (isVisible(koi.x, koi.z)) {
-        const life = Math.min(1, koi.age * 1.2) * clamp((koi.maxAge - koi.age) / 1.8, 0, 1);
-        const iso = worldToIso(koi.x, koi.z);
+      const life = Math.min(1, koi.age * 1.2) * clamp((koi.maxAge - koi.age) / 1.8, 0, 1);
+      const iso = worldToIso(koi.x, koi.z);
+      const koiVisible = isVisible(koi.x, koi.z);
+      koi.glow.position.set(iso.x, iso.y);
+      koi.glow.alpha = koiVisible ? 0.3 * life * (0.85 + Math.sin(koi.phase * 0.55) * 0.15) : 0;
+      if (koiVisible) {
         const ang = Math.atan2(koi.vz * ISO_SQUASH, koi.vx);
-        const ca = Math.cos(ang);
-        const sa = Math.sin(ang);
-        const wag = Math.sin(koi.phase * 2) * 3.4;
-        const size = 13;
-        sg.moveTo(iso.x + ca * size, iso.y + sa * size)
-          .quadraticCurveTo(
-            iso.x + ca * 3 - sa * 5.2,
-            iso.y + sa * 3 + ca * 5.2,
-            iso.x - ca * size * 0.85 + sa * wag * 0.4,
-            iso.y - sa * size * 0.85 - ca * wag * 0.4,
-          )
-          .quadraticCurveTo(
-            iso.x + ca * 3 + sa * 5.2,
-            iso.y + sa * 3 - ca * 5.2,
-            iso.x + ca * size,
-            iso.y + sa * size,
-          )
-          .closePath()
-          .fill({ color: 0xe6ab52, alpha: 0.88 * life })
-          .stroke({ width: 1.0, color: 0xf9e5ab, alpha: 0.72 * life });
+        drawArticulatedFish(sg, iso.x, iso.y, ang, 18.5, koi.phase * 1.45, {
+          bodyColor: 0xeca844,
+          bellyColor: 0xf9ebd0,
+          finColor: 0xf7e2b2,
+          outlineColor: INK,
+          outlineAlpha: 0.78 * life,
+          bodyAlpha: 0.94 * life,
+          finAlpha: 0.78 * life,
+          isKoi: true,
+          rippleColor: 0xf6deaa,
+        });
       }
     }
 
@@ -2629,6 +3608,39 @@ export class PondWorld {
         g.circle(cx + ca * 5.1, cy + sa * 5.1, 1.35)
           .fill(dfHex)
           .stroke({ width: 0.75, color: INK, alpha: 0.75 });
+      }
+    }
+
+    // Serene high-altitude ambient pond egrets soaring gently across the sky
+    for (const bird of this.ambientBirds) {
+      bird.x += bird.vx * dt;
+      bird.z += (bird.vz + Math.sin(nowSec * 0.35 + bird.phase) * 4.5) * dt;
+      // Softly recycle birds well outside the viewport so they appear periodically
+      const relX = bird.x - boatX;
+      const relZ = bird.z - boatZ;
+      if (Math.abs(relX) > 1250 || Math.abs(relZ) > 950) {
+        const dir = bird.vx >= 0 ? 1 : -1;
+        bird.x = boatX - dir * 1050;
+        bird.z = boatZ + (Math.sin(nowSec * 0.7 + bird.phase) * 340);
+      }
+      if (Math.abs(bird.x - boatX) > cullX || Math.abs(bird.z - boatZ) > cullZ) {
+        bird.container.visible = false;
+        continue;
+      }
+
+      const iso = worldToIso(bird.x, bird.z);
+      const dir = bird.vx >= 0 ? 1 : -1;
+      const edgeFade =
+        clamp((cullX - Math.abs(bird.x - boatX)) / 140, 0, 1) *
+        clamp((cullZ - Math.abs(bird.z - boatZ)) / 120, 0, 1);
+      const birdAlpha = 0.78 * edgeFade;
+      bird.container.visible = birdAlpha > 0.02;
+      if (birdAlpha > 0.02) {
+        // High-altitude soarers render slightly smaller than the foreground boardwalk heron
+        bird.container.position.set(iso.x, iso.y - bird.alt);
+        bird.container.scale.set(bird.scale);
+        bird.gfx.clear();
+        drawFlyingHeron(bird.gfx, 0, 0, dir, nowSec * 0.85 + bird.phase, birdAlpha);
       }
     }
   }
@@ -3169,6 +4181,12 @@ export class PondWorld {
         surfaceGfx = new Graphics();
         this.surfaceLayer.addChild(surfaceGfx);
       }
+      if (type === 'ruined_boardwalk') {
+        airContainer = new Container();
+        airGfx = new Graphics();
+        airContainer.addChild(airGfx);
+        this.airLayer.addChild(airContainer);
+      }
       container.zIndex = Math.round(pz);
       this.entityLayer.addChild(container);
     }
@@ -3224,6 +4242,7 @@ export class PondWorld {
       lotusAwakenedCount: type === 'giant_lotus_altar' ? 0 : undefined,
       heronPresent: type === 'ruined_boardwalk' ? true : undefined,
       heronFlightT: type === 'ruined_boardwalk' ? 0 : undefined,
+      heronFlightDir: type === 'ruined_boardwalk' ? 1 : undefined,
       heronReturnTimer: type === 'ruined_boardwalk' ? 0 : undefined,
       colliders,
       container,
@@ -3651,18 +4670,21 @@ export class PondWorld {
         }
         g.roundRect(-28, -7, 56, 6.5, 1.5).fill(woodTone).stroke({ width: 1.3, color: INK });
 
-        // Patient Wading Heron silhouette perched quietly on the ruined boardwalk
+        // Patient Wading Heron perched on the ruined boardwalk (~44px tall, matching rower scale)
         const bDist = Math.hypot(boatX - prop.x, boatZ - prop.z);
         const bSpd = Math.hypot(boatVx, boatVz);
-        const heronAlertRadius = 120 * (motorActive ? 2.2 : 1.0);
+        const heronAlertRadius = 128 * (motorActive ? 2.2 : 1.0);
+        const heronFlightMax = 4.8;
         if (prop.heronPresent && bDist < heronAlertRadius && (bSpd >= 26 || motorActive)) {
           prop.heronPresent = false;
           prop.heronFlightT = 0.01;
+          prop.heronFlightDir = prop.x >= boatX ? 1 : -1;
           prop.heronReturnTimer = 18;
         } else if (!prop.heronPresent) {
-          if ((prop.heronFlightT ?? 0) > 0 && (prop.heronFlightT ?? 0) < 1.8) {
+          if ((prop.heronFlightT ?? 0) > 0 && (prop.heronFlightT ?? 0) < heronFlightMax) {
             prop.heronFlightT = (prop.heronFlightT ?? 0) + dt;
           } else {
+            prop.heronFlightT = 0;
             prop.heronReturnTimer = Math.max(0, (prop.heronReturnTimer ?? 0) - dt);
             if ((prop.heronReturnTimer ?? 0) <= 0 && bDist > 260) {
               prop.heronPresent = true;
@@ -3671,31 +4693,31 @@ export class PondWorld {
           }
         }
 
+        if (prop.airGfx) prop.airGfx.clear();
         if (prop.heronPresent) {
-          const headBob = Math.sin(nowSec * 1.1 + prop.phase) * 0.8;
-          g.moveTo(8, -7)
-            .lineTo(8, -16)
-            .moveTo(11, -7)
-            .lineTo(10, -15)
-            .stroke({ width: 1.15, color: INK, cap: 'round' });
-          g.ellipse(9, -18, 5.5, 3.2).fill(0x7c8a96).stroke({ width: 1.1, color: INK });
-          g.moveTo(11, -19)
-            .quadraticCurveTo(15, -26, 13, -31 + headBob)
-            .stroke({ width: 2.3, color: 0x9aa8b4, cap: 'round' });
-          g.circle(13, -31.5 + headBob, 2.2)
-            .fill(0xb8c4cf)
-            .stroke({ width: 0.9, color: INK });
-          g.moveTo(14.5, -31.5 + headBob)
-            .lineTo(20.5, -30.5 + headBob)
-            .stroke({ width: 1.2, color: 0xd4a45c, cap: 'round' });
-        } else if ((prop.heronFlightT ?? 0) > 0 && (prop.heronFlightT ?? 0) < 1.8) {
+          drawPerchedHeron(g, 9, -7, nowSec, prop.phase);
+        } else if (
+          (prop.heronFlightT ?? 0) > 0 &&
+          (prop.heronFlightT ?? 0) < heronFlightMax &&
+          prop.airContainer &&
+          prop.airGfx
+        ) {
           const ft = prop.heronFlightT ?? 0;
-          const fx = 10 + ft * 42;
-          const fy = -22 - ft * 28;
-          const wing = Math.sin(ft * 11) * 8;
-          g.moveTo(fx - 9, fy + wing)
-            .quadraticCurveTo(fx, fy - 4, fx + 9, fy + wing)
-            .stroke({ width: 1.6, color: 0x9aa8b4, cap: 'round' });
+          const dir = prop.heronFlightDir ?? 1;
+          // Graceful accelerating climb arcing away from the boat, fading softly near the end
+          const climbProgress = clamp(ft / heronFlightMax, 0, 1);
+          const horiz = dir * (10 + ft * 52 + ft * ft * 6.5);
+          const alt = 24 + ft * 34 + Math.sin(climbProgress * Math.PI * 0.8) * 18;
+          const fadeOut = clamp((heronFlightMax - ft) / 1.15, 0, 1);
+
+          // Gliding water shadow below the ascending heron (fades with altitude)
+          const shadowAlpha = clamp(1 - alt / 160, 0, 1) * 0.22 * fadeOut;
+          if (shadowAlpha > 0.01) {
+            g.ellipse(horiz, 6 + ft * 3, 14, 5.2).fill({ color: 0x060b10, alpha: shadowAlpha });
+          }
+
+          prop.airContainer.position.set(iso.x, iso.y);
+          drawFlyingHeron(prop.airGfx, horiz, -alt, dir, ft, fadeOut);
         }
         break;
       }

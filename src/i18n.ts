@@ -413,6 +413,8 @@ export const STATIC_MESSAGES = {
   atmosphere_chime_tip: m.atmosphere_chime_tip,
   hud_zen_exit_aria: m.hud_zen_exit_aria,
   hud_zen_exit_tip: m.hud_zen_exit_tip,
+  bottle_letter_dialog_aria: m.bottle_letter_dialog_aria,
+  bottle_letter_whisper: m.bottle_letter_whisper,
 } satisfies Record<string, () => string>;
 
 function resolveStaticMessage(key: string): string | null {

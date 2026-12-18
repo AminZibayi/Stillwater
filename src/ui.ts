@@ -7,6 +7,7 @@ import {
   DRIFT_BOTTLE_CATALOG,
   JOURNAL_NOTES,
   QUIET_LAUNCH_MILESTONES,
+  type BottleId,
 } from './cosmetics';
 import {
   formatNumber,
@@ -43,6 +44,9 @@ export interface HudCallbacks {
   onEquipBoatSkin?: (skinId: string) => void;
   onPreviewCraft?: (craft: CraftType | null) => void;
   onSelectCraft?: (craft: CraftType) => void;
+  onOpenBottleLetter?: () => void;
+  onCloseBottleLetter?: () => void;
+  onJournalReceipt?: () => void;
 }
 
 export interface PondJournalStats {
@@ -56,6 +60,23 @@ export interface MooringPierStatus {
   kind: 'boathouse' | 'outpost';
   biomeId: BiomeId;
 }
+
+export type UnlockRitualStyle = 'water-reflection';
+
+export interface UnlockRitualPayload {
+  id: string;
+  style: UnlockRitualStyle;
+  title: string;
+  subtitle?: string;
+  stampAssetPath: string;
+  worldAnchor?: { x: number; z: number };
+  journalTab?: 'sightings' | 'stamps' | 'wardrobe';
+}
+
+type UnlockRitualTask = {
+  payload: UnlockRitualPayload;
+  start: (complete: () => void) => void;
+};
 
 interface GuideEntry {
   label: () => string;
@@ -130,6 +151,7 @@ export class HudController {
   private readonly muteTip = document.getElementById('muteTip') as HTMLElement;
   private readonly settingsBtn = document.getElementById('settingsBtn') as HTMLButtonElement;
   private readonly journalBtn = document.getElementById('journalBtn') as HTMLButtonElement;
+  private readonly journalUnreadPip = document.createElement('span');
   private readonly helpBtn = document.getElementById('helpBtn') as HTMLButtonElement;
   private readonly zenBtn = document.getElementById('zenBtn') as HTMLButtonElement;
   private readonly settingsDrawer = document.getElementById('settingsDrawer') as HTMLElement;
@@ -149,6 +171,16 @@ export class HudController {
     'journalBackdrop',
   ) as HTMLElement | null;
   private readonly journalDrawer = document.getElementById('journalDrawer') as HTMLElement;
+  private readonly bottleLetterBackdrop = document.getElementById(
+    'bottleLetterBackdrop',
+  ) as HTMLElement;
+  private readonly bottleLetterWrap = document.getElementById('bottleLetterWrap') as HTMLElement;
+  private readonly bottleLetterSheet = document.getElementById('bottleLetterSheet') as HTMLElement;
+  private readonly bottleLetterOrigin = document.getElementById('bottleLetterOrigin') as HTMLElement;
+  private readonly bottleLetterTitle = document.getElementById('bottleLetterTitle') as HTMLElement;
+  private readonly bottleLetterBody = document.getElementById('bottleLetterBody') as HTMLElement;
+  private letterCloseTimer = 0;
+  private letterSettleTimer = 0;
   private readonly journalNotesGrid = document.getElementById('journalNotesGrid') as HTMLElement;
   private readonly journalTallyBar = document.getElementById('journalTallyBar') as HTMLElement;
   private readonly journalStampsGrid = document.getElementById('journalStampsGrid') as HTMLElement;
@@ -191,8 +223,14 @@ export class HudController {
   private audioOn = true;
   private isTouchDevice = false;
   private coarsePointerQuery: MediaQueryList | null = null;
+  private readonly unlockQueue: UnlockRitualTask[] = [];
+  private unlockRitualActive = false;
+  private unlockPumpTimer = 0;
 
   constructor(private readonly cb: HudCallbacks) {
+    this.journalUnreadPip.className = 'journal-unread-pip hidden';
+    this.journalUnreadPip.setAttribute('aria-hidden', 'true');
+    this.journalBtn.appendChild(this.journalUnreadPip);
     this.detectPointerMode();
     this.chartMapImg.alt = m.journal_chart_alt();
     this.wireControls();
@@ -293,6 +331,20 @@ export class HudController {
       .getElementById('closeJournalBtn')
       ?.addEventListener('click', () => this.toggleJournal(false));
     this.journalBackdrop?.addEventListener('click', () => this.toggleJournal(false));
+    // Tapping anywhere (backdrop or parchment itself) gently folds & tucks the letter into the Journal
+    this.bottleLetterBackdrop.addEventListener('click', () => {
+      this.closeBottleLetter();
+    });
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Tab' && this.bottleLetterBackdrop.classList.contains('is-open')) {
+          event.preventDefault();
+          this.bottleLetterSheet.focus({ preventScroll: true });
+        }
+      },
+      true,
+    );
 
     // Blur HUD and drawer buttons after pointer clicks so Space doesn't re-trigger them
     document.addEventListener('click', (e) => {
@@ -589,6 +641,154 @@ export class HudController {
     this.cb.onClearPreviewCosmetics?.();
   }
 
+  private getBottleLetterPaper(
+    biomeId: BiomeId,
+    time: TimeOfDay,
+  ): { asset: string; ink: string } {
+    if (time === 'dawn') {
+      return { asset: '/assets/postcards/02_dawn_blush.png', ink: '#1E242B' };
+    }
+    if (biomeId === 'silver_bend' || biomeId === 'willow_drift' || biomeId === 'dragonfly_reach') {
+      return { asset: '/assets/postcards/03_seasalt_mist.png', ink: '#152028' };
+    }
+    if (
+      time === 'jade' ||
+      biomeId === 'whispering_reeds' ||
+      biomeId === 'quiet_marsh' ||
+      biomeId === 'mossy_shallows'
+    ) {
+      return { asset: '/assets/postcards/01_cream_linen.png', ink: '#161E24' };
+    }
+    return { asset: '/assets/postcards/04_dusk_amber.png', ink: '#231B15' };
+  }
+
+  public openBottleLetterModal(bottleId: BottleId, biomeId: BiomeId, time: TimeOfDay): void {
+    const entry = DRIFT_BOTTLE_CATALOG.find((bottle) => bottle.id === bottleId);
+    if (!entry) return;
+    const copy = getBottleCopy(bottleId);
+    const paper = this.getBottleLetterPaper(biomeId, time);
+
+    window.clearTimeout(this.letterCloseTimer);
+    window.clearTimeout(this.letterSettleTimer);
+    this.closeDrawers();
+    this.bottleLetterOrigin.textContent = getBiomeName(biomeId);
+    this.bottleLetterTitle.textContent = copy.title;
+    this.bottleLetterBody.textContent = copy.quote;
+    this.bottleLetterBody.setAttribute('dir', 'auto');
+    this.bottleLetterWrap.style.setProperty('--tuck-dx', '0px');
+    this.bottleLetterWrap.style.setProperty('--tuck-dy', '0px');
+    this.bottleLetterSheet.style.setProperty('--letter-paper', `url("${paper.asset}")`);
+    this.bottleLetterSheet.style.setProperty('--letter-ink', paper.ink);
+    this.bottleLetterBackdrop.classList.remove('is-closing', 'is-settled');
+    this.bottleLetterBackdrop.classList.add('is-open');
+    this.bottleLetterBackdrop.setAttribute('aria-hidden', 'false');
+    this.cb.onOpenBottleLetter?.();
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.bottleLetterBackdrop.classList.add('is-settled');
+    } else {
+      // Begin ink fade-in during the unfurl rather than leaving the parchment blank
+      this.letterSettleTimer = window.setTimeout(() => {
+        this.bottleLetterBackdrop.classList.add('is-settled');
+      }, 150);
+    }
+    window.setTimeout(() => {
+      if (this.bottleLetterBackdrop.classList.contains('is-open')) {
+        this.bottleLetterSheet.focus({ preventScroll: true });
+      }
+    }, 180);
+  }
+
+  public isBottleLetterOpen(): boolean {
+    return this.bottleLetterBackdrop.classList.contains('is-open');
+  }
+
+  public getJournalButtonCenter(): { x: number; y: number } {
+    const rect = this.journalBtn.getBoundingClientRect();
+    return {
+      x: rect.left + rect.width * 0.5,
+      y: rect.top + rect.height * 0.5,
+    };
+  }
+
+  public closeBottleLetter(): boolean {
+    if (!this.bottleLetterBackdrop.classList.contains('is-open')) return false;
+    window.clearTimeout(this.letterSettleTimer);
+
+    // Compute live vector from parchment center to the Journal icon for the fold-and-tuck arc
+    const wrapRect = this.bottleLetterWrap.getBoundingClientRect();
+    const target = this.getJournalButtonCenter();
+    const dx = target.x - (wrapRect.left + wrapRect.width * 0.5);
+    const dy = target.y - (wrapRect.top + wrapRect.height * 0.5);
+    this.bottleLetterWrap.style.setProperty('--tuck-dx', `${dx.toFixed(1)}px`);
+    this.bottleLetterWrap.style.setProperty('--tuck-dy', `${dy.toFixed(1)}px`);
+
+    this.bottleLetterBackdrop.classList.remove('is-open', 'is-settled');
+    this.bottleLetterBackdrop.classList.add('is-closing');
+    this.bottleLetterBackdrop.setAttribute('aria-hidden', 'true');
+    this.bottleLetterSheet.blur();
+    this.cb.onCloseBottleLetter?.();
+
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = reduced ? 0 : 460;
+    this.letterCloseTimer = window.setTimeout(() => {
+      this.bottleLetterBackdrop.classList.remove('is-closing');
+      this.pulseJournalReceipt(true);
+      this.scheduleUnlockRitualPump();
+    }, duration);
+    return true;
+  }
+
+  public enqueueUnlockRitual(
+    payload: UnlockRitualPayload,
+    start: (complete: () => void) => void,
+  ): void {
+    this.unlockQueue.push({ payload, start });
+    this.scheduleUnlockRitualPump();
+  }
+
+  private scheduleUnlockRitualPump(): void {
+    window.clearTimeout(this.unlockPumpTimer);
+    this.unlockPumpTimer = window.setTimeout(() => this.pumpUnlockRitualQueue(), 0);
+  }
+
+  private pumpUnlockRitualQueue(): void {
+    if (this.unlockRitualActive || this.unlockQueue.length === 0 || this.isOverlayOpen()) return;
+    const task = this.unlockQueue.shift();
+    if (!task) return;
+    this.unlockRitualActive = true;
+    let completed = false;
+    const complete = (): void => {
+      if (completed) return;
+      completed = true;
+      this.unlockRitualActive = false;
+      this.scheduleUnlockRitualPump();
+    };
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.receiveUnlockInJournal();
+      window.setTimeout(complete, 900);
+    } else {
+      task.start(complete);
+    }
+  }
+
+  /** Quiet diegetic Journal receipt: warm golden halo pulse + unread pip + tuck sound (no popup banner). */
+  public receiveUnlockInJournal(): void {
+    this.pulseJournalReceipt(false);
+  }
+
+  private pulseJournalReceipt(silentAudio: boolean): void {
+    this.journalUnreadPip.classList.remove('hidden');
+    this.journalBtn.classList.remove('journal-btn--received');
+    void this.journalBtn.offsetWidth;
+    this.journalBtn.classList.add('journal-btn--received');
+    if (!silentAudio) {
+      this.cb.onJournalReceipt?.();
+    }
+    window.setTimeout(() => this.journalBtn.classList.remove('journal-btn--received'), 720);
+  }
+
   public toggleJournal(force?: boolean): void {
     const open = force ?? !this.journalDrawer.classList.contains('open');
     if (!open) {
@@ -596,8 +796,10 @@ export class HudController {
       this.journalDrawer.classList.remove('open');
       this.journalBtn.classList.remove('active');
       this.journalBtn.setAttribute('aria-expanded', 'false');
+      this.scheduleUnlockRitualPump();
       return;
     }
+    this.journalUnreadPip.classList.add('hidden');
     this.closeDrawers();
     if (this.latestSave) this.renderJournal(this.latestSave);
     this.journalBackdrop?.classList.add('open');
@@ -616,7 +818,9 @@ export class HudController {
       this.settingsDrawer.classList.contains('open') ||
       this.helpDrawer.classList.contains('open') ||
       this.wardrobeDrawer.classList.contains('open') ||
-      this.journalDrawer.classList.contains('open')
+      this.journalDrawer.classList.contains('open') ||
+      this.bottleLetterBackdrop.classList.contains('is-open') ||
+      this.bottleLetterBackdrop.classList.contains('is-closing')
     );
   }
 
@@ -1175,6 +1379,7 @@ export class HudController {
     this.journalBtn.setAttribute('aria-expanded', 'false');
     this.mooringPill.setAttribute('aria-expanded', 'false');
     this.cb.onClearPreviewCosmetics?.();
+    this.scheduleUnlockRitualPump();
   }
 
   public toggleZen(force?: boolean): void {
@@ -1197,9 +1402,11 @@ export class HudController {
     });
   }
 
-  public showDiscovery(name: string): void {
-    this.biomeLabel.textContent = name;
-    this.syncHudTopInset();
+  public showDiscovery(name: string, updateBiomeLabel = true): void {
+    if (updateBiomeLabel) {
+      this.biomeLabel.textContent = name;
+      this.syncHudTopInset();
+    }
     this.discoveryBanner.textContent = name;
     this.bannerTween?.kill();
     this.bannerTween = gsap.fromTo(

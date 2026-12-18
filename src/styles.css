@@ -1288,22 +1288,21 @@ body,
 
 .postcard-stage {
   position: relative;
-  border-radius: 4px;
-  border: 1px solid var(--hairline);
+  border: 0;
   overflow: hidden;
-  min-height: 150px;
+  min-height: 180px;
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 18px 34px;
-  background-color: #ebe2ce;
+  padding: 28px clamp(42px, 7vw, 64px);
+  background-color: transparent;
   background-size: 100% 100%;
   background-position: center;
   color: #10161b;
 }
 
 .postcard-stage.locked {
-  background-color: rgba(238, 236, 226, 0.04);
+  background-color: transparent;
   color: var(--text-soft);
 }
 
@@ -1524,7 +1523,7 @@ body,
   .postcard-stage {
     flex-direction: column-reverse;
     align-items: flex-start;
-    padding: 14px 16px;
+    padding: 26px 34px;
     gap: 12px;
   }
 
@@ -1733,5 +1732,273 @@ body,
   .journal-body::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
     border-radius: 999px;
+  }
+}
+
+/* Drift bottle letter: organic deckled parchment floating over the live pond (no web modal box). */
+.bottle-letter-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: transparent;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity 380ms ease, visibility 380ms ease;
+}
+
+.bottle-letter-backdrop.is-open,
+.bottle-letter-backdrop.is-closing {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.bottle-letter-backdrop.is-open {
+  opacity: 1;
+  transition: opacity 380ms ease, visibility 0s;
+}
+
+.bottle-letter-backdrop.is-closing {
+  opacity: 0;
+  transition: opacity 420ms ease;
+}
+
+.bottle-letter-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: min(90vw, 436px);
+  filter: drop-shadow(0 20px 38px rgba(6, 11, 16, 0.42))
+    drop-shadow(0 3px 9px rgba(6, 11, 16, 0.22));
+  transform-origin: center;
+  transition: transform 460ms cubic-bezier(0.32, 0.08, 0.24, 1), opacity 420ms ease;
+}
+
+.bottle-letter-backdrop.is-closing .bottle-letter-wrap {
+  opacity: 0;
+  transform: translate3d(var(--tuck-dx, 0px), var(--tuck-dy, 0px), 0) scale(0.14) rotate(-6deg);
+}
+
+.bottle-letter-sheet {
+  position: relative;
+  width: min(90vw, 436px);
+  max-height: min(82vh, 640px);
+  max-height: min(82dvh, 640px);
+  overflow: auto;
+  padding: 40px 36px 56px;
+  color: var(--letter-ink, #231b15);
+  background-color: transparent;
+  background-image: var(--letter-paper);
+  background-size: cover;
+  background-position: center;
+  /* Organic hand-torn deckled parchment silhouette (eliminates crisp HTML rectangle edges) */
+  clip-path: polygon(
+    1.2% 0.8%, 14% 0.2%, 28% 1.0%, 44% 0.3%, 61% 0.9%, 78% 0.2%, 92% 0.9%, 98.8% 0.5%,
+    99.5% 13%, 98.9% 29%, 99.6% 46%, 98.8% 64%, 99.5% 81%, 98.9% 98.7%,
+    86% 99.5%, 71% 98.8%, 55% 99.6%, 38% 98.9%, 22% 99.5%, 8% 98.8%, 0.9% 99.2%,
+    0.4% 84%, 1.1% 67%, 0.3% 49%, 1.0% 31%, 0.4% 15%
+  );
+  opacity: 0;
+  transform: translateY(18px) scaleY(0.92) rotate(-0.7deg);
+  transform-origin: center;
+  outline: none;
+}
+
+.bottle-letter-backdrop.is-open .bottle-letter-sheet {
+  animation: bottle-letter-unfurl 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes bottle-letter-unfurl {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scaleY(0.92) rotate(-0.7deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1) rotate(0deg);
+  }
+}
+
+.bottle-letter-sheet::after {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 58%, rgba(52, 38, 22, 0.14) 100%),
+    linear-gradient(180deg, transparent 32.5%, rgba(16, 22, 27, 0.045) 33%, rgba(255, 255, 255, 0.11) 33.6%, transparent 34.5%),
+    linear-gradient(180deg, transparent 65.5%, rgba(16, 22, 27, 0.045) 66%, rgba(255, 255, 255, 0.11) 66.6%, transparent 67.5%);
+}
+
+.bottle-letter-origin,
+.bottle-letter-title,
+.bottle-letter-body,
+.bottle-letter-seal {
+  position: relative;
+  z-index: 1;
+}
+
+.bottle-letter-origin {
+  margin-bottom: 12px;
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0.19em;
+  line-height: 1.5;
+  opacity: 0.6;
+  text-transform: uppercase;
+}
+
+.bottle-letter-title {
+  margin-bottom: 16px;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 1.54rem;
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.bottle-letter-body {
+  min-height: 112px;
+  padding-inline-end: 10px;
+  font-family: "Newsreader", "Vazirmatn", "Amiri", Georgia, serif;
+  font-size: 1.16rem;
+  line-height: 1.72;
+  opacity: 0;
+  white-space: pre-wrap;
+}
+
+.bottle-letter-backdrop.is-settled .bottle-letter-body {
+  animation: bottle-letter-ink-in 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.bottle-letter-body:dir(rtl) {
+  font-family: "Vazirmatn", "Amiri", "Newsreader", Georgia, serif;
+}
+
+@keyframes bottle-letter-ink-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bottle-letter-seal {
+  position: absolute;
+  inset-inline-end: 26px;
+  bottom: 18px;
+  width: 50px;
+  height: 50px;
+  object-fit: contain;
+  opacity: 0.88;
+  filter: drop-shadow(0 2px 3px rgba(16, 22, 27, 0.24));
+}
+
+.bottle-letter-whisper {
+  margin: 0;
+  color: rgba(244, 238, 224, 0.72);
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 0.84rem;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 10px rgba(6, 10, 14, 0.85);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 700ms ease 900ms;
+}
+
+.bottle-letter-backdrop.is-open .bottle-letter-whisper {
+  opacity: 0.76;
+}
+
+.bottle-letter-backdrop.is-closing .bottle-letter-whisper {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+@media (max-width: 520px) {
+  .bottle-letter-backdrop {
+    padding: 14px;
+  }
+
+  .bottle-letter-sheet {
+    padding: 32px 26px 56px;
+  }
+
+  .bottle-letter-title {
+    font-size: 1.36rem;
+  }
+
+  .bottle-letter-body {
+    font-size: 1.06rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottle-letter-backdrop,
+  .bottle-letter-wrap,
+  .bottle-letter-sheet,
+  .bottle-letter-whisper {
+    transition-duration: 1ms !important;
+  }
+
+  .bottle-letter-backdrop.is-open .bottle-letter-sheet,
+  .bottle-letter-backdrop.is-settled .bottle-letter-body {
+    animation: none !important;
+  }
+
+  .bottle-letter-sheet,
+  .bottle-letter-backdrop.is-open .bottle-letter-sheet,
+  .bottle-letter-backdrop.is-settled .bottle-letter-body {
+    opacity: 1;
+    transform: none;
+  }
+
+  .bottle-letter-backdrop.is-closing .bottle-letter-wrap {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+/* Diegetic Journal receipt halo (mote ribbon itself renders natively inside PixiJS). */
+.journal-unread-pip.hidden {
+  display: none;
+}
+
+.journal-unread-pip {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid rgba(250, 244, 224, 0.9);
+  border-radius: 50%;
+  background: #d9a64c;
+  box-shadow: 0 0 9px rgba(232, 201, 138, 0.8);
+  pointer-events: none;
+}
+
+.journal-btn--received {
+  animation: journal-received 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes journal-received {
+  0% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(246, 217, 146, 0)); }
+  38% { transform: scale(1.1); filter: drop-shadow(0 0 11px rgba(246, 217, 146, 0.85)); }
+  100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(246, 217, 146, 0)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journal-btn--received {
+    animation: none !important;
+    transition: none !important;
   }
 }

@@ -1,7 +1,7 @@
-import { Container, Graphics, Particle, ParticleContainer, type Texture } from 'pixi.js';
+import { Container, Graphics, Particle, ParticleContainer, Sprite, type Texture } from 'pixi.js';
 import { toroidalDeltaX, toroidalDeltaZ } from './biomes';
 import { clamp, lerp } from './rowing';
-import { createRadialGlowTexture } from './textures';
+import { createRadialGlowTexture, loadGoldenLineArtStampTexture } from './textures';
 import { ISO_SQUASH, type PondPalette, type WeatherMode, rgbToHex, worldToIso } from './theme';
 
 export interface WakeSample {
@@ -26,6 +26,25 @@ interface Ripple {
   colorOverride?: number;
 }
 
+export interface SoftWaterRingOptions {
+  startRadius?: number;
+  endRadius?: number;
+  duration?: number;
+  maxAlpha?: number;
+  color?: number;
+}
+
+interface SoftWaterRing {
+  x: number;
+  z: number;
+  age: number;
+  duration: number;
+  startRadius: number;
+  endRadius: number;
+  maxAlpha: number;
+  color?: number;
+}
+
 interface Droplet {
   x: number;
   z: number;
@@ -36,6 +55,7 @@ interface Droplet {
   age: number;
   maxAge: number;
   size: number;
+  tint?: number;
 }
 
 interface Eddy {
@@ -86,6 +106,38 @@ interface FireflySlot {
   driftFreq: number;
 }
 
+interface WaterStampReflection {
+  id: string;
+  wx: number;
+  wz: number;
+  age: number;
+  duration: number;
+  sprite: Sprite;
+  glowSprite: Sprite;
+  baseScaleX: number;
+  baseScaleY: number;
+  sized: boolean;
+  handoffFired: boolean;
+  onHandoff: (wx: number, wz: number) => void;
+}
+
+interface ScreenJournalMote {
+  sprite: Sprite;
+  startX: number;
+  startY: number;
+  ctrlX: number;
+  ctrlY: number;
+  targetX: number;
+  targetY: number;
+  delay: number;
+  age: number;
+  duration: number;
+  baseScale: number;
+  swayAmp: number;
+  swayPhase: number;
+  onArrived?: () => void;
+}
+
 /**
  * Quiet, editorial fluid VFX engine:
  * - Delicate tapering curved crescent wake ripples (no harsh continuous rails)
@@ -98,16 +150,22 @@ export class PondVfx {
   public readonly underLayer = new Container();
   public readonly overLayer = new Container();
   public readonly screenRainLayer = new Container();
+  public readonly screenMoteLayer = new Container();
   public readonly wake: WakeSample[] = [];
 
   private readonly shimmerGfx = new Graphics();
   private readonly underGfx = new Graphics();
+  private readonly waterStampGfx = new Graphics();
+  private readonly waterStampLayer = new Container();
   private readonly overGfx = new Graphics();
   private readonly screenRainGfx = new Graphics();
   private readonly fireflyLayer: ParticleContainer;
   private readonly glowTex: Texture;
 
   private readonly ripples: Ripple[] = [];
+  private readonly softRings: SoftWaterRing[] = [];
+  private readonly waterStampReflections: WaterStampReflection[] = [];
+  private readonly screenMotes: ScreenJournalMote[] = [];
   private readonly droplets: Droplet[] = [];
   private readonly eddies: Eddy[] = [];
   private readonly petals: FloatingPetal[] = [];
@@ -123,6 +181,7 @@ export class PondVfx {
   constructor() {
     this.shimmerLayer.addChild(this.shimmerGfx);
     this.underLayer.addChild(this.underGfx);
+    this.underLayer.addChild(this.waterStampGfx, this.waterStampLayer);
     this.overLayer.addChild(this.overGfx);
     this.screenRainLayer.addChild(this.screenRainGfx);
 
@@ -204,6 +263,133 @@ export class PondVfx {
     if (this.ripples.length > 120) this.ripples.shift();
   }
 
+  /** Adds a stamp-shaped golden reflection beneath the boat, then hands it to the HUD. */
+  public spawnWaterStampReflection(
+    id: string,
+    assetPath: string,
+    wx: number,
+    wz: number,
+    tint: number,
+    onHandoff: (wx: number, wz: number) => void,
+  ): void {
+    const glowSprite = new Sprite(this.glowTex);
+    glowSprite.anchor.set(0.5);
+    glowSprite.blendMode = 'screen';
+    glowSprite.tint = tint;
+    glowSprite.alpha = 0;
+
+    const sprite = new Sprite();
+    sprite.anchor.set(0.5);
+    sprite.blendMode = 'screen';
+    sprite.alpha = 0;
+    sprite.tint = tint;
+    this.waterStampLayer.addChild(glowSprite, sprite);
+    const reflection: WaterStampReflection = {
+      id,
+      wx,
+      wz,
+      age: 0,
+      duration: 3.35,
+      sprite,
+      glowSprite,
+      // Stamp art loads asynchronously; base scales resolve once the texture arrives.
+      baseScaleX: 0,
+      baseScaleY: 0,
+      sized: false,
+      handoffFired: false,
+      onHandoff,
+    };
+    void loadGoldenLineArtStampTexture(assetPath)
+      .then((tex) => {
+        if (tex && this.waterStampReflections.includes(reflection)) {
+          sprite.texture = tex;
+          sprite.tint = 0xffffff;
+          reflection.sized = false;
+        }
+      })
+      .catch(() => {
+        // Missing stamp art degrades to the golden ring alone; ritual timing is unaffected.
+      });
+    this.waterStampReflections.push(reflection);
+    while (this.waterStampReflections.length > 4) {
+      const oldest = this.waterStampReflections.shift();
+      if (oldest) {
+        this.waterStampLayer.removeChild(oldest.glowSprite, oldest.sprite);
+        oldest.glowSprite.destroy();
+        oldest.sprite.destroy();
+      }
+    }
+  }
+
+  /**
+   * Releases a serene ribbon of luminous golden water-light motes directly in PixiJS
+   * screen space, drifting along a gentle S-curve to the Journal HUD icon.
+   */
+  public spawnJournalMoteRibbon(
+    startX: number,
+    startY: number,
+    targetX: number,
+    targetY: number,
+    onArrived: () => void,
+  ): void {
+    const moteCount = 7;
+    const midX = (startX + targetX) * 0.5;
+    const midY = Math.min(startY, targetY) - 96;
+    let notified = false;
+    const notifyOnce = (): void => {
+      if (notified) return;
+      notified = true;
+      onArrived();
+    };
+
+    for (let i = 0; i < moteCount; i++) {
+      const sprite = new Sprite(this.glowTex);
+      sprite.anchor.set(0.5);
+      sprite.blendMode = 'screen';
+      sprite.tint = i === 0 ? 0xfff3cf : i % 2 === 0 ? 0xf6d992 : 0xe8c474;
+      sprite.alpha = 0;
+      sprite.position.set(startX, startY);
+      this.screenMoteLayer.addChild(sprite);
+
+      const spread = (i - (moteCount - 1) * 0.5) * 9;
+      this.screenMotes.push({
+        sprite,
+        startX: startX + (Math.random() - 0.5) * 14,
+        startY: startY + (Math.random() - 0.5) * 8,
+        ctrlX: midX + spread * 1.4,
+        ctrlY: midY + (i % 2 === 0 ? -10 : 12),
+        targetX,
+        targetY,
+        delay: i * 0.055,
+        age: 0,
+        duration: 0.92 + i * 0.045,
+        baseScale: i === 0 ? 0.62 : 0.44 - i * 0.032,
+        swayAmp: 6 + (i % 3) * 3.5,
+        swayPhase: i * 1.15,
+        onArrived: i === 0 ? notifyOnce : undefined,
+      });
+    }
+  }
+
+  /** Single soft-stroked isometric water ring (trough ripples, hover confirmations, pickup splashes). */
+  public spawnSoftWaterRing(
+    x: number,
+    z: number,
+    options: SoftWaterRingOptions = {},
+  ): void {
+    this.softRings.push({
+      x,
+      z,
+      age: 0,
+      duration: Math.max(0.1, options.duration ?? 2.2),
+      startRadius: Math.max(0.5, options.startRadius ?? 10),
+      endRadius: Math.max(1, options.endRadius ?? 32),
+      maxAlpha: clamp(options.maxAlpha ?? 0.28, 0, 1),
+      color: options.color,
+    });
+    if (this.softRings.length > 72) this.softRings.shift();
+  }
+
   public spawnBladeSplash(
     wx: number,
     wz: number,
@@ -230,6 +416,34 @@ export class PondVfx {
         age: 0,
         maxAge: (vh * 2) / 195 + 0.1,
         size: 1.2 + Math.random() * 1.1,
+      });
+    }
+  }
+
+  /** Five soft gravity-arc droplets and one widening ring for the bottle's water lift. */
+  public spawnBottlePickupSplash(wx: number, wz: number): void {
+    this.spawnSoftWaterRing(wx, wz, {
+      startRadius: 14,
+      endRadius: 44,
+      duration: 0.9,
+      maxAlpha: 0.38,
+      color: 0xe9dfca,
+    });
+    for (let i = 0; i < 5; i++) {
+      const angle = (i / 5) * Math.PI * 2 + (Math.random() - 0.5) * 0.32;
+      const speed = 14 + Math.random() * 18;
+      const vh = 58 + Math.random() * 24;
+      this.droplets.push({
+        x: wx + Math.cos(angle) * 2,
+        z: wz + Math.sin(angle) * 1.5,
+        h: 2 + Math.random() * 2,
+        vx: Math.cos(angle) * speed,
+        vz: Math.sin(angle) * speed * 0.72,
+        vh,
+        age: 0,
+        maxAge: (vh * 2) / 195 + 0.1,
+        size: 1.5 + Math.random(),
+        tint: 0xf2e5ca,
       });
     }
   }
@@ -304,6 +518,14 @@ export class PondVfx {
       rp.x += shiftX;
       rp.z += shiftZ;
     }
+    for (const stamp of this.waterStampReflections) {
+      stamp.wx += shiftX;
+      stamp.wz += shiftZ;
+    }
+    for (const sr of this.softRings) {
+      sr.x += shiftX;
+      sr.z += shiftZ;
+    }
     for (const dr of this.droplets) {
       dr.x += shiftX;
       dr.z += shiftZ;
@@ -375,6 +597,66 @@ export class PondVfx {
 
     const ug = this.underGfx;
     ug.clear();
+    this.waterStampGfx.clear();
+    for (let i = this.waterStampReflections.length - 1; i >= 0; i--) {
+      const stamp = this.waterStampReflections[i];
+      stamp.age = Math.min(stamp.duration, stamp.age + dt);
+      if (stamp.age >= stamp.duration) {
+        this.waterStampLayer.removeChild(stamp.glowSprite, stamp.sprite);
+        stamp.glowSprite.destroy();
+        stamp.sprite.destroy();
+        this.waterStampReflections.splice(i, 1);
+        continue;
+      }
+
+      const iso = worldToIso(stamp.wx, stamp.wz);
+      const tex = stamp.sprite.texture;
+      if (!stamp.sized && tex.width > 4) {
+        stamp.baseScaleX = 156 / tex.width;
+        stamp.baseScaleY = (156 * ISO_SQUASH) / tex.height;
+        stamp.sized = true;
+      }
+      const bloom = clamp(stamp.age / 0.65, 0, 1);
+      const bloomEase = 1 - (1 - bloom) ** 3;
+      const lift = clamp((stamp.age - 2.8) / 0.55, 0, 1);
+      const liftEase = lift * lift;
+      const shimmer = 0.88 + Math.sin(stamp.age * 3.2) * 0.12;
+      const envelope = Math.min(bloomEase, 1 - liftEase);
+
+      // Soft warm light wash beneath the water-surface watermark
+      stamp.glowSprite.position.set(iso.x, iso.y);
+      stamp.glowSprite.scale.set(
+        (3.8 + Math.sin(stamp.age * 2.0) * 0.18) * (1 - liftEase * 0.6),
+        (3.8 * ISO_SQUASH + Math.cos(stamp.age * 2.0) * 0.1) * (1 - liftEase * 0.6),
+      );
+      stamp.glowSprite.alpha = 0.38 * envelope * shimmer;
+
+      stamp.sprite.position.set(iso.x, iso.y - liftEase * 12);
+      stamp.sprite.alpha = 0.78 * envelope * shimmer;
+      stamp.sprite.scale.set(
+        stamp.baseScaleX * (1 + Math.sin(stamp.age * 2.4) * 0.03) * (1 - liftEase * 0.74),
+        stamp.baseScaleY * (1 + Math.cos(stamp.age * 2.1) * 0.036) * (1 - liftEase * 0.74),
+      );
+      stamp.sprite.skew.x = Math.sin(stamp.age * 1.9) * 0.032;
+
+      const ringAge = stamp.age - 0.35;
+      for (let ring = 0; ring < 2; ring++) {
+        const p = clamp((ringAge - ring * 0.38) / 1.75, 0, 1);
+        if (ringAge < ring * 0.38 || p >= 1) continue;
+        const pEase = 1 - (1 - p) ** 2;
+        const radius = 26 + pEase * 86;
+        this.waterStampGfx.ellipse(iso.x, iso.y, radius, radius * ISO_SQUASH).stroke({
+          width: 1.25 - p * 0.65,
+          color: 0xf4d896,
+          alpha: 0.4 * (1 - p),
+        });
+      }
+
+      if (!stamp.handoffFired && stamp.age >= 2.8) {
+        stamp.handoffFired = true;
+        stamp.onHandoff(stamp.wx, stamp.wz);
+      }
+    }
 
     for (let i = 0; i < this.wake.length; i++) {
       const w = this.wake[i];
@@ -411,6 +693,26 @@ export class PondVfx {
         width: rp.width * (1 - p * 0.45),
         color: rp.colorOverride ?? rippleHex,
         alpha: rp.alpha * (1 - p),
+      });
+    }
+
+    // 3.5 Soft single-stroke water rings (cubic ease-out expansion, gentle alpha decay)
+    for (let i = this.softRings.length - 1; i >= 0; i--) {
+      const ring = this.softRings[i];
+      ring.age += dt;
+      if (ring.age >= ring.duration) {
+        this.softRings.splice(i, 1);
+        continue;
+      }
+      const p = clamp(ring.age / ring.duration, 0, 1);
+      const ease = 1 - (1 - p) ** 3;
+      const radius = lerp(ring.startRadius, ring.endRadius, ease);
+      const iso = worldToIso(ring.x, ring.z);
+      const fade = (1 - p) ** 1.6;
+      ug.ellipse(iso.x, iso.y, radius, radius * ISO_SQUASH).stroke({
+        width: lerp(1.0, 0.4, p),
+        color: ring.color ?? rippleHex,
+        alpha: ring.maxAlpha * fade,
       });
     }
 
@@ -494,7 +796,7 @@ export class PondVfx {
       const lifeFrac = clamp(dr.age / Math.max(0.15, dr.maxAge), 0, 1);
       const alpha = Math.sin(lifeFrac * Math.PI) * 0.85;
       const iso = worldToIso(dr.x, dr.z);
-      og.circle(iso.x, iso.y - dr.h, dr.size).fill({ color: wakeHex, alpha });
+      og.circle(iso.x, iso.y - dr.h, dr.size).fill({ color: dr.tint ?? wakeHex, alpha });
     }
 
     for (let i = this.petals.length - 1; i >= 0; i--) {
@@ -600,6 +902,36 @@ export class PondVfx {
           ? pulse * 0.92
           : pulse * 0.34
         : 0;
+    }
+
+    // 9. Screen-space PixiJS luminous water-light mote ribbon gliding to the Journal button
+    for (let i = this.screenMotes.length - 1; i >= 0; i--) {
+      const m = this.screenMotes[i];
+      if (m.delay > 0) {
+        m.delay -= dt;
+        continue;
+      }
+      m.age += dt;
+      const t = clamp(m.age / m.duration, 0, 1);
+      const eased = t < 0.5 ? 4 * t ** 3 : 1 - ((-2 * t + 2) ** 3) / 2;
+      const u = 1 - eased;
+      const sway = Math.sin(t * Math.PI * 2 + m.swayPhase) * m.swayAmp * (1 - t);
+      const x = u * u * m.startX + 2 * u * eased * m.ctrlX + eased * eased * m.targetX + sway;
+      const y = u * u * m.startY + 2 * u * eased * m.ctrlY + eased * eased * m.targetY;
+      const fadeIn = clamp(t * 4.5, 0, 1);
+      const fadeOut = clamp((1 - t) * 4.2, 0, 1);
+      const sc = m.baseScale * (1 - eased * 0.45);
+      m.sprite.position.set(x, y);
+      m.sprite.scale.set(sc, sc);
+      m.sprite.alpha = Math.min(fadeIn, fadeOut) * 0.88;
+
+      if (t >= 1) {
+        const arrivedCb = m.onArrived;
+        this.screenMoteLayer.removeChild(m.sprite);
+        m.sprite.destroy();
+        this.screenMotes.splice(i, 1);
+        arrivedCb?.();
+      }
     }
   }
 }
