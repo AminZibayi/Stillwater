@@ -26,6 +26,7 @@ import {
   getChimeCopy,
   getJournalNoteCopy,
   getRitualTitle,
+  getSplashStrings,
   hydrateStaticDom,
   m,
 } from './i18n';
@@ -56,6 +57,7 @@ import {
 import { addUnique, loadSave, resetSave, saveState } from './persistence';
 import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
 import { DIURNAL_INTERVALS, type DiurnalPace, ScenarioDirector } from './scenarios';
+import { mountSplashScreen } from './splashScreen';
 import { preloadBottleTextures } from './textures';
 import {
   CHUNK_SIZE,
@@ -76,6 +78,25 @@ import { WaterSurfaceFilter } from './waterShader';
 import { PondWorld, type WorldCallbacks } from './world';
 
 async function bootstrap(): Promise<void> {
+  // Mount the adaptive splash synchronously before any async boot awaits so Frame 0
+  // never flashes the empty pond while WebGPU/WASM/audio initialize. Entry taps that
+  // arrive before the audio engine exists are replayed through unlockAudioFromSplash.
+  let splashActive = true;
+  let unlockAudioFromSplash: (() => void) | null = null;
+  const splash = mountSplashScreen({
+    assetBaseUrl: '/assets/splash',
+    // The pond always boots at the midnight TimeOfDay (mood is not persisted yet).
+    palette: 'midnight',
+    entryMode: 'tap',
+    minGraceMs: 950,
+    strings: getSplashStrings(),
+    onUserGesture: () => unlockAudioFromSplash?.(),
+    onComplete: () => {
+      splashActive = false;
+    },
+  });
+  let splashReadySignaled = false;
+
   hydrateStaticDom();
   const host = document.getElementById('canvasHost') as HTMLElement;
 
@@ -89,10 +110,12 @@ async function bootstrap(): Promise<void> {
     backgroundColor: rgbToHex(THEMES.midnight.water),
   });
   host.appendChild(app.canvas);
+  splash.setProgress(0.28, 0);
 
   // Initialize Rust-compiled Rapier2D WASM physics & preload bottle art (falls back to procedural)
   await RAPIER.init();
   await preloadBottleTextures();
+  splash.setProgress(0.58, 1);
   const physicsWorld = new RAPIER.World({ x: 0, y: 0 });
 
   // Core game systems & persisted journey state
@@ -585,6 +608,7 @@ async function bootstrap(): Promise<void> {
   );
   void audio.startByDefault().then((on) => {
     hud.setAudioActive(on);
+    splash.setProgress(0.84, 2);
   });
 
   const ensureAudioUnlocked = (): void => {
@@ -592,6 +616,7 @@ async function bootstrap(): Promise<void> {
       if (on) hud.setAudioActive(true);
     });
   };
+  unlockAudioFromSplash = ensureAudioUnlocked;
 
   const dismissOnboardingHints = (): void => {
     hud.dismissFirstHint();
@@ -1031,7 +1056,8 @@ async function bootstrap(): Promise<void> {
         mag = steer.mag;
       }
     }
-    if (bottlePickup) {
+    if (bottlePickup || splashActive) {
+      // Hold the skiff at rest while the splash curtain is up (live input starts on complete)
       mx = 0;
       mz = 0;
       mag = 0;
@@ -1400,6 +1426,12 @@ async function bootstrap(): Promise<void> {
     if (hudTimer <= 0) {
       hud.updateNearbySources(world.countNearbySources(boat.x, boat.z));
       hudTimer = 0.45;
+    }
+
+    // First fully-streamed & rendered pond frame means the world is ready to enter
+    if (!splashReadySignaled) {
+      splashReadySignaled = true;
+      splash.markReady();
     }
   });
 }
