@@ -693,6 +693,14 @@ export function mountSplashScreen(options: SplashOptions = {}): SplashController
     }
   }
 
+  function onEnterKey(e: KeyboardEvent): void {
+    if (state !== 'ready_wait') return;
+    if (e.key !== 'Enter' && e.code !== 'NumpadEnter') return;
+    e.preventDefault();
+    options.onUserGesture?.();
+    triggerDissolve();
+  }
+
   function cleanup(): void {
     if (destroyed) return;
     destroyed = true;
@@ -700,11 +708,13 @@ export function mountSplashScreen(options: SplashOptions = {}): SplashController
     if (whisperTimer !== null) window.clearTimeout(whisperTimer);
     window.removeEventListener('resize', resize);
     canvas.removeEventListener('pointerdown', onPointerDown);
+    window.removeEventListener('keydown', onEnterKey);
     root.remove();
   }
 
   window.addEventListener('resize', resize);
   canvas.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('keydown', onEnterKey);
   resize();
   initMotes();
 

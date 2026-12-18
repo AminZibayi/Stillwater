@@ -92,13 +92,13 @@
   color: var(--sw-splash-cream);
   text-shadow: 0 2px 26px rgba(240, 184, 90, 0.16);
   opacity: 0;
-  transform: translateY(6px);
-  transition: opacity 1.1s ease, transform 1.2s cubic-bezier(0.22, 1, 0.36, 1), text-shadow 1s ease;
+  /* Pure fade: the pre-JS boot veil renders this same wordmark at this same
+     position, so any translate here would ghost against it mid-crossfade. */
+  transition: opacity 1.1s ease, text-shadow 1s ease;
 }
 
 .sw-splash-title.is-visible {
   opacity: 0.94;
-  transform: translateY(0);
 }
 
 .sw-splash-title.is-ready {

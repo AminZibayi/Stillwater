@@ -90,12 +90,25 @@ async function bootstrap(): Promise<void> {
     entryMode: 'tap',
     minGraceMs: 950,
     strings: getSplashStrings(),
-    onUserGesture: () => unlockAudioFromSplash?.(),
-    onComplete: () => {
+    onUserGesture: () => {
+      // The entering gesture is the moment the pond wakes: lift the simulation
+      // freeze, restore auto-drift, and bring up ambience beneath the curtain.
+      // unlockAudioFromSplash replays taps that land before the audio engine
+      // exists and also covers keyboard (Enter) entry, which skips the global
+      // pointerdown unlock.
       splashActive = false;
+      boat.autoDrift = true;
+      hud.setAutoDriftActive(true);
+      unlockAudioFromSplash?.();
     },
   });
   let splashReadySignaled = false;
+
+  // Fade the pre-JS boot veil on the same 1.1s curve as the splash title's
+  // entrance (see #bootVeil / .sw-splash-title) so the wordmark crossfades in
+  // place and the watercolour reveals beneath it.
+  document.getElementById('bootVeil')?.classList.add('is-gone');
+  window.setTimeout(() => document.getElementById('bootVeil')?.remove(), 1450);
 
   hydrateStaticDom();
   const host = document.getElementById('canvasHost') as HTMLElement;
@@ -599,17 +612,15 @@ async function bootstrap(): Promise<void> {
   hud.updateJournal(journal);
   hud.updateBiomeLabel(getBiomeName(getBiomeAtWorld(boat.x, boat.z).id));
   hud.syncSaveView(save);
-  hud.setAudioActive(true);
+  // Hold auto-drift & ambience until the player enters through the splash curtain
+  boat.autoDrift = false;
+  hud.setAutoDriftActive(false);
   vfx.spawnWaterHeadphoneCue(
     boat.x,
     boat.z + 175,
     m.hud_headphone_water_hint(),
     rgbToHex(palette.lanternGlow),
   );
-  void audio.startByDefault().then((on) => {
-    hud.setAudioActive(on);
-    splash.setProgress(0.84, 2);
-  });
 
   const ensureAudioUnlocked = (): void => {
     void audio.unlockOnFirstGesture().then((on) => {
@@ -648,6 +659,7 @@ async function bootstrap(): Promise<void> {
   };
 
   window.addEventListener('keydown', (e) => {
+    if (splashActive) return;
     if (
       e.code === 'Space' &&
       !isTextInputOrSliderTarget(e.target) &&
@@ -982,8 +994,44 @@ async function bootstrap(): Promise<void> {
   let hudTimer = 0;
   let spatialBeaconTimer = 3.5;
 
+  // Viewport-aware toroidal chunk streaming, shared by frozen boot frames and
+  // live frames so the origin pond is fully composed before the curtain lifts.
+  const streamChunks = (): void => {
+    world.ensureChunks(
+      boat.x,
+      boat.z,
+      RAPIER,
+      physicsWorld,
+      () => {
+        for (const k of world.discovered) {
+          addUnique(save.discoveredChunks, k);
+        }
+        persistNow();
+      },
+      {
+        camX,
+        camZ,
+        viewW: app.screen.width,
+        viewH: app.screen.height,
+        zoom: Math.min(camZoom, targetZoom),
+      },
+    );
+  };
+
   app.ticker.add((ticker) => {
     const dt = Math.min(0.05, ticker.deltaMS / 1000);
+    if (splashActive) {
+      // Curtain up: stream the starting chunks and signal readiness, but hold
+      // the whole simulation (auto-drift, wildlife, physics, audio) frozen so
+      // the game truly begins only after the player enters.
+      streamChunks();
+      if (!splashReadySignaled) {
+        splashReadySignaled = true;
+        splash.setProgress(0.84, 2);
+        splash.markReady();
+      }
+      return;
+    }
     elapsed += dt;
     bumpCooldown = Math.max(0, bumpCooldown - dt);
     if (bottlePickup) {
@@ -1056,8 +1104,7 @@ async function bootstrap(): Promise<void> {
         mag = steer.mag;
       }
     }
-    if (bottlePickup || splashActive) {
-      // Hold the skiff at rest while the splash curtain is up (live input starts on complete)
+    if (bottlePickup) {
       mx = 0;
       mz = 0;
       mag = 0;
@@ -1226,25 +1273,7 @@ async function bootstrap(): Promise<void> {
     audio.setBiomeAudio(biome.id);
 
     // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world + horizon bank
-    world.ensureChunks(
-      boat.x,
-      boat.z,
-      RAPIER,
-      physicsWorld,
-      () => {
-        for (const k of world.discovered) {
-          addUnique(save.discoveredChunks, k);
-        }
-        persistNow();
-      },
-      {
-        camX,
-        camZ,
-        viewW: app.screen.width,
-        viewH: app.screen.height,
-        zoom: Math.min(camZoom, targetZoom),
-      },
-    );
+    streamChunks();
 
     world.updateAndRender(
       dt,
@@ -1426,12 +1455,6 @@ async function bootstrap(): Promise<void> {
     if (hudTimer <= 0) {
       hud.updateNearbySources(world.countNearbySources(boat.x, boat.z));
       hudTimer = 0.45;
-    }
-
-    // First fully-streamed & rendered pond frame means the world is ready to enter
-    if (!splashReadySignaled) {
-      splashReadySignaled = true;
-      splash.markReady();
     }
   });
 }
