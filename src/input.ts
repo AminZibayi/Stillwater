@@ -80,9 +80,11 @@ export interface WheelLikeEvent {
   deltaY: number;
   deltaMode?: number;
   ctrlKey?: boolean;
+  metaKey?: boolean;
 }
 
 export type WheelGestureKind = 'zoom' | 'pan' | 'ignore';
+export type OverlayWheelAction = 'block-browser-zoom' | 'pass-scroll';
 
 /**
  * Separates explicit zoom gestures (trackpad pinch and discrete mouse-wheel notches) from
@@ -127,6 +129,15 @@ export class WheelGestureArbiter {
   public reset(): void {
     this.panStreamUntil = 0;
   }
+}
+
+/**
+ * While an overlay is open, plain wheel input belongs to the overlay (scrolling),
+ * but browser pinch-zoom chords must still be suppressed so page zoom cannot leak
+ * past the modal and become impossible to undo with in-game gestures.
+ */
+export function resolveOverlayWheelAction(e: WheelLikeEvent): OverlayWheelAction {
+  return e.ctrlKey || e.metaKey ? 'block-browser-zoom' : 'pass-scroll';
 }
 
 const CODE_TO_MOVEMENT: Record<string, MovementKey> = {
@@ -274,6 +285,22 @@ export function resolveShortcutAction(e: KeyLikeEvent): ShortcutAction | null {
   }
 
   return null;
+}
+
+/**
+ * Camera zoom shortcuts stay inert while an overlay owns input, so pressing +, -, or 0
+ * inside a modal never changes the hidden pond camera. Browser page-zoom chords
+ * (Ctrl/Cmd +/-/0) remain a browser-level accessibility escape hatch.
+ */
+export function resolveOverlayShortcutAction(
+  shortcut: ShortcutAction | null,
+  overlayOpen: boolean,
+): ShortcutAction | null {
+  if (!overlayOpen) return shortcut;
+  if (shortcut === 'zoom_in' || shortcut === 'zoom_out' || shortcut === 'zoom_reset') {
+    return null;
+  }
+  return shortcut;
 }
 
 /** Converts the currently pressed movement keys into a normalized 2D steering vector. */

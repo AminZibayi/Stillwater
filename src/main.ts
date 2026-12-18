@@ -40,6 +40,8 @@ import {
   getPointerHitScale,
   isButtonActivationTarget,
   isTextInputOrSliderTarget,
+  resolveOverlayShortcutAction,
+  resolveOverlayWheelAction,
   stepCameraZoom,
 } from './input';
 import {
@@ -620,7 +622,8 @@ async function bootstrap(): Promise<void> {
       e.preventDefault();
     }
 
-    const { movementKey, shortcut } = inputState.handleKeyDown(e, e.target);
+    const { movementKey, shortcut: rawShortcut } = inputState.handleKeyDown(e, e.target);
+    const shortcut = resolveOverlayShortcutAction(rawShortcut, hud.isOverlayOpen());
     if (!movementKey && !shortcut) return;
 
     if (shortcut !== 'toggle_audio') {
@@ -679,12 +682,22 @@ async function bootstrap(): Promise<void> {
   });
 
   const wheelGestures = new WheelGestureArbiter();
+  let overlayWheelSeen = false;
   window.addEventListener(
     'wheel',
     (e) => {
       if (hud.isOverlayOpen()) {
+        overlayWheelSeen = true;
         wheelGestures.reset();
+        // Keep plain wheel scrolling native, but never let ctrl/meta-wheel pinch zoom leak to the page.
+        if (resolveOverlayWheelAction(e) === 'block-browser-zoom' && e.cancelable) {
+          e.preventDefault();
+        }
         return;
+      }
+      if (overlayWheelSeen) {
+        overlayWheelSeen = false;
+        wheelGestures.reset();
       }
       const gesture = wheelGestures.resolve(e, performance.now());
       if (gesture === 'ignore') return;
@@ -693,7 +706,7 @@ async function bootstrap(): Promise<void> {
         if (e.cancelable) e.preventDefault();
         return;
       }
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       setTargetZoom(computeWheelZoom(targetZoom, e.deltaY, e.deltaMode));
     },
     { passive: false },
@@ -704,9 +717,9 @@ async function bootstrap(): Promise<void> {
   window.addEventListener(
     'gesturestart',
     (e) => {
-      if (hud.isOverlayOpen()) return;
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       wheelGestures.reset();
+      if (hud.isOverlayOpen()) return;
       gestureStartZoom = targetZoom;
     },
     { passive: false },
@@ -714,8 +727,8 @@ async function bootstrap(): Promise<void> {
   window.addEventListener(
     'gesturechange',
     (e) => {
+      if (e.cancelable) e.preventDefault();
       if (hud.isOverlayOpen()) return;
-      e.preventDefault();
       const scale = (e as Event & { scale?: number }).scale;
       if (typeof scale === 'number' && Number.isFinite(scale) && scale > 0) {
         setTargetZoom(clampCameraZoom(gestureStartZoom * scale));
@@ -726,8 +739,7 @@ async function bootstrap(): Promise<void> {
   window.addEventListener(
     'gestureend',
     (e) => {
-      if (hud.isOverlayOpen()) return;
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
     },
     { passive: false },
   );

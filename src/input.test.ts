@@ -15,6 +15,8 @@ import {
   isButtonActivationTarget,
   isTextInputOrSliderTarget,
   resolveMovementKey,
+  resolveOverlayShortcutAction,
+  resolveOverlayWheelAction,
   resolveShortcutAction,
   stepCameraZoom,
 } from './input';
@@ -255,6 +257,31 @@ describe('camera zoom helpers & shortcuts', () => {
     expect(resolveShortcutAction({ code: 'NumpadSubtract', key: '-' })).toBe('zoom_out');
     expect(resolveShortcutAction({ code: 'Digit0', key: '0' })).toBe('zoom_reset');
     expect(resolveShortcutAction({ code: 'Numpad0', key: '0' })).toBe('zoom_reset');
+  });
+
+  it('keeps browser page-zoom chords (Ctrl/Cmd +/-/0) untouched as an accessibility escape hatch', () => {
+    expect(resolveShortcutAction({ code: 'Equal', key: '=', ctrlKey: true })).toBeNull();
+    expect(resolveShortcutAction({ code: 'Minus', key: '-', metaKey: true })).toBeNull();
+    expect(resolveShortcutAction({ code: 'Digit0', key: '0', ctrlKey: true })).toBeNull();
+  });
+
+  it('suppresses camera zoom shortcuts while an overlay is open', () => {
+    expect(resolveOverlayShortcutAction('zoom_in', true)).toBeNull();
+    expect(resolveOverlayShortcutAction('zoom_out', true)).toBeNull();
+    expect(resolveOverlayShortcutAction('zoom_reset', true)).toBeNull();
+    expect(resolveOverlayShortcutAction('zoom_in', false)).toBe('zoom_in');
+    expect(resolveOverlayShortcutAction('close_overlays', true)).toBe('close_overlays');
+    expect(resolveOverlayShortcutAction('toggle_journal', true)).toBe('toggle_journal');
+    expect(resolveOverlayShortcutAction(null, true)).toBeNull();
+  });
+});
+
+describe('resolveOverlayWheelAction', () => {
+  it('lets plain wheel scroll an open overlay while blocking browser pinch zoom', () => {
+    expect(resolveOverlayWheelAction({ deltaY: 48 })).toBe('pass-scroll');
+    expect(resolveOverlayWheelAction({ deltaY: -100, deltaX: 20 })).toBe('pass-scroll');
+    expect(resolveOverlayWheelAction({ deltaY: -8, ctrlKey: true })).toBe('block-browser-zoom');
+    expect(resolveOverlayWheelAction({ deltaY: -8, metaKey: true })).toBe('block-browser-zoom');
   });
 });
 
