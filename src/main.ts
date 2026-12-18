@@ -185,13 +185,6 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const resolveStampAssetForBiome = (biomeId?: string | null): string => {
-    const match = biomeId
-      ? DRIFT_BOTTLE_CATALOG.find((item) => item.biomeId === biomeId)
-      : undefined;
-    return match ? match.stampImage : DRIFT_BOTTLE_CATALOG[0].stampImage;
-  };
-
   let unlockRitualSerial = 0;
   const queueUnlockRitual = (
     ritual: Omit<UnlockRitualPayload, 'id'>,
@@ -249,10 +242,12 @@ async function bootstrap(): Promise<void> {
       x: boat.x + Math.cos(boat.heading) * 108,
       z: boat.z + Math.sin(boat.heading) * 108,
     };
-    if (res.completedBottles.length > 0) {
-      const b = DRIFT_BOTTLE_CATALOG.find((item) => item.id === res.completedBottles[0]);
+    const awardedBottleStamp = res.completedBottles.length > 0;
+    for (const bottleId of res.completedBottles) {
+      const b = DRIFT_BOTTLE_CATALOG.find((item) => item.id === bottleId);
       if (b) {
         queueUnlockRitual({
+          dedupeKey: `stamp:${b.id}`,
           style: 'water-reflection',
           title: getBottleCopy(b.id).stampName,
           subtitle: m.hud_discovery_stamp_earned_generic(),
@@ -262,24 +257,25 @@ async function bootstrap(): Promise<void> {
         });
       }
     }
-    const currentBiomeId = getBiomeAtWorld(boat.x, boat.z).id;
     if (res.unlockedChimes.length > 0) {
       const c = getChimeTimbre(res.unlockedChimes[0]);
       queueUnlockRitual({
+        dedupeKey: `chime:${res.unlockedChimes[0]}`,
         style: 'water-reflection',
         title: c ? getChimeCopy(c.id).name : res.unlockedChimes[0],
         subtitle: m.hud_discovery_chime_unlocked({
           name: c ? getChimeCopy(c.id).name : res.unlockedChimes[0],
         }),
-        stampAssetPath: resolveStampAssetForBiome(currentBiomeId),
+        stampAssetPath: null,
         worldAnchor: ritualAnchor,
         journalTab: 'wardrobe',
       });
-    } else if (res.completedRituals.length > 0) {
+    } else if (!awardedBottleStamp && res.completedRituals.length > 0) {
       queueUnlockRitual({
+        dedupeKey: `ritual:${res.completedRituals[0]}`,
         style: 'water-reflection',
         title: getRitualTitle(res.completedRituals[0]),
-        stampAssetPath: resolveStampAssetForBiome(currentBiomeId),
+        stampAssetPath: null,
         worldAnchor: ritualAnchor,
         journalTab: 'sightings',
       });
@@ -296,11 +292,11 @@ async function bootstrap(): Promise<void> {
         const entry = JOURNAL_NOTES.find((n) => n.id === id);
         if (entry) {
           const title = getJournalNoteCopy(entry.id).title;
-          const stampBiomeId = entry.kind === 'biome' ? entry.biomeId : getBiomeAtWorld(boat.x, boat.z).id;
           queueUnlockRitual({
+            dedupeKey: `sighting:${entry.id}`,
             style: 'water-reflection',
             title,
-            stampAssetPath: resolveStampAssetForBiome(stampBiomeId),
+            stampAssetPath: null,
             worldAnchor: {
               x: boat.x + Math.cos(boat.heading) * 108,
               z: boat.z + Math.sin(boat.heading) * 108,

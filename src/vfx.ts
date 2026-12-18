@@ -266,7 +266,7 @@ export class PondVfx {
   /** Adds a stamp-shaped golden reflection beneath the boat, then hands it to the HUD. */
   public spawnWaterStampReflection(
     id: string,
-    assetPath: string,
+    assetPath: string | null | undefined,
     wx: number,
     wz: number,
     tint: number,
@@ -299,17 +299,19 @@ export class PondVfx {
       handoffFired: false,
       onHandoff,
     };
-    void loadGoldenLineArtStampTexture(assetPath)
-      .then((tex) => {
-        if (tex && this.waterStampReflections.includes(reflection)) {
-          sprite.texture = tex;
-          sprite.tint = 0xffffff;
-          reflection.sized = false;
-        }
-      })
-      .catch(() => {
-        // Missing stamp art degrades to the golden ring alone; ritual timing is unaffected.
-      });
+    if (assetPath) {
+      void loadGoldenLineArtStampTexture(assetPath)
+        .then((tex) => {
+          if (tex && this.waterStampReflections.includes(reflection)) {
+            sprite.texture = tex;
+            sprite.tint = 0xffffff;
+            reflection.sized = false;
+          }
+        })
+        .catch(() => {
+          // Missing stamp art degrades to the golden ring alone; ritual timing is unaffected.
+        });
+    }
     this.waterStampReflections.push(reflection);
     while (this.waterStampReflections.length > 4) {
       const oldest = this.waterStampReflections.shift();

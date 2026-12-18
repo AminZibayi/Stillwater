@@ -65,10 +65,11 @@ export type UnlockRitualStyle = 'water-reflection';
 
 export interface UnlockRitualPayload {
   id: string;
+  dedupeKey?: string;
   style: UnlockRitualStyle;
   title: string;
   subtitle?: string;
-  stampAssetPath: string;
+  stampAssetPath?: string | null;
   worldAnchor?: { x: number; z: number };
   journalTab?: 'sightings' | 'stamps' | 'wardrobe';
 }
@@ -224,6 +225,7 @@ export class HudController {
   private isTouchDevice = false;
   private coarsePointerQuery: MediaQueryList | null = null;
   private readonly unlockQueue: UnlockRitualTask[] = [];
+  private readonly seenUnlockKeys = new Set<string>();
   private unlockRitualActive = false;
   private unlockPumpTimer = 0;
 
@@ -743,6 +745,10 @@ export class HudController {
     payload: UnlockRitualPayload,
     start: (complete: () => void) => void,
   ): void {
+    if (payload.dedupeKey) {
+      if (this.seenUnlockKeys.has(payload.dedupeKey)) return;
+      this.seenUnlockKeys.add(payload.dedupeKey);
+    }
     this.unlockQueue.push({ payload, start });
     this.scheduleUnlockRitualPump();
   }
