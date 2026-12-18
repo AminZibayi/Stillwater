@@ -379,6 +379,8 @@ export const STATIC_MESSAGES = {
   guide_row_chime_desktop: m.guide_row_chime_desktop,
   guide_row_lantern: m.guide_row_lantern,
   guide_row_lantern_desktop: m.guide_row_lantern_desktop,
+  guide_row_zoom: m.guide_row_zoom,
+  guide_row_zoom_desktop: m.guide_row_zoom_desktop,
   guide_row_audio: m.guide_row_audio,
   guide_row_audio_desktop: m.guide_row_audio_desktop,
   guide_row_journal: m.guide_row_journal,

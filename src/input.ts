@@ -16,7 +16,10 @@ export type ShortcutAction =
   | 'toggle_journal'
   | 'toggle_wardrobe'
   | 'toggle_help'
-  | 'close_overlays';
+  | 'close_overlays'
+  | 'zoom_in'
+  | 'zoom_out'
+  | 'zoom_reset';
 
 export interface KeyLikeEvent {
   code?: string;
@@ -46,6 +49,73 @@ export const TOUCH_HIT_SCALE = 1.45;
 export const DEFAULT_HIT_SCALE = 1;
 /** Generous base world-space click/tap radius for floating drift bottles. */
 export const BOTTLE_HIT_RADIUS = 30;
+
+/** Allowed camera zoom range (75% to 200%). */
+export const MIN_CAMERA_ZOOM = 0.75;
+export const MAX_CAMERA_ZOOM = 2.0;
+export const DEFAULT_CAMERA_ZOOM = 1.0;
+export const KEYBOARD_ZOOM_STEP = 1.15;
+
+export function clampCameraZoom(zoom: number): number {
+  if (!Number.isFinite(zoom)) return DEFAULT_CAMERA_ZOOM;
+  return Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, zoom));
+}
+
+export function stepCameraZoom(current: number, factor: number): number {
+  const safeCurrent = clampCameraZoom(current);
+  if (!Number.isFinite(factor) || factor <= 0) return safeCurrent;
+  return clampCameraZoom(safeCurrent * factor);
+}
+
+export function computeWheelZoom(current: number, deltaY: number, deltaMode = 0): number {
+  const safeCurrent = clampCameraZoom(current);
+  if (!Number.isFinite(deltaY) || deltaY === 0) return safeCurrent;
+  const pixelDelta = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 120 : deltaY;
+  const clampedDelta = Math.max(-240, Math.min(240, pixelDelta));
+  return clampCameraZoom(safeCurrent * Math.exp(-clampedDelta * 0.0012));
+}
+
+export interface WheelLikeEvent {
+  deltaX?: number;
+  deltaY: number;
+  deltaMode?: number;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+}
+
+export type WheelGestureKind = 'zoom' | 'pan' | 'ignore';
+export type OverlayWheelAction = 'block-browser-zoom' | 'pass-scroll';
+
+/**
+ * Classifies wheel input inside the pond. Vertical scroll (including smooth/fractional
+ * trackpad streams and slight horizontal jitter) zooms; horizontal/primarily horizontal
+ * pans are swallowed so they never trigger browser navigation or camera zoom.
+ */
+export class WheelGestureArbiter {
+  public resolve(e: WheelLikeEvent): WheelGestureKind {
+    const deltaY = e.deltaY;
+    const deltaX = e.deltaX ?? 0;
+    if (!Number.isFinite(deltaY) || !Number.isFinite(deltaX)) return 'ignore';
+    if (deltaY === 0 && deltaX === 0) return 'ignore';
+
+    // Browsers report a trackpad pinch as a wheel event with ctrlKey set.
+    if (e.ctrlKey) return 'zoom';
+
+    const absX = Math.abs(deltaX);
+    const absY = Math.abs(deltaY);
+    if (absY === 0 || absX > absY) return 'pan';
+    return 'zoom';
+  }
+}
+
+/**
+ * While an overlay is open, plain wheel input belongs to the overlay (scrolling),
+ * but browser pinch-zoom chords must still be suppressed so page zoom cannot leak
+ * past the modal and become impossible to undo with in-game gestures.
+ */
+export function resolveOverlayWheelAction(e: WheelLikeEvent): OverlayWheelAction {
+  return e.ctrlKey || e.metaKey ? 'block-browser-zoom' : 'pass-scroll';
+}
 
 const CODE_TO_MOVEMENT: Record<string, MovementKey> = {
   KeyW: 'KeyW',
@@ -77,6 +147,12 @@ const CODE_TO_SHORTCUT: Record<string, ShortcutAction> = {
   KeyH: 'toggle_zen',
   KeyJ: 'toggle_journal',
   KeyE: 'toggle_wardrobe',
+  Equal: 'zoom_in',
+  NumpadAdd: 'zoom_in',
+  Minus: 'zoom_out',
+  NumpadSubtract: 'zoom_out',
+  Digit0: 'zoom_reset',
+  Numpad0: 'zoom_reset',
 };
 
 const KEY_TO_SHORTCUT: Record<string, ShortcutAction> = {
@@ -88,6 +164,10 @@ const KEY_TO_SHORTCUT: Record<string, ShortcutAction> = {
   h: 'toggle_zen',
   j: 'toggle_journal',
   e: 'toggle_wardrobe',
+  '+': 'zoom_in',
+  '=': 'zoom_in',
+  '-': 'zoom_out',
+  '0': 'zoom_reset',
 };
 
 const INPUT_OR_SLIDER_SELECTOR =
@@ -182,6 +262,22 @@ export function resolveShortcutAction(e: KeyLikeEvent): ShortcutAction | null {
   }
 
   return null;
+}
+
+/**
+ * Camera zoom shortcuts stay inert while an overlay owns input, so pressing +, -, or 0
+ * inside a modal never changes the hidden pond camera. Browser page-zoom chords
+ * (Ctrl/Cmd +/-/0) remain a browser-level accessibility escape hatch.
+ */
+export function resolveOverlayShortcutAction(
+  shortcut: ShortcutAction | null,
+  overlayOpen: boolean,
+): ShortcutAction | null {
+  if (!overlayOpen) return shortcut;
+  if (shortcut === 'zoom_in' || shortcut === 'zoom_out' || shortcut === 'zoom_reset') {
+    return null;
+  }
+  return shortcut;
 }
 
 /** Converts the currently pressed movement keys into a normalized 2D steering vector. */

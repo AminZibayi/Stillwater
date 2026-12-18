@@ -31,7 +31,7 @@ uniform vec4 uResolution;   // xy = viewport px, zw = camera world xy
 uniform vec4 uWaterColor;   // rgb 0..1, a = time seconds
 uniform vec4 uDeepColor;    // rgb 0..1, a = waveSpeed
 uniform vec4 uSheenColor;   // rgb 0..1, a = sheenIntensity
-uniform vec4 uParams;       // x = waveScale, y = causticStrength, z = horizonBandY, w = unused
+uniform vec4 uParams;       // x = waveScale, y = causticStrength, z = horizonBandY, w = cameraZoom
 uniform sampler2D uTexture;
 
 float waveField(vec2 p, float t) {
@@ -43,7 +43,8 @@ float waveField(vec2 p, float t) {
 void main(void) {
   vec4 _src = texture(uTexture, vTextureCoord);
   vec2 fragPx = vTextureCoord * uResolution.xy;
-  vec2 worldPos = fragPx + uResolution.zw;
+  float zoom = max(uParams.w, 0.25);
+  vec2 worldPos = (fragPx - uResolution.xy * 0.5) / zoom + uResolution.zw;
   float t = uWaterColor.a * uDeepColor.a;
   float scale = uParams.x;
 
@@ -126,7 +127,8 @@ fn waveField(p: vec2<f32>, t: f32) -> f32 {
 fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let _src = textureSample(uTexture, uSampler, uvIn);
   let fragPx = uvIn * waterUniforms.uResolution.xy;
-  let worldPos = fragPx + waterUniforms.uResolution.zw;
+  let zoom = max(waterUniforms.uParams.w, 0.25);
+  let worldPos = (fragPx - waterUniforms.uResolution.xy * 0.5) / zoom + waterUniforms.uResolution.zw;
   let t = waterUniforms.uWaterColor.a * waterUniforms.uDeepColor.a;
   let scale = waterUniforms.uParams.x;
 
@@ -181,7 +183,7 @@ export class WaterSurfaceFilter extends Filter {
           uWaterColor: { value: new Float32Array([0.09, 0.13, 0.16, 0]), type: 'vec4<f32>' },
           uDeepColor: { value: new Float32Array([0.07, 0.1, 0.13, 0.28]), type: 'vec4<f32>' },
           uSheenColor: { value: new Float32Array([0.67, 0.8, 0.88, 0.14]), type: 'vec4<f32>' },
-          uParams: { value: new Float32Array([1.0, 0.08, 0.08, 0]), type: 'vec4<f32>' },
+          uParams: { value: new Float32Array([1.0, 0.08, 0.08, 1.0]), type: 'vec4<f32>' },
         }),
       },
     });
@@ -196,6 +198,7 @@ export class WaterSurfaceFilter extends Filter {
     waterRgb: RGB,
     deepRgb: RGB,
     params: WaterShaderParams,
+    cameraZoom = 1.0,
   ): void {
     const u = this.resources.waterUniforms.uniforms;
     const res = u.uResolution as Float32Array;
@@ -226,6 +229,6 @@ export class WaterSurfaceFilter extends Filter {
     p[0] = params.waveScale;
     p[1] = params.causticStrength;
     p[2] = params.horizonBandY;
-    p[3] = 0;
+    p[3] = Math.max(0.25, cameraZoom);
   }
 }

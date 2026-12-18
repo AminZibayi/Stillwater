@@ -1,14 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_CAMERA_ZOOM,
   DEFAULT_HIT_SCALE,
   InputState,
+  KEYBOARD_ZOOM_STEP,
+  MAX_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM,
   TOUCH_HIT_SCALE,
+  WheelGestureArbiter,
+  clampCameraZoom,
   computeKeyboardSteerVector,
+  computeWheelZoom,
   getPointerHitScale,
   isButtonActivationTarget,
   isTextInputOrSliderTarget,
   resolveMovementKey,
+  resolveOverlayShortcutAction,
+  resolveOverlayWheelAction,
   resolveShortcutAction,
+  stepCameraZoom,
 } from './input';
 
 describe('resolveMovementKey', () => {
@@ -218,5 +228,87 @@ describe('getPointerHitScale', () => {
     expect(getPointerHitScale('mouse')).toBe(DEFAULT_HIT_SCALE);
     expect(getPointerHitScale('pen')).toBe(DEFAULT_HIT_SCALE);
     expect(getPointerHitScale(undefined)).toBe(DEFAULT_HIT_SCALE);
+  });
+});
+
+describe('camera zoom helpers & shortcuts', () => {
+  it('clamps zoom strictly to 75%-200% and handles invalid values', () => {
+    expect(clampCameraZoom(0.2)).toBe(MIN_CAMERA_ZOOM);
+    expect(clampCameraZoom(0.75)).toBe(0.75);
+    expect(clampCameraZoom(1.4)).toBe(1.4);
+    expect(clampCameraZoom(3.5)).toBe(MAX_CAMERA_ZOOM);
+    expect(clampCameraZoom(Number.NaN)).toBe(DEFAULT_CAMERA_ZOOM);
+  });
+
+  it('steps and wheel-zooms smoothly within bounds', () => {
+    expect(stepCameraZoom(1.0, KEYBOARD_ZOOM_STEP)).toBeCloseTo(1.15, 5);
+    expect(stepCameraZoom(1.9, KEYBOARD_ZOOM_STEP)).toBe(MAX_CAMERA_ZOOM);
+    expect(stepCameraZoom(0.8, 1 / KEYBOARD_ZOOM_STEP)).toBe(MIN_CAMERA_ZOOM);
+    expect(computeWheelZoom(1.0, -120)).toBeGreaterThan(1.0);
+    expect(computeWheelZoom(1.0, 120)).toBeLessThan(1.0);
+    expect(computeWheelZoom(2.0, -200)).toBe(MAX_CAMERA_ZOOM);
+    expect(computeWheelZoom(0.75, 200)).toBe(MIN_CAMERA_ZOOM);
+  });
+
+  it('maps keyboard zoom shortcuts (+/-/0)', () => {
+    expect(resolveShortcutAction({ code: 'Equal', key: '=' })).toBe('zoom_in');
+    expect(resolveShortcutAction({ code: 'NumpadAdd', key: '+' })).toBe('zoom_in');
+    expect(resolveShortcutAction({ code: 'Minus', key: '-' })).toBe('zoom_out');
+    expect(resolveShortcutAction({ code: 'NumpadSubtract', key: '-' })).toBe('zoom_out');
+    expect(resolveShortcutAction({ code: 'Digit0', key: '0' })).toBe('zoom_reset');
+    expect(resolveShortcutAction({ code: 'Numpad0', key: '0' })).toBe('zoom_reset');
+  });
+
+  it('keeps browser page-zoom chords (Ctrl/Cmd +/-/0) untouched as an accessibility escape hatch', () => {
+    expect(resolveShortcutAction({ code: 'Equal', key: '=', ctrlKey: true })).toBeNull();
+    expect(resolveShortcutAction({ code: 'Minus', key: '-', metaKey: true })).toBeNull();
+    expect(resolveShortcutAction({ code: 'Digit0', key: '0', ctrlKey: true })).toBeNull();
+  });
+
+  it('suppresses camera zoom shortcuts while an overlay is open', () => {
+    expect(resolveOverlayShortcutAction('zoom_in', true)).toBeNull();
+    expect(resolveOverlayShortcutAction('zoom_out', true)).toBeNull();
+    expect(resolveOverlayShortcutAction('zoom_reset', true)).toBeNull();
+    expect(resolveOverlayShortcutAction('zoom_in', false)).toBe('zoom_in');
+    expect(resolveOverlayShortcutAction('close_overlays', true)).toBe('close_overlays');
+    expect(resolveOverlayShortcutAction('toggle_journal', true)).toBe('toggle_journal');
+    expect(resolveOverlayShortcutAction(null, true)).toBeNull();
+  });
+});
+
+describe('resolveOverlayWheelAction', () => {
+  it('lets plain wheel scroll an open overlay while blocking browser pinch zoom', () => {
+    expect(resolveOverlayWheelAction({ deltaY: 48 })).toBe('pass-scroll');
+    expect(resolveOverlayWheelAction({ deltaY: -100, deltaX: 20 })).toBe('pass-scroll');
+    expect(resolveOverlayWheelAction({ deltaY: -8, ctrlKey: true })).toBe('block-browser-zoom');
+    expect(resolveOverlayWheelAction({ deltaY: -8, metaKey: true })).toBe('block-browser-zoom');
+  });
+});
+
+describe('WheelGestureArbiter', () => {
+  it('zooms for vertical mouse-wheel and trackpad scroll input', () => {
+    const arbiter = new WheelGestureArbiter();
+    expect(arbiter.resolve({ deltaY: -100, deltaMode: 0 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: 120, deltaMode: 0 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: 3, deltaMode: 1 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: -6.5, deltaX: 0 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: 12.5, deltaX: 1.2 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: 24, deltaX: 0 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: 64, deltaX: 0 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: -6.5, deltaX: 1, ctrlKey: true })).toBe('zoom');
+  });
+
+  it('swallows horizontal and primarily horizontal pan gestures', () => {
+    const arbiter = new WheelGestureArbiter();
+    expect(arbiter.resolve({ deltaX: 24, deltaY: 0 })).toBe('pan');
+    expect(arbiter.resolve({ deltaX: -18, deltaY: 8 })).toBe('pan');
+    expect(arbiter.resolve({ deltaX: 3, deltaY: 0, deltaMode: 1 })).toBe('pan');
+  });
+
+  it('ignores empty and non-finite wheel events', () => {
+    const arbiter = new WheelGestureArbiter();
+    expect(arbiter.resolve({ deltaX: 0, deltaY: 0 })).toBe('ignore');
+    expect(arbiter.resolve({ deltaX: Number.NaN, deltaY: 100 })).toBe('ignore');
+    expect(arbiter.resolve({ deltaX: 0, deltaY: Number.POSITIVE_INFINITY })).toBe('ignore');
   });
 });

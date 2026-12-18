@@ -460,7 +460,7 @@ export class MissionController {
     }
 
     const addedComplete = addUnique(save.bottlesCompleted, bottleId);
-    addUnique(save.journalStamps, bottleId);
+    const addedStamp = addUnique(save.journalStamps, bottleId);
 
     if (
       save.activeBottleId === bottleId ||
@@ -470,7 +470,7 @@ export class MissionController {
         save.bottlesFound.find((id) => !save.bottlesCompleted.includes(id)) ?? null;
     }
 
-    if (addedComplete) {
+    if (addedComplete && addedStamp) {
       result.completedBottles.push(bottleId);
     }
     result.unlockedChimes.push(...evaluateChimeUnlocks(save));

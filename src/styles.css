@@ -101,6 +101,7 @@ body,
 
 .hud-hidden .hud-top,
 .hud-hidden .hud-bottom,
+.hud-hidden .zoom-whisper,
 .hud-hidden .first-hint,
 .hud-hidden .discovery-banner {
   opacity: 0 !important;
@@ -369,6 +370,8 @@ body,
   max-height: calc(100vh - 102px);
   max-height: calc(100dvh - 102px - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 18px 20px;
   background: linear-gradient(180deg, rgba(16, 24, 31, 0.84) 0%, rgba(13, 19, 25, 0.76) 100%);
   border-top: 1px solid rgba(238, 236, 226, 0.28);
@@ -776,6 +779,27 @@ body,
   background: linear-gradient(90deg, rgba(243, 239, 230, 0.85), transparent);
 }
 
+.zoom-whisper {
+  position: fixed;
+  bottom: max(58px, calc(50px + env(safe-area-inset-bottom, 0px)));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  pointer-events: none;
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: rgba(240, 236, 226, 0.78);
+  text-shadow: 0 1px 10px rgba(8, 12, 16, 0.75);
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.zoom-whisper.visible {
+  opacity: 1;
+}
+
 .first-hint {
   position: fixed;
   bottom: max(28px, calc(20px + env(safe-area-inset-bottom, 0px)));
@@ -911,6 +935,8 @@ body,
 
 .wardrobe-scroll {
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1074,6 +1100,7 @@ body,
   inset: 0;
   background: rgba(6, 10, 14, 0.48);
   backdrop-filter: blur(2px);
+  touch-action: none;
   z-index: 25;
   display: none;
 }
@@ -1095,6 +1122,8 @@ body,
   border: 1px solid rgba(238, 236, 226, 0.22);
   border-radius: 4px;
   box-shadow: 0 24px 60px rgba(4, 8, 12, 0.72);
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   z-index: 26;
   display: none;
   flex-direction: column;
@@ -1151,6 +1180,8 @@ body,
 
 .journal-body {
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   flex: 1;
   padding-right: 4px;
 }
@@ -1748,6 +1779,7 @@ body,
   visibility: hidden;
   pointer-events: none;
   cursor: pointer;
+  touch-action: pan-y;
   transition: opacity 380ms ease, visibility 380ms ease;
 }
 
@@ -1790,6 +1822,8 @@ body,
   max-height: min(82vh, 640px);
   max-height: min(82dvh, 640px);
   overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 40px 36px 56px;
   color: var(--letter-ink, #231b15);
   background-color: transparent;

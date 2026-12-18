@@ -85,6 +85,100 @@ export function resolveChunkTopology(cx: number, cz: number): ChunkTopology {
   };
 }
 
+export interface ChunkRange {
+  minCx: number;
+  maxCx: number;
+  minCz: number;
+  maxCz: number;
+}
+
+export interface ChunkStreamWindow {
+  load: ChunkRange;
+  keep: ChunkRange;
+}
+
+export interface ChunkStreamView {
+  camX: number;
+  camZ: number;
+  viewW: number;
+  viewH: number;
+  zoom: number;
+}
+
+const CHUNK_STREAM_VIEW_MARGIN = 180;
+const CHUNK_STREAM_KEEP_MARGIN = 420;
+const CHUNK_STREAM_MIN_ZOOM = 0.25;
+
+/**
+ * Converts the zoomed camera viewport into render-space chunk bounds.
+ * `load` includes preload overscan; `keep` adds extra hysteresis before unloading.
+ */
+export function computeChunkStreamWindow(
+  camX: number,
+  camZ: number,
+  viewW: number,
+  viewH: number,
+  zoom: number,
+): ChunkStreamWindow {
+  const safeZoom = Number.isFinite(zoom) ? Math.max(CHUNK_STREAM_MIN_ZOOM, zoom) : 1;
+  const safeW = Number.isFinite(viewW) ? Math.max(0, viewW) : 0;
+  const safeH = Number.isFinite(viewH) ? Math.max(0, viewH) : 0;
+  const worldHalfW = safeW / (2 * safeZoom);
+  const worldHalfZ = safeH / (2 * safeZoom * ISO_SQUASH);
+  const toRange = (halfW: number, halfZ: number): ChunkRange => ({
+    minCx: Math.floor((camX - halfW) / CHUNK_SIZE),
+    maxCx: Math.floor((camX + halfW) / CHUNK_SIZE),
+    minCz: Math.floor((camZ - halfZ) / CHUNK_SIZE),
+    maxCz: Math.floor((camZ + halfZ) / CHUNK_SIZE),
+  });
+  return {
+    load: toRange(
+      worldHalfW + CHUNK_STREAM_VIEW_MARGIN,
+      worldHalfZ + CHUNK_STREAM_VIEW_MARGIN,
+    ),
+    keep: toRange(
+      worldHalfW + CHUNK_STREAM_KEEP_MARGIN,
+      worldHalfZ + CHUNK_STREAM_KEEP_MARGIN,
+    ),
+  };
+}
+
+/**
+ * Unions the zoomed viewport stream window with the legacy boat-centric rings:
+ * a 3x3 load neighborhood and a +/-2 chunk retention margin.
+ */
+export function computeChunkCoverage(
+  boatX: number,
+  boatZ: number,
+  streamView?: ChunkStreamView,
+): ChunkStreamWindow {
+  const pcx = Math.floor(boatX / CHUNK_SIZE);
+  const pcz = Math.floor(boatZ / CHUNK_SIZE);
+  const viewWindow = streamView
+    ? computeChunkStreamWindow(
+        streamView.camX,
+        streamView.camZ,
+        streamView.viewW,
+        streamView.viewH,
+        streamView.zoom,
+      )
+    : null;
+  return {
+    load: {
+      minCx: Math.min(pcx - 1, viewWindow?.load.minCx ?? pcx - 1),
+      maxCx: Math.max(pcx + 1, viewWindow?.load.maxCx ?? pcx + 1),
+      minCz: Math.min(pcz - 1, viewWindow?.load.minCz ?? pcz - 1),
+      maxCz: Math.max(pcz + 1, viewWindow?.load.maxCz ?? pcz + 1),
+    },
+    keep: {
+      minCx: Math.min(pcx - 2, viewWindow?.keep.minCx ?? pcx - 2),
+      maxCx: Math.max(pcx + 2, viewWindow?.keep.maxCx ?? pcx + 2),
+      minCz: Math.min(pcz - 2, viewWindow?.keep.minCz ?? pcz - 2),
+      maxCz: Math.max(pcz + 2, viewWindow?.keep.maxCz ?? pcz + 2),
+    },
+  };
+}
+
 export const SIGNATURE_PROP_PHYSICS: Record<
   SignaturePropType,
   {
@@ -1464,30 +1558,38 @@ export class PondWorld {
     rapier: typeof RAPIER | null,
     physicsWorld: RAPIER.World | null,
     onDiscoverArea: (biomeId: BiomeId) => void,
+    streamView?: ChunkStreamView,
   ): void {
     const pcx = Math.floor(boatX / CHUNK_SIZE);
     const pcz = Math.floor(boatZ / CHUNK_SIZE);
+    const { load, keep } = computeChunkCoverage(boatX, boatZ, streamView);
 
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const cx = pcx + dx;
-        const cz = pcz + dz;
+    // Keep the existing 3x3 boat neighborhood and expand to cover the zoomed viewport.
+    for (let cz = load.minCz; cz <= load.maxCz; cz++) {
+      for (let cx = load.minCx; cx <= load.maxCx; cx++) {
         const topo = resolveChunkTopology(cx, cz);
         if (!this.chunks.has(topo.renderKey)) {
           const ch = this.generateChunk(topo, rapier, physicsWorld);
           this.chunks.set(topo.renderKey, ch);
         }
-        if (dx === 0 && dz === 0 && !this.discovered.has(topo.canonKey)) {
-          this.discovered.add(topo.canonKey);
-          const ch = this.chunks.get(topo.renderKey);
-          if (ch) onDiscoverArea(ch.biomeId);
-        }
       }
     }
 
-    // Unload distant chunks beyond 2 rings to keep memory & Rapier bodies bounded
+    const boatTopo = resolveChunkTopology(pcx, pcz);
+    if (!this.discovered.has(boatTopo.canonKey)) {
+      this.discovered.add(boatTopo.canonKey);
+      const ch = this.chunks.get(boatTopo.renderKey);
+      if (ch) onDiscoverArea(ch.biomeId);
+    }
+
+    // Retain the existing 2-ring boat history plus viewport hysteresis before unloading.
     for (const [key, ch] of this.chunks.entries()) {
-      if (Math.abs(ch.cx - pcx) > 2 || Math.abs(ch.cz - pcz) > 2) {
+      if (
+        ch.cx < keep.minCx ||
+        ch.cx > keep.maxCx ||
+        ch.cz < keep.minCz ||
+        ch.cz > keep.maxCz
+      ) {
         this.unloadChunk(ch, physicsWorld);
         this.chunks.delete(key);
       }
@@ -2285,16 +2387,20 @@ export class PondWorld {
     fishVisibilityMul = 1.0,
     fishBreachFreqMul = 1.0,
     motorActive = false,
+    cameraZoom = 1.0,
   ): void {
+    const safeZoom = Math.max(0.25, cameraZoom);
+    const worldViewW = viewW / safeZoom;
+    const worldViewH = viewH / safeZoom;
     const alertMul = motorActive ? 2.2 : 1.0;
-    const cullX = viewW * 0.65 + 160;
-    const cullZ = (viewH * 0.65) / ISO_SQUASH + 200;
+    const cullX = worldViewW * 0.65 + 160;
+    const cullZ = (worldViewH * 0.65) / ISO_SQUASH + 200;
     const isVisible = (wx: number, wz: number): boolean =>
       Math.abs(wx - camX) < cullX && Math.abs(wz - camZ) < cullZ;
 
     // 1. Parallax upper horizon shoreline + delicate hand-drawn water strokes
     this.renderHorizon(nowSec, horizonCamX, viewW, palette);
-    this.renderWaterStrokes(nowSec, camX, camZ, viewW, viewH, palette);
+    this.renderWaterStrokes(nowSec, camX, camZ, worldViewW, worldViewH, palette);
 
     // 2. Surface layer (readable underwater fish silhouettes + tiny drifting leaves)
     const sg = this.surfaceGfx;

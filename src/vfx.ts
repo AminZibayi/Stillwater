@@ -1,4 +1,12 @@
-import { Container, Graphics, Particle, ParticleContainer, Sprite, type Texture } from 'pixi.js';
+import {
+  Container,
+  Graphics,
+  Particle,
+  ParticleContainer,
+  Sprite,
+  Text,
+  type Texture,
+} from 'pixi.js';
 import { toroidalDeltaX, toroidalDeltaZ } from './biomes';
 import { clamp, lerp } from './rowing';
 import { createRadialGlowTexture, loadGoldenLineArtStampTexture } from './textures';
@@ -121,6 +129,22 @@ interface WaterStampReflection {
   onHandoff: (wx: number, wz: number) => void;
 }
 
+interface WaterHeadphoneCue {
+  wx: number;
+  wz: number;
+  age: number;
+  delay: number;
+  fadeIn: number;
+  hold: number;
+  fadeOut: number;
+  tint: number;
+  reducedMotion: boolean;
+  container: Container;
+  glowSprite: Sprite;
+  iconGfx: Graphics;
+  labelText: Text;
+}
+
 interface ScreenJournalMote {
   sprite: Sprite;
   startX: number;
@@ -165,6 +189,7 @@ export class PondVfx {
   private readonly ripples: Ripple[] = [];
   private readonly softRings: SoftWaterRing[] = [];
   private readonly waterStampReflections: WaterStampReflection[] = [];
+  private waterHeadphoneCue: WaterHeadphoneCue | null = null;
   private readonly screenMotes: ScreenJournalMote[] = [];
   private readonly droplets: Droplet[] = [];
   private readonly eddies: Eddy[] = [];
@@ -266,7 +291,7 @@ export class PondVfx {
   /** Adds a stamp-shaped golden reflection beneath the boat, then hands it to the HUD. */
   public spawnWaterStampReflection(
     id: string,
-    assetPath: string,
+    assetPath: string | null | undefined,
     wx: number,
     wz: number,
     tint: number,
@@ -299,17 +324,19 @@ export class PondVfx {
       handoffFired: false,
       onHandoff,
     };
-    void loadGoldenLineArtStampTexture(assetPath)
-      .then((tex) => {
-        if (tex && this.waterStampReflections.includes(reflection)) {
-          sprite.texture = tex;
-          sprite.tint = 0xffffff;
-          reflection.sized = false;
-        }
-      })
-      .catch(() => {
-        // Missing stamp art degrades to the golden ring alone; ritual timing is unaffected.
-      });
+    if (assetPath) {
+      void loadGoldenLineArtStampTexture(assetPath)
+        .then((tex) => {
+          if (tex && this.waterStampReflections.includes(reflection)) {
+            sprite.texture = tex;
+            sprite.tint = 0xffffff;
+            reflection.sized = false;
+          }
+        })
+        .catch(() => {
+          // Missing stamp art degrades to the golden ring alone; ritual timing is unaffected.
+        });
+    }
     this.waterStampReflections.push(reflection);
     while (this.waterStampReflections.length > 4) {
       const oldest = this.waterStampReflections.shift();
@@ -319,6 +346,95 @@ export class PondVfx {
         oldest.sprite.destroy();
       }
     }
+  }
+
+  /**
+   * Blooms an animated diegetic headphone suggestion directly on the pond surface at game start:
+   * luminous hand-drawn headphones, pulsing spatial sound-wave arcs, concentric water ripples,
+   * and italic serif water-light text that dissolves peacefully into the pond.
+   */
+  public spawnWaterHeadphoneCue(wx: number, wz: number, label: string, tint = 0xf4d896): void {
+    this.destroyWaterHeadphoneCue();
+    const container = new Container();
+    const glowSprite = new Sprite(this.glowTex);
+    glowSprite.anchor.set(0.5);
+    glowSprite.blendMode = 'screen';
+    glowSprite.tint = tint;
+    glowSprite.alpha = 0;
+
+    const iconGfx = new Graphics();
+    iconGfx.blendMode = 'screen';
+
+    const labelText = new Text({
+      text: label,
+      style: {
+        fontFamily: 'Newsreader, Georgia, serif',
+        fontStyle: 'italic',
+        fontSize: 15,
+        fill: 0xf4e7c6,
+        letterSpacing: 0.7,
+        dropShadow: {
+          alpha: 0.55,
+          angle: Math.PI / 2,
+          blur: 6,
+          color: 0x0b131a,
+          distance: 1,
+        },
+      },
+    });
+    labelText.anchor.set(0.5);
+    labelText.position.set(0, 34);
+    labelText.alpha = 0;
+
+    container.addChild(glowSprite, iconGfx, labelText);
+    this.waterStampLayer.addChild(container);
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    this.waterHeadphoneCue = {
+      wx,
+      wz,
+      age: 0,
+      delay: 0.4,
+      fadeIn: 0.95,
+      hold: 7.6,
+      fadeOut: 1.6,
+      tint,
+      reducedMotion,
+      container,
+      glowSprite,
+      iconGfx,
+      labelText,
+    };
+  }
+
+  /** Gently nudges the water headphone cue toward its dissolve once it has been seen. */
+  public dismissWaterHeadphoneCue(): void {
+    const cue = this.waterHeadphoneCue;
+    if (!cue) return;
+    const minVisibleAge = cue.delay + cue.fadeIn + 2.2;
+    const fadeStart = cue.delay + cue.fadeIn + cue.hold;
+    if (cue.age < fadeStart) {
+      cue.hold = Math.max(2.2, cue.age - cue.delay - cue.fadeIn + 0.6);
+      if (cue.age < minVisibleAge) {
+        cue.hold = 2.2;
+      }
+    }
+  }
+
+  public isWaterHeadphoneCueActive(): boolean {
+    return this.waterHeadphoneCue !== null;
+  }
+
+  private destroyWaterHeadphoneCue(): void {
+    const cue = this.waterHeadphoneCue;
+    if (!cue) return;
+    this.waterStampLayer.removeChild(cue.container);
+    cue.container.destroy({ children: true });
+    this.waterHeadphoneCue = null;
   }
 
   /**
@@ -522,6 +638,10 @@ export class PondVfx {
       stamp.wx += shiftX;
       stamp.wz += shiftZ;
     }
+    if (this.waterHeadphoneCue) {
+      this.waterHeadphoneCue.wx += shiftX;
+      this.waterHeadphoneCue.wz += shiftZ;
+    }
     for (const sr of this.softRings) {
       sr.x += shiftX;
       sr.z += shiftZ;
@@ -562,7 +682,11 @@ export class PondVfx {
     palette: PondPalette,
     onRaindropPlink?: (wx: number, wz: number) => void,
     fireflyTarget?: { x: number; z: number } | null,
+    cameraZoom = 1.0,
   ): void {
+    const safeZoom = Math.max(0.25, cameraZoom);
+    const worldViewW = viewW / safeZoom;
+    const worldViewH = viewH / safeZoom;
     const speed = Math.hypot(boatVx, boatVz);
     const wakeHex = rgbToHex(palette.wake);
     const rippleHex = rgbToHex(palette.ripple);
@@ -655,6 +779,137 @@ export class PondVfx {
       if (!stamp.handoffFired && stamp.age >= 2.8) {
         stamp.handoffFired = true;
         stamp.onHandoff(stamp.wx, stamp.wz);
+      }
+    }
+
+    if (this.waterHeadphoneCue) {
+      const cue = this.waterHeadphoneCue;
+      cue.age += dt;
+      const totalLife = cue.delay + cue.fadeIn + cue.hold + cue.fadeOut;
+      if (cue.age >= totalLife) {
+        this.destroyWaterHeadphoneCue();
+      } else {
+        const activeAge = Math.max(0, cue.age - cue.delay);
+        const fadeInP = clamp(activeAge / cue.fadeIn, 0, 1);
+        const bloom = 1 - (1 - fadeInP) ** 3;
+        const fadeOutStart = cue.fadeIn + cue.hold;
+        const fadeOutP = clamp((activeAge - fadeOutStart) / cue.fadeOut, 0, 1);
+        const dissolve = 1 - fadeOutP * fadeOutP;
+        const envelope = activeAge > 0 ? Math.min(bloom, dissolve) : 0;
+
+        const iso = worldToIso(cue.wx, cue.wz);
+        const shimmer = cue.reducedMotion ? 0.94 : 0.86 + Math.sin(activeAge * 2.5) * 0.14;
+        const bobY = cue.reducedMotion ? 0 : Math.sin(activeAge * 1.45) * 1.8;
+        const waveSkew = cue.reducedMotion ? 0 : Math.sin(activeAge * 1.75) * 0.03;
+
+        cue.container.position.set(iso.x, iso.y + bobY);
+
+        // Soft warm water-surface lantern glow beneath the emblem
+        cue.glowSprite.position.set(0, 4);
+        const glowPulse = cue.reducedMotion ? 1 : 1 + Math.sin(activeAge * 1.9) * 0.07;
+        cue.glowSprite.scale.set(
+          3.4 * glowPulse * (0.85 + 0.15 * bloom),
+          3.4 * ISO_SQUASH * glowPulse * (0.85 + 0.15 * bloom),
+        );
+        cue.glowSprite.alpha = 0.28 * envelope * shimmer;
+
+        // Procedural luminous golden headphones + animated spatial sound-wave arcs on the water
+        const ig = cue.iconGfx;
+        ig.clear();
+        ig.scale.set(1, ISO_SQUASH * 1.18);
+        ig.skew.x = waveSkew;
+
+        if (envelope > 0.005) {
+          const strokeAlpha = 0.82 * envelope * shimmer;
+          const haloAlpha = 0.2 * envelope * shimmer;
+
+          // Soft outer bloom on arched headband
+          // (beginPath isolates each arc: PixiJS v8 stroke() leaves an implicit moveTo at the
+          // previous end point, which would otherwise draw a straight bridge to the next arc.)
+          ig.beginPath();
+          ig.arc(0, 3, 21, Math.PI * 1.06, Math.PI * 1.94).stroke({
+            width: 4.8,
+            color: cue.tint,
+            alpha: haloAlpha,
+            cap: 'round',
+          });
+          // Crisp luminous headband arch
+          ig.beginPath();
+          ig.arc(0, 3, 21, Math.PI * 1.06, Math.PI * 1.94).stroke({
+            width: 2.1,
+            color: 0xf7e8c4,
+            alpha: strokeAlpha,
+            cap: 'round',
+          });
+          // Delicate inner headband highlight
+          ig.beginPath();
+          ig.arc(0, 3, 17.5, Math.PI * 1.18, Math.PI * 1.82).stroke({
+            width: 1.05,
+            color: cue.tint,
+            alpha: strokeAlpha * 0.55,
+            cap: 'round',
+          });
+
+          // Left & right cushioned earcups
+          ig.roundRect(-25.5, 0, 8.2, 16.5, 4.1)
+            .fill({ color: cue.tint, alpha: 0.14 * envelope * shimmer })
+            .stroke({ width: 1.85, color: 0xf7e8c4, alpha: strokeAlpha });
+          ig.roundRect(17.3, 0, 8.2, 16.5, 4.1)
+            .fill({ color: cue.tint, alpha: 0.14 * envelope * shimmer })
+            .stroke({ width: 1.85, color: 0xf7e8c4, alpha: strokeAlpha });
+
+          // Inner earcup cushion seams (separate strokes so no bridge is drawn between them)
+          ig.moveTo(-19.5, 3.2)
+            .lineTo(-19.5, 13.3)
+            .stroke({ width: 1.1, color: cue.tint, alpha: strokeAlpha * 0.6, cap: 'round' });
+          ig.moveTo(19.5, 3.2)
+            .lineTo(19.5, 13.3)
+            .stroke({ width: 1.1, color: cue.tint, alpha: strokeAlpha * 0.6, cap: 'round' });
+
+          // Animated spatial audio wave arcs radiating softly from both earcups
+          for (let w = 0; w < 2; w++) {
+            const wavePhase = cue.reducedMotion ? 0.4 + w * 0.35 : (activeAge * 0.52 + w * 0.5) % 1;
+            const waveAlpha = Math.sin(wavePhase * Math.PI) * 0.62 * envelope;
+            const waveR = 11 + wavePhase * 18;
+            if (waveAlpha > 0.01) {
+              // Left radiating arc
+              ig.beginPath();
+              ig.arc(-22, 8.2, waveR, Math.PI * 0.74, Math.PI * 1.26).stroke({
+                width: 1.35 - wavePhase * 0.5,
+                color: cue.tint,
+                alpha: waveAlpha,
+                cap: 'round',
+              });
+              // Right radiating arc
+              ig.beginPath();
+              ig.arc(22, 8.2, waveR, -Math.PI * 0.26, Math.PI * 0.26).stroke({
+                width: 1.35 - wavePhase * 0.5,
+                color: cue.tint,
+                alpha: waveAlpha,
+                cap: 'round',
+              });
+            }
+          }
+
+          // Concentric soft water ripples expanding around the cue on the pond surface
+          for (let ring = 0; ring < 2; ring++) {
+            const rp = cue.reducedMotion ? 0.45 : (activeAge * 0.38 + ring * 0.5) % 1;
+            const rEase = 1 - (1 - rp) ** 2;
+            const radius = 30 + rEase * 72;
+            const rAlpha = (1 - rp) * 0.28 * envelope;
+            if (rAlpha > 0.008) {
+              this.waterStampGfx.ellipse(iso.x, iso.y + 4, radius, radius * ISO_SQUASH).stroke({
+                width: 1.15 - rp * 0.55,
+                color: cue.tint,
+                alpha: rAlpha,
+              });
+            }
+          }
+        }
+
+        // Delicate italic serif suggestion text resting on the water below the emblem
+        cue.labelText.skew.x = waveSkew * 0.65;
+        cue.labelText.alpha = 0.78 * envelope * shimmer;
       }
     }
 
@@ -850,16 +1105,16 @@ export class PondVfx {
       // World-space concentric surface impact rings across visible pond
       this.rainRingTimer -= dt;
       if (this.rainRingTimer <= 0) {
-        const rx = camX + (Math.random() - 0.5) * viewW * 0.95;
-        const rz = camZ + (Math.random() - 0.5) * (viewH / ISO_SQUASH) * 0.9;
+        const rx = camX + (Math.random() - 0.5) * worldViewW * 0.95;
+        const rz = camZ + (Math.random() - 0.5) * (worldViewH / ISO_SQUASH) * 0.9;
         this.spawnRipple(rx, rz, 14 + Math.random() * 10, 0.72 + Math.random() * 0.35, 0.85, 0.34);
         this.rainRingTimer = 0.055;
       }
 
       this.rainPlinkTimer -= dt;
       if (this.rainPlinkTimer <= 0) {
-        const px = camX + (Math.random() - 0.5) * viewW * 0.7;
-        const pz = camZ + (Math.random() - 0.5) * (viewH / ISO_SQUASH) * 0.7;
+        const px = camX + (Math.random() - 0.5) * worldViewW * 0.7;
+        const pz = camZ + (Math.random() - 0.5) * (worldViewH / ISO_SQUASH) * 0.7;
         onRaindropPlink?.(px, pz);
         this.rainPlinkTimer = 0.28 + Math.random() * 0.34;
       }

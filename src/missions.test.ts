@@ -165,6 +165,18 @@ describe('MissionController — Spatial Rituals & Drift-Bottle Stories', () => {
     expect(lateFind.activeBottleId).toBe('bottle_03_stones');
     controller.completeBottle(save, 'bottle_03_stones');
     expect(save.unlockedChimes).toContain('bamboo_chime');
+
+    // Re-completing an already-earned bottle never awards the stamp a second time
+    const repeat = controller.completeBottle(save, 'bottle_01_flute');
+    expect(repeat.completedBottles).toEqual([]);
+    expect(save.journalStamps.filter((id) => id === 'bottle_01_flute')).toHaveLength(1);
+
+    // Pre-existing stamp in journalStamps does not re-emit completedBottles on sync
+    save.journalStamps.push('bottle_04_curtain');
+    const preStamped = controller.completeBottle(save, 'bottle_04_curtain');
+    expect(preStamped.completedBottles).toEqual([]);
+    expect(save.bottlesCompleted).toContain('bottle_04_curtain');
+    expect(save.journalStamps.filter((id) => id === 'bottle_04_curtain')).toHaveLength(1);
   });
 
   it('completes Harmonic Lantern Chain within 60s grace window and bottle_02_bells in Lantern Cove', () => {
