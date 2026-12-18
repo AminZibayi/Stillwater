@@ -34,6 +34,7 @@ import {
   DEFAULT_CAMERA_ZOOM,
   InputState,
   KEYBOARD_ZOOM_STEP,
+  WheelGestureArbiter,
   clampCameraZoom,
   computeWheelZoom,
   getPointerHitScale,
@@ -677,12 +678,56 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  app.canvas.addEventListener(
+  const wheelGestures = new WheelGestureArbiter();
+  window.addEventListener(
     'wheel',
+    (e) => {
+      if (hud.isOverlayOpen()) {
+        wheelGestures.reset();
+        return;
+      }
+      const gesture = wheelGestures.resolve(e, performance.now());
+      if (gesture === 'ignore') return;
+      if (gesture === 'pan') {
+        // Swallow trackpad pan so it neither zooms nor triggers browser back/overscroll.
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+      e.preventDefault();
+      setTargetZoom(computeWheelZoom(targetZoom, e.deltaY, e.deltaMode));
+    },
+    { passive: false },
+  );
+
+  // Safari reports trackpad pinch through proprietary GestureEvents instead of ctrl+wheel.
+  let gestureStartZoom = DEFAULT_CAMERA_ZOOM;
+  window.addEventListener(
+    'gesturestart',
     (e) => {
       if (hud.isOverlayOpen()) return;
       e.preventDefault();
-      setTargetZoom(computeWheelZoom(targetZoom, e.deltaY, e.deltaMode));
+      wheelGestures.reset();
+      gestureStartZoom = targetZoom;
+    },
+    { passive: false },
+  );
+  window.addEventListener(
+    'gesturechange',
+    (e) => {
+      if (hud.isOverlayOpen()) return;
+      e.preventDefault();
+      const scale = (e as Event & { scale?: number }).scale;
+      if (typeof scale === 'number' && Number.isFinite(scale) && scale > 0) {
+        setTargetZoom(clampCameraZoom(gestureStartZoom * scale));
+      }
+    },
+    { passive: false },
+  );
+  window.addEventListener(
+    'gestureend',
+    (e) => {
+      if (hud.isOverlayOpen()) return;
+      e.preventDefault();
     },
     { passive: false },
   );

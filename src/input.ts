@@ -75,6 +75,60 @@ export function computeWheelZoom(current: number, deltaY: number, deltaMode = 0)
   return clampCameraZoom(safeCurrent * Math.exp(-clampedDelta * 0.0012));
 }
 
+export interface WheelLikeEvent {
+  deltaX?: number;
+  deltaY: number;
+  deltaMode?: number;
+  ctrlKey?: boolean;
+}
+
+export type WheelGestureKind = 'zoom' | 'pan' | 'ignore';
+
+/**
+ * Separates explicit zoom gestures (trackpad pinch and discrete mouse-wheel notches) from
+ * continuous trackpad pan/scroll streams, so two-finger panning never changes camera zoom.
+ */
+export class WheelGestureArbiter {
+  private panStreamUntil = 0;
+
+  public resolve(e: WheelLikeEvent, nowMs = 0): WheelGestureKind {
+    const deltaY = e.deltaY;
+    const deltaX = e.deltaX ?? 0;
+    if (!Number.isFinite(deltaY) || !Number.isFinite(deltaX)) return 'ignore';
+    if (deltaY === 0 && deltaX === 0) return 'ignore';
+
+    // Browsers report a trackpad pinch as a wheel event with ctrlKey set.
+    if (e.ctrlKey) {
+      this.panStreamUntil = 0;
+      return 'zoom';
+    }
+
+    const deltaMode = e.deltaMode ?? 0;
+    if (deltaMode !== 0) {
+      this.panStreamUntil = 0;
+      return 'zoom';
+    }
+
+    const absX = Math.abs(deltaX);
+    const absY = Math.abs(deltaY);
+    const inPanStream = nowMs < this.panStreamUntil;
+    const looksLikePan =
+      inPanStream || absX > 0.5 || (absY > 0 && (absY < 40 || !Number.isInteger(deltaY)));
+
+    if (looksLikePan) {
+      this.panStreamUntil = nowMs + 140;
+      return 'pan';
+    }
+
+    this.panStreamUntil = 0;
+    return 'zoom';
+  }
+
+  public reset(): void {
+    this.panStreamUntil = 0;
+  }
+}
+
 const CODE_TO_MOVEMENT: Record<string, MovementKey> = {
   KeyW: 'KeyW',
   KeyA: 'KeyA',
