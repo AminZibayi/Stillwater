@@ -1199,13 +1199,26 @@ async function bootstrap(): Promise<void> {
     audio.setRainBaffle(lens.willowRainBaffle);
     audio.setBiomeAudio(biome.id);
 
-    // Stream bounded 8x8 toroidal pond chunks & update per-entity Z-sorted world + horizon bank
-    world.ensureChunks(boat.x, boat.z, RAPIER, physicsWorld, () => {
-      for (const k of world.discovered) {
-        addUnique(save.discoveredChunks, k);
-      }
-      persistNow();
-    });
+    // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world + horizon bank
+    world.ensureChunks(
+      boat.x,
+      boat.z,
+      RAPIER,
+      physicsWorld,
+      () => {
+        for (const k of world.discovered) {
+          addUnique(save.discoveredChunks, k);
+        }
+        persistNow();
+      },
+      {
+        camX,
+        camZ,
+        viewW: app.screen.width,
+        viewH: app.screen.height,
+        zoom: Math.min(camZoom, targetZoom),
+      },
+    );
 
     world.updateAndRender(
       dt,
