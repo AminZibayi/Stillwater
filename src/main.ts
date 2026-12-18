@@ -574,6 +574,12 @@ async function bootstrap(): Promise<void> {
   hud.updateBiomeLabel(getBiomeName(getBiomeAtWorld(boat.x, boat.z).id));
   hud.syncSaveView(save);
   hud.setAudioActive(true);
+  vfx.spawnWaterHeadphoneCue(
+    boat.x,
+    boat.z + 175,
+    m.hud_headphone_water_hint(),
+    rgbToHex(palette.lanternGlow),
+  );
   void audio.startByDefault().then((on) => {
     hud.setAudioActive(on);
   });

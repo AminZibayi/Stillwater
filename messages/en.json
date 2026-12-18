@@ -333,5 +333,6 @@
   "scenario_seed_fluff_drift_name": "Seed-Fluff Drift",
   "guide_row_zoom": "Zoom",
   "guide_row_zoom_desktop": "Scroll · + / − · 0",
-  "guide_row_zoom_touch": "Pinch"
+  "guide_row_zoom_touch": "Pinch",
+  "hud_headphone_water_hint": "Best with headphones"
 }
