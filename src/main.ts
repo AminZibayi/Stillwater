@@ -745,6 +745,11 @@ async function bootstrap(): Promise<void> {
     if (pts.length < 2) return 0;
     return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
   };
+  const resetTouchPinch = (): void => {
+    activeTouches.clear();
+    pinchStartDist = 0;
+    pinchStartZoom = DEFAULT_CAMERA_ZOOM;
+  };
 
   window.addEventListener('keyup', (e) => {
     inputState.handleKeyUp(e);
@@ -752,17 +757,20 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('blur', () => {
     inputState.clearAll();
+    resetTouchPinch();
   });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       inputState.clearAll();
+      resetTouchPinch();
     }
   });
 
   app.canvas.addEventListener('pointerdown', (e) => {
     ensureAudioUnlocked();
-    if (e.pointerType === 'touch') {
+    const overlayOpen = hud.isOverlayOpen();
+    if (e.pointerType === 'touch' && !overlayOpen) {
       activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (activeTouches.size >= 2) {
         if (inputState.activePointerId !== null) {
@@ -783,7 +791,8 @@ async function bootstrap(): Promise<void> {
       activeEl.blur();
     }
 
-    if (hud.isOverlayOpen()) {
+    if (overlayOpen) {
+      resetTouchPinch();
       hud.closeDrawers();
       return;
     }
@@ -839,6 +848,10 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('pointermove', (e) => {
+    if (hud.isOverlayOpen()) {
+      resetTouchPinch();
+      return;
+    }
     if (e.pointerType === 'touch' && activeTouches.has(e.pointerId)) {
       activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (activeTouches.size >= 2) {
@@ -853,15 +866,13 @@ async function bootstrap(): Promise<void> {
     if (e.pointerType !== 'touch' || isActive) {
       const w = screenToWorld(e.clientX, e.clientY);
       hoverWorld = w;
-      if (!hud.isOverlayOpen()) {
-        const hit = world.findDriftBottleAt(
-          w.x,
-          w.z,
-          BOTTLE_HIT_RADIUS * getPointerHitScale(e.pointerType),
-        );
-        world.setHoveredBottle(hit?.id ?? null);
-        app.canvas.style.cursor = hit ? 'pointer' : 'default';
-      }
+      const hit = world.findDriftBottleAt(
+        w.x,
+        w.z,
+        BOTTLE_HIT_RADIUS * getPointerHitScale(e.pointerType),
+      );
+      world.setHoveredBottle(hit?.id ?? null);
+      app.canvas.style.cursor = hit ? 'pointer' : 'default';
       if (isActive) {
         clickTarget = projectTargetOutOfIslands(w.x, w.z, world.getActiveIslands());
       }
