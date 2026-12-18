@@ -682,27 +682,20 @@ async function bootstrap(): Promise<void> {
   });
 
   const wheelGestures = new WheelGestureArbiter();
-  let overlayWheelSeen = false;
   window.addEventListener(
     'wheel',
     (e) => {
       if (hud.isOverlayOpen()) {
-        overlayWheelSeen = true;
-        wheelGestures.reset();
         // Keep plain wheel scrolling native, but never let ctrl/meta-wheel pinch zoom leak to the page.
         if (resolveOverlayWheelAction(e) === 'block-browser-zoom' && e.cancelable) {
           e.preventDefault();
         }
         return;
       }
-      if (overlayWheelSeen) {
-        overlayWheelSeen = false;
-        wheelGestures.reset();
-      }
-      const gesture = wheelGestures.resolve(e, performance.now());
+      const gesture = wheelGestures.resolve(e);
       if (gesture === 'ignore') return;
       if (gesture === 'pan') {
-        // Swallow trackpad pan so it neither zooms nor triggers browser back/overscroll.
+        // Swallow horizontal pan so it neither zooms nor triggers browser back/overscroll.
         if (e.cancelable) e.preventDefault();
         return;
       }
@@ -718,7 +711,6 @@ async function bootstrap(): Promise<void> {
     'gesturestart',
     (e) => {
       if (e.cancelable) e.preventDefault();
-      wheelGestures.reset();
       if (hud.isOverlayOpen()) return;
       gestureStartZoom = targetZoom;
     },

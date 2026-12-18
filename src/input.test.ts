@@ -286,35 +286,29 @@ describe('resolveOverlayWheelAction', () => {
 });
 
 describe('WheelGestureArbiter', () => {
-  it('zooms for discrete mouse-wheel notches and trackpad pinches', () => {
+  it('zooms for vertical mouse-wheel and trackpad scroll input', () => {
     const arbiter = new WheelGestureArbiter();
-    expect(arbiter.resolve({ deltaY: -100, deltaMode: 0 }, 1000)).toBe('zoom');
-    expect(arbiter.resolve({ deltaY: 120, deltaMode: 0 }, 1300)).toBe('zoom');
-    expect(arbiter.resolve({ deltaY: 3, deltaMode: 1 }, 1600)).toBe('zoom');
-    expect(arbiter.resolve({ deltaY: -6.5, deltaX: 1, ctrlKey: true }, 1700)).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: -100, deltaMode: 0 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: 120, deltaMode: 0 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: 3, deltaMode: 1 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: -6.5, deltaX: 0 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: 12.5, deltaX: 1.2 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: 24, deltaX: 0 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: 64, deltaX: 0 })).toBe('zoom');
+    expect(arbiter.resolve({ deltaY: -6.5, deltaX: 1, ctrlKey: true })).toBe('zoom');
   });
 
-  it('keeps continuous trackpad pan/scroll streams from changing zoom', () => {
+  it('swallows horizontal and primarily horizontal pan gestures', () => {
     const arbiter = new WheelGestureArbiter();
-    expect(arbiter.resolve({ deltaY: 12.5, deltaX: 1.2 }, 1000)).toBe('pan');
-    expect(arbiter.resolve({ deltaY: 24, deltaX: 0 }, 1020)).toBe('pan');
-    // A faster continuation of the same pan stream stays pan, not zoom.
-    expect(arbiter.resolve({ deltaY: 64, deltaX: 0 }, 1040)).toBe('pan');
-    // After the stream goes quiet, a fresh mouse-wheel notch zooms again.
-    expect(arbiter.resolve({ deltaY: -100, deltaX: 0 }, 1300)).toBe('zoom');
+    expect(arbiter.resolve({ deltaX: 24, deltaY: 0 })).toBe('pan');
+    expect(arbiter.resolve({ deltaX: -18, deltaY: 8 })).toBe('pan');
+    expect(arbiter.resolve({ deltaX: 3, deltaY: 0, deltaMode: 1 })).toBe('pan');
   });
 
-  it('treats horizontal and zero-delta pans as pan and ignores empty events', () => {
+  it('ignores empty and non-finite wheel events', () => {
     const arbiter = new WheelGestureArbiter();
-    expect(arbiter.resolve({ deltaX: 24, deltaY: 0 }, 1000)).toBe('pan');
-    expect(arbiter.resolve({ deltaX: 0, deltaY: 0 }, 1200)).toBe('ignore');
-    expect(arbiter.resolve({ deltaX: Number.NaN, deltaY: 100 }, 1400)).toBe('ignore');
-  });
-
-  it('lets a pinch interrupt an active pan stream', () => {
-    const arbiter = new WheelGestureArbiter();
-    expect(arbiter.resolve({ deltaY: 8, deltaX: 0 }, 1000)).toBe('pan');
-    expect(arbiter.resolve({ deltaY: -4.5, deltaX: 0, ctrlKey: true }, 1010)).toBe('zoom');
-    expect(arbiter.resolve({ deltaY: -100, deltaX: 0 }, 1030)).toBe('zoom');
+    expect(arbiter.resolve({ deltaX: 0, deltaY: 0 })).toBe('ignore');
+    expect(arbiter.resolve({ deltaX: Number.NaN, deltaY: 100 })).toBe('ignore');
+    expect(arbiter.resolve({ deltaX: 0, deltaY: Number.POSITIVE_INFINITY })).toBe('ignore');
   });
 });
