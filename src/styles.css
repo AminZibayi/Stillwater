@@ -786,7 +786,7 @@ body,
   transform: translateX(-50%);
   z-index: 9;
   pointer-events: none;
-  font-family: 'Newsreader', Georgia, serif;
+  font-family: "Newsreader", Georgia, serif;
   font-style: italic;
   font-size: 13px;
   letter-spacing: 0.04em;

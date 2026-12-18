@@ -609,9 +609,13 @@ async function bootstrap(): Promise<void> {
   const screenToWorld = (clientX: number, clientY: number): { x: number; z: number } => {
     const rect = app.canvas.getBoundingClientRect();
     const sx =
-      rect.width > 0 ? ((clientX - rect.left) * app.screen.width) / rect.width : clientX - rect.left;
+      rect.width > 0
+        ? ((clientX - rect.left) * app.screen.width) / rect.width
+        : clientX - rect.left;
     const sy =
-      rect.height > 0 ? ((clientY - rect.top) * app.screen.height) / rect.height : clientY - rect.top;
+      rect.height > 0
+        ? ((clientY - rect.top) * app.screen.height) / rect.height
+        : clientY - rect.top;
     const camIso = worldToIso(camX, camZ);
     const ix = (sx - app.screen.width * 0.5) / camZoom + camIso.x;
     const iy = (sy - app.screen.height * 0.5) / camZoom + camIso.y;

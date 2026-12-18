@@ -893,7 +893,7 @@ export class PondVfx {
 
           // Concentric soft water ripples expanding around the cue on the pond surface
           for (let ring = 0; ring < 2; ring++) {
-            const rp = cue.reducedMotion ? 0.45 : ((activeAge * 0.38 + ring * 0.5) % 1);
+            const rp = cue.reducedMotion ? 0.45 : (activeAge * 0.38 + ring * 0.5) % 1;
             const rEase = 1 - (1 - rp) ** 2;
             const radius = 30 + rEase * 72;
             const rAlpha = (1 - rp) * 0.28 * envelope;
