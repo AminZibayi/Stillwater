@@ -47,6 +47,14 @@ import {
   resolveBottleVisualVariant,
 } from './render/world/proceduralArt';
 import { type IslandObstacle, clamp, lerp } from './rowing';
+import {
+  BOATHOUSE_LAYOUT,
+  type ChunkStreamView,
+  type ChunkTopology,
+  computeChunkCoverage,
+  resolveChunkTopology,
+} from './sim/world/chunkTopology';
+import { SimTimerQueue } from './sim/world/simTimerQueue';
 import { type BottleVisualVariant, createRadialGlowTexture, getBottleTexture } from './textures';
 import {
   CHUNK_SIZE,
@@ -66,172 +74,16 @@ const INK = 0x10161b;
 
 
 
-export interface ChunkTopology {
-  renderKey: string;
-  cx: number;
-  cz: number;
-  canonicalCx: number;
-  canonicalCz: number;
-  canonKey: string;
-  biome: BiomeDefinition;
-  isOrigin: boolean;
-  lanternId: string;
-  lanternPos: { x: number; z: number };
-  pitchIdx: number;
-  hasPier: boolean;
-}
-
-/** Resolves render-space chunk coords onto the periodic 16x8 closed-loop torus. */
-export function resolveChunkTopology(cx: number, cz: number): ChunkTopology {
-  const canonicalCx = wrapChunkX(cx);
-  const canonicalCz = wrapChunkZ(cz);
-  const canonKey = `${canonicalCx},${canonicalCz}`;
-  const biome = getBiomeAt(canonicalCx, canonicalCz);
-  const isOrigin = canonicalCx === 0 && canonicalCz === 0;
-  return {
-    renderKey: `${cx},${cz}`,
-    cx,
-    cz,
-    canonicalCx,
-    canonicalCz,
-    canonKey,
-    biome,
-    isOrigin,
-    lanternId: `lan:${canonKey}`,
-    lanternPos: getChunkLanternWorldPos(cx, cz),
-    pitchIdx: Math.abs(canonicalCx * 3 + canonicalCz * 5) % 9,
-    hasPier: !isOrigin && hasOutpostPier(canonicalCx, canonicalCz),
-  };
-}
-
-export interface ChunkRange {
-  minCx: number;
-  maxCx: number;
-  minCz: number;
-  maxCz: number;
-}
-
-export interface ChunkStreamWindow {
-  load: ChunkRange;
-  keep: ChunkRange;
-}
-
-export interface ChunkStreamView {
-  camX: number;
-  camZ: number;
-  viewW: number;
-  viewH: number;
-  zoom: number;
-}
-
-const CHUNK_STREAM_VIEW_MARGIN = 180;
-const CHUNK_STREAM_KEEP_MARGIN = 420;
-const CHUNK_STREAM_MIN_ZOOM = 0.25;
-
-/**
- * Converts the zoomed camera viewport into render-space chunk bounds.
- * `load` includes preload overscan; `keep` adds extra hysteresis before unloading.
- */
-export function computeChunkStreamWindow(
-  camX: number,
-  camZ: number,
-  viewW: number,
-  viewH: number,
-  zoom: number,
-): ChunkStreamWindow {
-  const safeZoom = Number.isFinite(zoom) ? Math.max(CHUNK_STREAM_MIN_ZOOM, zoom) : 1;
-  const safeW = Number.isFinite(viewW) ? Math.max(0, viewW) : 0;
-  const safeH = Number.isFinite(viewH) ? Math.max(0, viewH) : 0;
-  const worldHalfW = safeW / (2 * safeZoom);
-  const worldHalfZ = safeH / (2 * safeZoom * ISO_SQUASH);
-  const toRange = (halfW: number, halfZ: number): ChunkRange => ({
-    minCx: Math.floor((camX - halfW) / CHUNK_SIZE),
-    maxCx: Math.floor((camX + halfW) / CHUNK_SIZE),
-    minCz: Math.floor((camZ - halfZ) / CHUNK_SIZE),
-    maxCz: Math.floor((camZ + halfZ) / CHUNK_SIZE),
-  });
-  return {
-    load: toRange(worldHalfW + CHUNK_STREAM_VIEW_MARGIN, worldHalfZ + CHUNK_STREAM_VIEW_MARGIN),
-    keep: toRange(worldHalfW + CHUNK_STREAM_KEEP_MARGIN, worldHalfZ + CHUNK_STREAM_KEEP_MARGIN),
-  };
-}
-
-/**
- * Unions the zoomed viewport stream window with the legacy boat-centric rings:
- * a 3x3 load neighborhood and a +/-2 chunk retention margin.
- */
-export function computeChunkCoverage(
-  boatX: number,
-  boatZ: number,
-  streamView?: ChunkStreamView,
-): ChunkStreamWindow {
-  const pcx = Math.floor(boatX / CHUNK_SIZE);
-  const pcz = Math.floor(boatZ / CHUNK_SIZE);
-  const viewWindow = streamView
-    ? computeChunkStreamWindow(
-        streamView.camX,
-        streamView.camZ,
-        streamView.viewW,
-        streamView.viewH,
-        streamView.zoom,
-      )
-    : null;
-  return {
-    load: {
-      minCx: Math.min(pcx - 1, viewWindow?.load.minCx ?? pcx - 1),
-      maxCx: Math.max(pcx + 1, viewWindow?.load.maxCx ?? pcx + 1),
-      minCz: Math.min(pcz - 1, viewWindow?.load.minCz ?? pcz - 1),
-      maxCz: Math.max(pcz + 1, viewWindow?.load.maxCz ?? pcz + 1),
-    },
-    keep: {
-      minCx: Math.min(pcx - 2, viewWindow?.keep.minCx ?? pcx - 2),
-      maxCx: Math.max(pcx + 2, viewWindow?.keep.maxCx ?? pcx + 2),
-      minCz: Math.min(pcz - 2, viewWindow?.keep.minCz ?? pcz - 2),
-      maxCz: Math.max(pcz + 2, viewWindow?.keep.maxCz ?? pcz + 2),
-    },
-  };
-}
-
-export const SIGNATURE_PROP_PHYSICS: Record<
-  SignaturePropType,
-  {
-    solid: boolean;
-    colliderRadius: number;
-    pillarOffsetX?: number;
-    trunkOffsetX?: number;
-    trunkOffsetZ?: number;
-  }
-> = {
-  wind_chime_post: { solid: false, colliderRadius: 0 },
-  willow_canopy: { solid: true, colliderRadius: 22, trunkOffsetX: -56, trunkOffsetZ: -18 },
-  giant_lotus_altar: { solid: false, colliderRadius: 0 },
-  bell_buoy: { solid: false, colliderRadius: 0 },
-  shrine_plinth: { solid: true, colliderRadius: 24 },
-  offering_rock: { solid: true, colliderRadius: 28 },
-  ruined_boardwalk: { solid: true, colliderRadius: 22, pillarOffsetX: 18 },
-  sun_cairn: { solid: true, colliderRadius: 22 },
-  mirror_torii: { solid: true, colliderRadius: 13, pillarOffsetX: 62 },
-  hollow_stump: { solid: true, colliderRadius: 26 },
-};
-
-export const BOATHOUSE_LAYOUT = {
-  x: -195,
-  z: -180,
-  isletX: -192,
-  isletZ: -182,
-  cabinX: -192,
-  cabinZ: -182,
-  pierX: -129,
-  pierZ: -127,
-  slipX: -54,
-  slipZ: -56,
-  slipRadius: 68,
-  colliders: [
-    { x: -192, z: -182, r: 56 },
-    { x: -142, z: -140, r: 24 },
-    { x: -120, z: -118, r: 18 },
-  ],
-} as const;
+export {
+  BOATHOUSE_LAYOUT,
+  type ChunkRange,
+  type ChunkStreamView,
+  type ChunkStreamWindow,
+  type ChunkTopology,
+  computeChunkCoverage,
+  computeChunkStreamWindow,
+  resolveChunkTopology,
+} from './sim/world/chunkTopology';
 
 export interface FrogState {
   present: boolean;
@@ -631,6 +483,10 @@ export class PondWorld {
     },
   ];
   public boathouseRestored = false;
+  private activeIslandsCache: IslandObstacle[] = [];
+  private islandsDirty = true;
+  private readonly chimeTimers = new SimTimerQueue();
+  private lastNowSec = 0;
 
   private readonly noise2D = createNoise2D(alea('stillwater-pond-v8'));
   private readonly horizonGfx = new Graphics();
@@ -782,6 +638,9 @@ export class PondWorld {
   }
 
   public getActiveIslands(): IslandObstacle[] {
+    if (!this.islandsDirty) {
+      return this.activeIslandsCache;
+    }
     const out: IslandObstacle[] = [];
     for (const ch of this.chunks.values()) {
       for (const isl of ch.islands) {
@@ -800,6 +659,8 @@ export class PondWorld {
         }
       }
     }
+    this.activeIslandsCache = out;
+    this.islandsDirty = false;
     return out;
   }
 
@@ -1444,6 +1305,7 @@ export class PondWorld {
         if (!this.chunks.has(topo.renderKey)) {
           const ch = this.generateChunk(topo, rapier, physicsWorld);
           this.chunks.set(topo.renderKey, ch);
+          this.islandsDirty = true;
         }
       }
     }
@@ -1460,6 +1322,7 @@ export class PondWorld {
       if (ch.cx < keep.minCx || ch.cx > keep.maxCx || ch.cz < keep.minCz || ch.cz > keep.maxCz) {
         this.unloadChunk(ch, physicsWorld);
         this.chunks.delete(key);
+        this.islandsDirty = true;
       }
     }
   }
@@ -2174,18 +2037,8 @@ export class PondWorld {
       const lan = ch.lantern;
       const dist = Math.hypot(lan.x - wx, lan.z - wz);
       if (lan.shrineAct === 'acoustic' && dist < echoRadius) {
-        const delayMs = Math.round(clamp(dist * 1.4, 140, 720));
-        setTimeout(() => {
-          if (!this.chunks.has(ch.key)) return;
-          for (const other of this.chunks.values()) {
-            if (other.lantern.id === lan.id) {
-              other.lantern.lit = true;
-              other.lantern.glowBoost = 1.15;
-            }
-          }
-          this.litSanctuaries.add(lan.id);
-          cb.onLanternLit(lan);
-        }, delayMs);
+        const delaySec = clamp(dist * 1.4, 140, 720) / 1000;
+        this.chimeTimers.schedule(this.lastNowSec + delaySec, ch.key, lan.id);
       }
 
       for (const f of ch.fish) {
@@ -2292,6 +2145,19 @@ export class PondWorld {
     cameraZoom = 1.0,
     options?: WorldFrameOptions,
   ): void {
+    this.lastNowSec = nowSec;
+    this.chimeTimers.drainDue(nowSec, ({ chunkKey, lanternId }) => {
+      const targetChunk = this.chunks.get(chunkKey);
+      if (!targetChunk) return;
+      for (const other of this.chunks.values()) {
+        if (other.lantern.id === lanternId) {
+          other.lantern.lit = true;
+          other.lantern.glowBoost = 1.15;
+        }
+      }
+      this.litSanctuaries.add(lanternId);
+      cb.onLanternLit(targetChunk.lantern);
+    });
     const weather: WeatherMode = options?.weather ?? 'still';
     const timeOfDay: TimeOfDay = options?.timeOfDay ?? 'dusk';
     const showWeatherVanes = options?.showWeatherVanes ?? false;
