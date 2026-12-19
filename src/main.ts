@@ -187,12 +187,6 @@ async function bootstrap(): Promise<void> {
   waterBackdrop.filters = [waterFilter];
   app.stage.addChild(waterBackdrop);
 
-  // GPU painterly sky canopy strip (above the water pass, behind worldRoot so island
-  // silhouettes read against the ridges; bottom edge feathers into the water shader)
-  const skyBackdrop = new Sprite(Texture.WHITE);
-  skyBackdrop.filters = [skyFilter];
-  app.stage.addChild(skyBackdrop);
-
   // Explicit 4-tier scene-graph layer contract + screen-space atmosphere & rain overlays
   const worldRoot = new Container();
   app.stage.addChild(worldRoot);
@@ -212,6 +206,11 @@ async function bootstrap(): Promise<void> {
 
   // Screen-space theme mist ribbons, stars/spores/petals & diagonal rain
   app.stage.addChild(atmosphere.bgLayer);
+  // GPU painterly sky canopy band (~70px, the legacy horizon height) drawn above the world:
+  // its inked shoreline edge seals the playfield, so creatures and props never stray into the sky
+  const skyBackdrop = new Sprite(Texture.WHITE);
+  skyBackdrop.filters = [skyFilter];
+  app.stage.addChild(skyBackdrop);
   app.stage.addChild(atmosphere.airLayer);
   app.stage.addChild(vfx.screenRainLayer);
   app.stage.addChild(vfx.screenMoteLayer);
@@ -1313,7 +1312,7 @@ async function bootstrap(): Promise<void> {
     app.renderer.background.color = rgbToHex(palette.water);
     waterBackdrop.width = app.screen.width;
     waterBackdrop.height = app.screen.height;
-    const skyHeightPx = Math.round(Math.max(96, Math.min(148, app.screen.height * 0.16)));
+    const skyHeightPx = 70;
     skyBackdrop.width = app.screen.width;
     skyBackdrop.height = skyHeightPx;
     hud.updateVignette(

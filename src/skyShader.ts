@@ -168,7 +168,7 @@ void main(void) {
     }
   }
 
-  // 4. Three-depth atmospheric mist-washed ridges (ZERO pure black cutouts!)
+  // 4. Two-depth mist-washed far/mid ridges (near bank is hand-inked in 4b)
   // Far mountain range (70% melted into horizon mist)
   float farX = fragPx.x + camX * 0.05;
   float farY = 0.62 - ridgeHeight(farX, 0.0024, 1.1) * 0.18;
@@ -184,25 +184,37 @@ void main(void) {
   vec3 midCol = mix(nearRidgeCol, horizonCol, 0.42 + mist * 0.22);
   sky = mix(sky, midCol, midMask * 0.94);
 
-  // Near reedy shoreline bank (rich twilight/pine/slate pigment, organic reed crest)
-  float nearX = fragPx.x + camX * 0.19;
-  float reedCrest = (valueNoise(vec2(nearX * 0.18, 7.1)) - 0.5) * 0.036;
-  float nearY = 0.81 - ridgeHeight(nearX, 0.0068, 9.2) * 0.09 + reedCrest;
-  float nearMask = smoothstep(nearY - 0.010, nearY + 0.008, uv.y);
-  vec3 nearCol = mix(nearRidgeCol, horizonCol, 0.14 + mist * 0.28);
-  sky = mix(sky, nearCol, nearMask);
+  // Soft valley mist hugging the far shore (sits underneath the near bank silhouette)
+  float valleyMist = exp(-pow((uv.y - 0.80) * 9.0, 2.0)) * (0.18 + mist * 0.36 + dormant * 0.10);
+  sky = mix(sky, mix(horizonCol, vec3(0.92, 0.94, 0.96), 0.35), clamp(valleyMist, 0.0, 0.60));
 
-  // Soft valley mist ribbon hovering gently along the waterline (eliminates harsh edge seams)
-  float valleyMist = exp(-pow((uv.y - 0.84) * 10.5, 2.0)) * (0.20 + mist * 0.38 + dormant * 0.12);
-  sky = mix(sky, mix(horizonCol, vec3(0.92, 0.94, 0.96), 0.35), clamp(valleyMist, 0.0, 0.65));
+  // 4b. Hand-inked near bank with the curved shoreline crest (the playfield horizon edge)
+  float bankWx = fragPx.x + camX * 0.14;
+  float shorePxY = 60.0
+    + sin(bankWx * 0.0055) * 5.2
+    + sin(bankWx * 0.014 + 1.4) * 2.2
+    + cos(bankWx * 0.0026) * 2.8;
+  float bankRidge = 11.5
+    + sin(bankWx * 0.0085 + 0.7) * 4.4
+    + cos(bankWx * 0.021 + 2.1) * 2.4
+    + sin(bankWx * 0.0034) * 2.6;
+  float shoreN = shorePxY / 70.0;
+  float bankTopN = (shorePxY - max(6.0, bankRidge)) / 70.0;
+  float bankMask = smoothstep(bankTopN - 0.004, bankTopN + 0.004, uv.y);
+  vec3 bankCol = mix(nearRidgeCol, horizonCol, 0.06 + mist * 0.20);
+  sky = mix(sky, bankCol, bankMask);
+
+  // Crisp cream hand-inked rim riding the curved crest
+  float pxUv = 1.0 / max(uResolution.y, 1.0);
+  float rimEdge = 1.0 - smoothstep(0.55, 1.35, abs(uv.y - shoreN) / pxUv);
+  sky = mix(sky, mix(vec3(0.94, 0.92, 0.86), accentCol, 0.20), rimEdge * 0.82);
 
   // Subtle hand-made washi paper grain (kills any 8-bit color banding)
   float paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.022;
   sky = clamp(sky + paperGrain, 0.0, 1.0);
 
-  // 5. Seamless rippled alpha feather into WaterSurfaceFilter across bottom 18%
-  float rippleOffset = sin(fragPx.x * 0.035 + t * 1.4) * 0.014;
-  float alpha = smoothstep(1.0, 0.82 + rippleOffset, uv.y);
+  // 5. Curved shoreline alpha edge: opaque sky + bank down to the crest, pond below
+  float alpha = 1.0 - smoothstep(shoreN + 0.40 * pxUv, shoreN + 1.30 * pxUv, uv.y);
 
   // Premultiplied alpha output for PixiJS v8 filter compositing
   finalColor = vec4(sky * alpha, alpha) + _src * 0.0;
@@ -396,21 +408,35 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let midCol = mix(nearRidgeCol, horizonCol, 0.42 + mist * 0.22);
   sky = mix(sky, midCol, midMask * 0.94);
 
-  let nearX = fragPx.x + camX * 0.19;
-  let reedCrest = (valueNoise(vec2<f32>(nearX * 0.18, 7.1)) - 0.5) * 0.036;
-  let nearY = 0.81 - ridgeHeight(nearX, 0.0068, 9.2) * 0.09 + reedCrest;
-  let nearMask = smoothstep(nearY - 0.010, nearY + 0.008, uv.y);
-  let nearCol = mix(nearRidgeCol, horizonCol, 0.14 + mist * 0.28);
-  sky = mix(sky, nearCol, nearMask);
+  let valleyMist = exp(-pow((uv.y - 0.80) * 9.0, 2.0)) * (0.18 + mist * 0.36 + dormant * 0.10);
+  sky = mix(sky, mix(horizonCol, vec3<f32>(0.92, 0.94, 0.96), 0.35), clamp(valleyMist, 0.0, 0.60));
 
-  let valleyMist = exp(-pow((uv.y - 0.84) * 10.5, 2.0)) * (0.20 + mist * 0.38 + dormant * 0.12);
-  sky = mix(sky, mix(horizonCol, vec3<f32>(0.92, 0.94, 0.96), 0.35), clamp(valleyMist, 0.0, 0.65));
+  // 4b. Hand-inked near bank with the curved shoreline crest (the playfield horizon edge)
+  let bankWx = fragPx.x + camX * 0.14;
+  let shorePxY = 60.0
+    + sin(bankWx * 0.0055) * 5.2
+    + sin(bankWx * 0.014 + 1.4) * 2.2
+    + cos(bankWx * 0.0026) * 2.8;
+  let bankRidge = 11.5
+    + sin(bankWx * 0.0085 + 0.7) * 4.4
+    + cos(bankWx * 0.021 + 2.1) * 2.4
+    + sin(bankWx * 0.0034) * 2.6;
+  let shoreN = shorePxY / 70.0;
+  let bankTopN = (shorePxY - max(6.0, bankRidge)) / 70.0;
+  let bankMask = smoothstep(bankTopN - 0.004, bankTopN + 0.004, uv.y);
+  let bankCol = mix(nearRidgeCol, horizonCol, 0.06 + mist * 0.20);
+  sky = mix(sky, bankCol, bankMask);
+
+  // Crisp cream hand-inked rim riding the curved crest
+  let pxUv = 1.0 / max(res.y, 1.0);
+  let rimEdge = 1.0 - smoothstep(0.55, 1.35, abs(uv.y - shoreN) / pxUv);
+  sky = mix(sky, mix(vec3<f32>(0.94, 0.92, 0.86), accentCol, 0.20), rimEdge * 0.82);
 
   let paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.022;
   sky = clamp(sky + paperGrain, vec3<f32>(0.0), vec3<f32>(1.0));
 
-  let rippleOffset = sin(fragPx.x * 0.035 + t * 1.4) * 0.014;
-  let alpha = smoothstep(1.0, 0.82 + rippleOffset, uv.y);
+  // 5. Curved shoreline alpha edge: opaque sky + bank down to the crest, pond below
+  let alpha = 1.0 - smoothstep(shoreN + 0.40 * pxUv, shoreN + 1.30 * pxUv, uv.y);
 
   return vec4<f32>(sky * alpha, alpha) + _src * 0.0;
 }
