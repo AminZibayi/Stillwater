@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { BiomeId } from '../biomes';
-import type { TimeOfDay, WeatherMode } from '../theme';
+import type { BiomeId } from '../content/biomes';
+import type { TimeOfDay, WeatherMode } from '../content/palettes';
 
 export const SAVE_STORAGE_KEY = 'stillwater_save_v1';
 export const SAVE_BACKUP_KEY = 'stillwater_save_backup';
