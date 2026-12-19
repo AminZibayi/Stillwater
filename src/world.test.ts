@@ -27,7 +27,7 @@ import {
   hasOutpostPier,
   hasPierSundial,
 } from './biomes';
-import { CHUNK_SIZE, ISO_SQUASH, THEMES, TIME_ORDER, WEATHER_ORDER } from './theme';
+import { CHUNK_SIZE, ISO_SQUASH, THEMES } from './theme';
 import {
   BOATHOUSE_LAYOUT,
   PondWorld,
@@ -401,7 +401,6 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
           THEMES.jade,
           noopCallbacks,
           1.0,
-          vch.lantern.x,
           1.0,
           1.0,
           false,
@@ -429,7 +428,6 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
           THEMES.jade,
           noopCallbacks,
           1.0,
-          vch.lantern.x,
           1.0,
           1.0,
           false,
@@ -464,7 +462,6 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
           THEMES.dawn,
           noopCallbacks,
           1.0,
-          originCh.lantern.x,
           1.0,
           1.0,
           false,
@@ -483,18 +480,10 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
     }
   });
 
-  it('renders reactive sky canopy across all weather/hour combinations and pulses the unlit opening shrine', () => {
+  it('pulses the unlit opening shrine light pool even at distance', () => {
     const world = new PondWorld();
     world.ensureChunks(0, 0, null, null, () => {});
     world.spawnWishLantern(40, 40);
-
-    for (const timeOfDay of TIME_ORDER) {
-      for (const weather of WEATHER_ORDER) {
-        expect(() =>
-          world.renderHorizon(4.2, 120, 1280, THEMES[timeOfDay], weather, timeOfDay, 0.4),
-        ).not.toThrow();
-      }
-    }
 
     // Opening shrine (0, 0) while unlit keeps its warm invitation lightPool visible even at distance
     const originCh = world.chunks.get('0,0');
@@ -518,7 +507,6 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
         THEMES.dawn,
         noopCallbacks,
         0.72,
-        0,
         1.0,
         1.0,
         false,

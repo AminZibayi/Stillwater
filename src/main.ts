@@ -87,6 +87,7 @@ import {
   type WorldInstrumentStatus,
 } from './ui';
 import { PondVfx } from './vfx';
+import { SkyCanopyFilter } from './skyShader';
 import { WaterSurfaceFilter } from './waterShader';
 import { PondWorld, type WorldCallbacks } from './world';
 
@@ -175,6 +176,7 @@ async function bootstrap(): Promise<void> {
   const vfx = new PondVfx();
   const atmosphere = new PondAtmosphere();
   const waterFilter = new WaterSurfaceFilter();
+  const skyFilter = new SkyCanopyFilter();
   const audio = new PondAudioEngine();
   audio.setChimeTimbre(save.equippedChime as AudioChimeTimbre);
   const missionController = new MissionController();
@@ -185,7 +187,13 @@ async function bootstrap(): Promise<void> {
   waterBackdrop.filters = [waterFilter];
   app.stage.addChild(waterBackdrop);
 
-  // Explicit 4-tier scene-graph layer contract + screen-space atmosphere, horizon & rain overlays
+  // GPU painterly sky canopy strip (above the water pass, behind worldRoot so island
+  // silhouettes read against the ridges; bottom edge feathers into the water shader)
+  const skyBackdrop = new Sprite(Texture.WHITE);
+  skyBackdrop.filters = [skyFilter];
+  app.stage.addChild(skyBackdrop);
+
+  // Explicit 4-tier scene-graph layer contract + screen-space atmosphere & rain overlays
   const worldRoot = new Container();
   app.stage.addChild(worldRoot);
   // 1. Water layer (cached organic depth clouds + parallax wave strokes)
@@ -202,9 +210,8 @@ async function bootstrap(): Promise<void> {
   worldRoot.addChild(vfx.overLayer);
   worldRoot.addChild(world.airLayer);
 
-  // Screen-space theme mist ribbons, upper horizon shoreline, stars/spores/petals & diagonal rain
+  // Screen-space theme mist ribbons, stars/spores/petals & diagonal rain
   app.stage.addChild(atmosphere.bgLayer);
-  app.stage.addChild(world.horizonLayer);
   app.stage.addChild(atmosphere.airLayer);
   app.stage.addChild(vfx.screenRainLayer);
   app.stage.addChild(vfx.screenMoteLayer);
@@ -1306,6 +1313,9 @@ async function bootstrap(): Promise<void> {
     app.renderer.background.color = rgbToHex(palette.water);
     waterBackdrop.width = app.screen.width;
     waterBackdrop.height = app.screen.height;
+    const skyHeightPx = Math.round(Math.max(96, Math.min(148, app.screen.height * 0.16)));
+    skyBackdrop.width = app.screen.width;
+    skyBackdrop.height = skyHeightPx;
     hud.updateVignette(
       currentTheme.atmosphere.vignetteTint,
       currentTheme.atmosphere.vignetteStrength,
@@ -1561,7 +1571,7 @@ async function bootstrap(): Promise<void> {
     audio.setBiomeAudio(biome.id);
     audio.setRegionAwakeningRatio(waterAwakening);
 
-    // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world + horizon bank
+    // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world
     streamChunks();
 
     const isSlackTide = isSlackTideNow(elapsed);
@@ -1583,7 +1593,6 @@ async function bootstrap(): Promise<void> {
       palette,
       worldCallbacks,
       currentTheme.atmosphere.lanternGlowMul * lens.lanternRadiusMul,
-      unwrappedCamX,
       lens.fishVisibilityMul,
       lens.fishBreachFreqMul,
       boat.motorActive,
@@ -1639,6 +1648,16 @@ async function bootstrap(): Promise<void> {
       waterAwakening,
       weather,
       daylight,
+    );
+    skyFilter.update(
+      dt,
+      elapsed,
+      unwrappedCamX,
+      app.screen.width,
+      skyHeightPx,
+      targetTime,
+      weather,
+      waterAwakening,
     );
 
     // Diegetic opening pull motes toward Lantern Cove's first Stone Shrine before Water Bell unlocks

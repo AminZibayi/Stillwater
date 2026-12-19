@@ -1689,7 +1689,6 @@ export interface FireflyAnchor {
 }
 
 export class PondWorld {
-  public readonly horizonLayer = new Container();
   public readonly waterLayer = new Container();
   public readonly surfaceLayer = new Container();
   public readonly entityLayer = new Container();
@@ -1738,7 +1737,6 @@ export class PondWorld {
   public boathouseRestored = false;
 
   private readonly noise2D = createNoise2D(alea('stillwater-pond-v8'));
-  private readonly horizonGfx = new Graphics();
   private readonly depthGroup = new Container();
   private readonly waveStrokesGfx = new Graphics();
   private readonly surfaceGfx = new Graphics();
@@ -1763,7 +1761,6 @@ export class PondWorld {
   };
 
   constructor() {
-    this.horizonLayer.addChild(this.horizonGfx);
     this.waterLayer.addChild(this.depthGroup);
     this.waterLayer.addChild(this.waveStrokesGfx);
     this.surfaceLayer.addChild(this.surfaceGfx);
@@ -2481,264 +2478,6 @@ export class PondWorld {
       }
     }
     return wl;
-  }
-
-  /**
-   * Renders the reactive upper sky canopy (~54px tall, modulated by TimeOfDay, WeatherMode,
-   * and Water awakening) transitioning cleanly into the hand-inked distant shoreline silhouette.
-   */
-  public renderHorizon(
-    nowSec: number,
-    camX: number,
-    viewW: number,
-    palette: PondPalette,
-    weather: WeatherMode = 'still',
-    timeOfDay: TimeOfDay = 'dusk',
-    awakeningRatio = 1,
-  ): void {
-    const g = this.horizonGfx;
-    g.clear();
-    const safeW = Math.max(1, viewW);
-    const awake = clamp(awakeningRatio, 0, 1);
-    const dormant = 1 - awake;
-    const bankHex = rgbToHex(palette.horizonBank);
-    const rimHex = rgbToHex(palette.horizonRim);
-    const parallaxX = camX * 0.14;
-    const skyParallaxX = camX * 0.04;
-    const shoreBaseY = 60;
-
-    // 1. Reactive upper sky canopy (~54px tall -> transitions cleanly behind distant bank)
-    let skyTop: RGB = [...palette.skyTop];
-    let skyHorizon: RGB = [...palette.skyHorizon];
-    let cloudRgb: RGB = [...palette.cloudTint];
-
-    // Dormant Waters carry a subtle cool overcast mute until awakened
-    if (dormant > 0.01) {
-      const overcastSlate: RGB = [66, 78, 90];
-      skyTop = lerpRgb(skyTop, overcastSlate, dormant * 0.26);
-      skyHorizon = lerpRgb(skyHorizon, [118, 132, 142], dormant * 0.24);
-      cloudRgb = lerpRgb(cloudRgb, [154, 166, 174], dormant * 0.28);
-    }
-
-    // Weather sky tinting
-    if (weather === 'mist') {
-      skyTop = lerpRgb(skyTop, [148, 162, 172], 0.34);
-      skyHorizon = lerpRgb(skyHorizon, [196, 206, 212], 0.44);
-      cloudRgb = lerpRgb(cloudRgb, [218, 226, 230], 0.5);
-    } else if (weather === 'rain') {
-      skyTop = lerpRgb(skyTop, [28, 36, 48], 0.56);
-      skyHorizon = lerpRgb(skyHorizon, [64, 78, 92], 0.48);
-      cloudRgb = lerpRgb(cloudRgb, [84, 98, 114], 0.62);
-    }
-
-    const skyFillBottom = shoreBaseY + 10;
-    const bandCount = 10;
-    const bandH = skyFillBottom / bandCount;
-    for (let i = 0; i < bandCount; i++) {
-      const t = (i + 0.5) / bandCount;
-      // Smooth non-linear sky wash so horizon glow feels warm and painterly
-      const eased = t * t * (3 - 2 * t);
-      const col = rgbToHex(lerpRgb(skyTop, skyHorizon, eased));
-      g.rect(0, i * bandH, safeW, bandH + 1).fill(col);
-    }
-
-    // Hour-specific sky luminescence & celestial accents
-    const weatherVeil = weather === 'rain' ? 0.35 : weather === 'mist' ? 0.55 : 1.0;
-    if (timeOfDay === 'dawn') {
-      // Soft rose-apricot sunrise glow just above the distant trees
-      g.rect(0, 32, safeW, 26).fill({ color: 0xf0ad8c, alpha: 0.24 * weatherVeil });
-      g.ellipse(safeW * 0.52, 52, safeW * 0.34, 18).fill({
-        color: 0xffd1b2,
-        alpha: 0.22 * weatherVeil,
-      });
-    } else if (timeOfDay === 'jade') {
-      // Bright luminous sky-blue/emerald midday wash near the horizon
-      g.rect(0, 26, safeW, 30).fill({ color: 0xc2ebe0, alpha: 0.16 * weatherVeil });
-    } else if (timeOfDay === 'dusk') {
-      // Rich burnt-amber sunset band glowing low over the treeline
-      g.rect(0, 34, safeW, 26).fill({ color: 0xe48046, alpha: 0.28 * weatherVeil });
-      g.ellipse(safeW * 0.46, 54, safeW * 0.38, 17).fill({
-        color: 0xf7b26b,
-        alpha: 0.24 * weatherVeil,
-      });
-    } else {
-      // Midnight deep indigo + subtle twinkling upper stars + delicate crescent moon-glint
-      const starStep = 130;
-      const firstStar = Math.floor(skyParallaxX / starStep) - 1;
-      const lastStar = Math.ceil((skyParallaxX + safeW) / starStep) + 1;
-      for (let idx = firstStar; idx <= lastStar; idx++) {
-        const h1 = Math.sin(idx * 127.1 + 19.3) * 43758.5453;
-        const f1 = h1 - Math.floor(h1);
-        const h2 = Math.sin(idx * 269.5 + 7.1) * 43758.5453;
-        const f2 = h2 - Math.floor(h2);
-        const sx = idx * starStep + f1 * 105 - skyParallaxX;
-        if (sx < 8 || sx > safeW - 8) continue;
-        const sy = 5 + f2 * 28;
-        const twinkle = 0.4 + Math.sin(nowSec * (1.8 + f1 * 2.2) + idx) * 0.35;
-        g.circle(sx, sy, 0.9 + f2 * 0.7).fill({
-          color: 0xeef5ff,
-          alpha: twinkle * 0.65 * weatherVeil,
-        });
-      }
-      // Subtle crescent moon-glint
-      const moonSpan = Math.max(960, safeW + 180);
-      const rawMoonX =
-        ((((safeW * 0.74 - skyParallaxX * 0.35) % moonSpan) + moonSpan) % moonSpan) - 60;
-      const moonY = 20;
-      if (rawMoonX > -24 && rawMoonX < safeW + 24) {
-        g.circle(rawMoonX, moonY, 15).fill({ color: 0xcbe0f8, alpha: 0.1 * weatherVeil });
-        g.circle(rawMoonX, moonY, 8.5).fill({ color: 0xe6f2ff, alpha: 0.16 * weatherVeil });
-        g.circle(rawMoonX, moonY, 5.2).fill({ color: 0xf4f7ff, alpha: 0.86 * weatherVeil });
-        g.circle(rawMoonX + 2.3, moonY - 1.0, 4.7).fill({
-          color: rgbToHex(lerpRgb(skyTop, skyHorizon, 0.32)),
-          alpha: 0.96,
-        });
-      }
-    }
-
-    // Weather-driven clouds, storm banks, wispy breeze ribbons & mist veils
-    const cloudHex = rgbToHex(cloudRgb);
-    if (weather === 'rain') {
-      // Heavy dark slate storm cloud banks rolling across upper sky
-      const stormDrift = nowSec * 11 + skyParallaxX;
-      const stormStep = 175;
-      const sStart = Math.floor(stormDrift / stormStep) - 1;
-      const sEnd = Math.ceil((stormDrift + safeW) / stormStep) + 1;
-      for (let i = sStart; i <= sEnd; i++) {
-        const h = Math.sin(i * 53.7) * 43758.5453;
-        const f = h - Math.floor(h);
-        const cx = i * stormStep + f * 75 - stormDrift;
-        const cy = 12 + f * 18;
-        const rx = 56 + f * 38;
-        const ry = 10 + f * 6;
-        g.ellipse(cx, cy, rx, ry).fill({ color: 0x24303e, alpha: 0.62 });
-        g.ellipse(cx + 22, cy + 5, rx * 0.72, ry * 0.72).fill({ color: 0x354556, alpha: 0.54 });
-      }
-    } else if (weather === 'breeze') {
-      // Airy wispy drifting cloud ribbons pulled swiftly across the sky
-      const breezeDrift = nowSec * 18 + skyParallaxX;
-      const wispStep = 210;
-      const wStart = Math.floor(breezeDrift / wispStep) - 1;
-      const wEnd = Math.ceil((breezeDrift + safeW) / wispStep) + 1;
-      for (let i = wStart; i <= wEnd; i++) {
-        const h = Math.sin(i * 77.3) * 43758.5453;
-        const f = h - Math.floor(h);
-        const sx = i * wispStep + f * 90 - breezeDrift;
-        const sy = 11 + f * 26;
-        const len = 68 + f * 58;
-        g.moveTo(sx, sy)
-          .quadraticCurveTo(sx + len * 0.45, sy - 4.5, sx + len, sy - 1)
-          .stroke({ width: 3.4, color: cloudHex, alpha: 0.3, cap: 'round' });
-        g.moveTo(sx + 14, sy + 4.5)
-          .quadraticCurveTo(sx + len * 0.55, sy + 1.5, sx + len * 0.9, sy + 4)
-          .stroke({ width: 2.0, color: cloudHex, alpha: 0.22, cap: 'round' });
-      }
-    } else {
-      // Soft drifting watercolor cloud puffs (prominent in Jade/Dawn/Dusk, hushed at Midnight)
-      const cloudBaseAlpha =
-        timeOfDay === 'jade'
-          ? 0.44
-          : timeOfDay === 'dawn'
-            ? 0.34
-            : timeOfDay === 'dusk'
-              ? 0.32
-              : 0.14;
-      const cloudDrift = nowSec * 4.5 + skyParallaxX;
-      const cStep = 230;
-      const cStart = Math.floor(cloudDrift / cStep) - 1;
-      const cEnd = Math.ceil((cloudDrift + safeW) / cStep) + 1;
-      for (let i = cStart; i <= cEnd; i++) {
-        const h = Math.sin(i * 41.9) * 43758.5453;
-        const f = h - Math.floor(h);
-        if (f < 0.22 && timeOfDay !== 'jade') continue;
-        const cx = i * cStep + f * 95 - cloudDrift;
-        const cy = 15 + f * 20;
-        const rx = 38 + f * 30;
-        const ry = 7.5 + f * 4.5;
-        g.ellipse(cx, cy, rx, ry).fill({ color: cloudHex, alpha: cloudBaseAlpha });
-        g.ellipse(cx + rx * 0.42, cy + 2.2, rx * 0.62, ry * 0.72).fill({
-          color: cloudHex,
-          alpha: cloudBaseAlpha * 0.78,
-        });
-        g.ellipse(cx - rx * 0.36, cy + 2.6, rx * 0.54, ry * 0.68).fill({
-          color: cloudHex,
-          alpha: cloudBaseAlpha * 0.72,
-        });
-      }
-    }
-
-    // Silver overcast veil hugging the low horizon during Mist
-    if (weather === 'mist') {
-      g.rect(0, 26, safeW, 34).fill({ color: 0xc8d4da, alpha: 0.24 });
-      for (let m = 0; m < 4; m++) {
-        const mx = ((nowSec * 8 + m * 310) % (safeW + 320)) - 160;
-        g.ellipse(mx, 44 + (m % 2) * 5, 130, 9).fill({ color: 0xdfe7ea, alpha: 0.24 });
-      }
-    }
-
-    // 2. Crisp hand-inked distant shoreline silhouette right beneath the sky band
-    const sampleY = (sx: number): number => {
-      const wx = sx + parallaxX;
-      return (
-        shoreBaseY +
-        Math.sin(wx * 0.0055) * 5.2 +
-        Math.sin(wx * 0.014 + 1.4) * 2.2 +
-        Math.cos(wx * 0.0026) * 2.8
-      );
-    };
-    const sampleBankTopY = (sx: number): number => {
-      const wx = sx + parallaxX;
-      const ridge =
-        11.5 +
-        Math.sin(wx * 0.0085 + 0.7) * 4.4 +
-        Math.cos(wx * 0.021 + 2.1) * 2.4 +
-        Math.sin(wx * 0.0034) * 2.6;
-      return sampleY(sx) - Math.max(6, ridge);
-    };
-
-    g.moveTo(0, sampleBankTopY(0));
-    for (let sx = 24; sx <= safeW + 24; sx += 24) {
-      g.lineTo(sx, sampleBankTopY(sx));
-    }
-    for (let sx = safeW + 24; sx >= 0; sx -= 24) {
-      g.lineTo(sx, sampleY(sx));
-    }
-    g.closePath().fill(bankHex);
-
-    // Crisp cream-white hand-inked shoreline edge
-    g.moveTo(0, sampleY(0));
-    for (let sx = 24; sx <= safeW + 24; sx += 24) {
-      g.lineTo(sx, sampleY(sx));
-    }
-    g.stroke({ width: 1.45, color: rimHex, alpha: 0.78 });
-
-    // Subtle soft water ripple right under the distant bank
-    g.moveTo(0, sampleY(0) + 6);
-    for (let sx = 32; sx <= safeW + 32; sx += 32) {
-      g.lineTo(sx, sampleY(sx) + 6 + Math.sin(nowSec * 0.8 + sx * 0.03) * 0.8);
-    }
-    g.stroke({ width: 0.9, color: rgbToHex(palette.waveStroke), alpha: 0.35 });
-
-    // Sparse delicate grass tufts along the upper bank (reacting to wind/weather)
-    const swayFreq = weather === 'breeze' ? 3.2 : weather === 'rain' ? 2.6 : 1.4;
-    const swayAmp = weather === 'breeze' ? 3.4 : weather === 'rain' ? 2.4 : 1.6;
-    const step = 190;
-    const firstIdx = Math.floor(parallaxX / step) - 1;
-    const lastIdx = Math.ceil((parallaxX + safeW) / step) + 1;
-    for (let idx = firstIdx; idx <= lastIdx; idx++) {
-      const hash = Math.sin(idx * 91.7) * 43758.5453;
-      const frac = hash - Math.floor(hash);
-      if (frac < 0.38) continue;
-      const sx = idx * step + frac * 110 - parallaxX;
-      if (sx < -20 || sx > safeW + 20) continue;
-      const sy = sampleY(sx) - 1;
-      const sway = Math.sin(nowSec * swayFreq + idx) * swayAmp;
-      for (let b = -1; b <= 1; b++) {
-        g.moveTo(sx + b * 2.4, sy)
-          .lineTo(sx + b * 4.2 + sway, sy - (6.5 + (b === 0 ? 3.5 : 0)))
-          .stroke({ width: 1.05, color: rimHex, alpha: 0.68, cap: 'round' });
-      }
-    }
   }
 
   public ensureChunks(
@@ -3599,7 +3338,6 @@ export class PondWorld {
     palette: PondPalette,
     cb: WorldCallbacks,
     lanternGlowMul = 1.0,
-    horizonCamX = camX,
     fishVisibilityMul = 1.0,
     fishBreachFreqMul = 1.0,
     motorActive = false,
@@ -3626,14 +3364,6 @@ export class PondWorld {
       }
     }
 
-    const boatBiome = getBiomeAtWorld(boatX, boatZ);
-    const horizonAwakeningRatio =
-      options?.awakeningRatio !== undefined
-        ? clamp(options.awakeningRatio, 0, 1)
-        : this.activeAwakenedWaters.has(boatBiome.id)
-          ? 1
-          : this.getWaterAwakeningRatio(boatBiome.id);
-
     const boatSpeed = Math.hypot(boatVx, boatVz);
     const safeZoom = Math.max(0.25, cameraZoom);
     const worldViewW = viewW / safeZoom;
@@ -3644,16 +3374,7 @@ export class PondWorld {
     const isVisible = (wx: number, wz: number): boolean =>
       Math.abs(wx - camX) < cullX && Math.abs(wz - camZ) < cullZ;
 
-    // 1. Reactive upper sky canopy & distant shoreline + delicate hand-drawn water strokes
-    this.renderHorizon(
-      nowSec,
-      horizonCamX,
-      viewW,
-      palette,
-      weather,
-      timeOfDay,
-      horizonAwakeningRatio,
-    );
+    // 1. Delicate hand-drawn water strokes (upper sky canopy is GPU-rendered by SkyCanopyFilter)
     this.renderWaterStrokes(nowSec, camX, camZ, worldViewW, worldViewH, palette);
 
     // 2. Surface layer (readable underwater fish silhouettes + tiny drifting leaves)
