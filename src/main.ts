@@ -1,5 +1,10 @@
 import RAPIER from '@dimforge/rapier2d-compat';
 import { Application, Container, Sprite, Texture } from 'pixi.js';
+import {
+  findLotusTriangleCornerIndex,
+  isSlackTideNow,
+  isWellInsideChunk,
+} from './app/systems/worldQueries';
 import { PondAtmosphere } from './atmosphere';
 import { type ChimeTimbre as AudioChimeTimbre, PondAudioEngine } from './audio';
 import {
@@ -489,11 +494,7 @@ async function bootstrap(): Promise<void> {
   let wasMoored = false;
   let autosaveTimer = 10;
 
-  const isWellInsideChunk = (wx: number, wz: number, margin = 18): boolean => {
-    const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
-    const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
-    return lx >= margin && lx <= CHUNK_SIZE - margin && lz >= margin && lz <= CHUNK_SIZE - margin;
-  };
+
 
   let nearbyWorldInstrument: (WorldInstrumentStatus & { x: number; z: number }) | null = null;
   let prevHeading = boat.heading;
@@ -511,26 +512,8 @@ async function bootstrap(): Promise<void> {
     persistNow();
   };
 
-  const isSlackTideNow = (nowSec: number): boolean => {
-    const tide = Math.sin(nowSec * 0.22);
-    return Math.abs(tide) < 0.3;
-  };
-
-  const getLotusTriangleCornerIndex = (bx: number, bz: number): 0 | 1 | 2 | undefined => {
-    const altars = world.getNearbySignatureProps(bx, bz, 300);
-    const altar = altars.find((p) => p.type === 'giant_lotus_altar');
-    if (!altar) return undefined;
-    const triR = 180;
-    for (let i = 0; i < 3; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
-      const cx = altar.x + Math.cos(a) * triR;
-      const cz = altar.z + Math.sin(a) * triR;
-      if (toroidalDistance(bx, bz, cx, cz) <= 68) {
-        return i as 0 | 1 | 2;
-      }
-    }
-    return undefined;
-  };
+  const getLotusTriangleCornerIndex = (bx: number, bz: number): 0 | 1 | 2 | undefined =>
+    findLotusTriangleCornerIndex(bx, bz, world.getNearbySignatureProps(bx, bz, 300));
 
   const worldCallbacks: WorldCallbacks = {
     onLanternLit: (lan) => {
