@@ -348,5 +348,21 @@
   "scenario_patient_heron_name": "The Patient Heron",
   "scenario_iridescent_halo_name": "Iridescent Halo",
   "scenario_tidal_resonance_name": "Tidal Resonance",
-  "scenario_seed_fluff_drift_name": "Seed-Fluff Drift"
+  "scenario_seed_fluff_drift_name": "Seed-Fluff Drift",
+
+  "splash_title": "STILLWATER",
+  "splash_enter_cue": "Tap anywhere to enter",
+  "splash_lotus_stage_0": "Listening to the shallows...",
+  "splash_lotus_stage_1": "Parting the quiet mist...",
+  "splash_lotus_stage_2": "Opening the first petal...",
+  "splash_lantern_stage_0": "Folding the paper...",
+  "splash_lantern_stage_1": "Kindling the wick...",
+  "splash_lantern_stage_2": "Setting the light adrift...",
+  "splash_boat_stage_0": "Untying the mooring...",
+  "splash_boat_stage_1": "Dipping the oar...",
+  "splash_boat_stage_2": "Finding the quiet current...",
+  "splash_ready": "Stillwater awaits",
+  "splash_slow_0": "Still gathering the quiet...",
+  "splash_slow_1": "Almost ready on the water...",
+  "splash_slow_2": "Taking a gentle moment longer..."
 }

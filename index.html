@@ -12,6 +12,79 @@
   <meta name="theme-color" content="#19232c" />
   <meta name="color-scheme" content="dark" />
 
+  <!-- Boot veil — zero-request critical CSS so the first painted frame is the
+       branded curtain instead of bare HUD chrome while the module graph loads.
+       The wordmark deliberately mirrors .sw-splash-title's flex layout, size,
+       tracking and colour so the veil→splash crossfade lands on identical
+       pixels and the title never jumps. -->
+  <style>
+    #bootVeil {
+      position: fixed;
+      inset: 0;
+      z-index: 10000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: calc(16px + env(safe-area-inset-top, 0px))
+        calc(20px + env(safe-area-inset-right, 0px))
+        calc(20px + env(safe-area-inset-bottom, 0px))
+        calc(20px + env(safe-area-inset-left, 0px));
+      background: #151f28;
+      /* Mirrors .sw-splash-title's 1.1s entrance (which starts at 160ms). */
+      transition: opacity 1.1s ease 0.16s;
+    }
+    #bootVeil.is-gone {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .boot-veil-spacer {
+      height: clamp(148px, 34dvh, 272px);
+      width: 1px;
+      flex-shrink: 0;
+    }
+    .boot-veil-tail {
+      /* Exactly .sw-splash-whisper + .sw-splash-cue: 22px line + 20px cue plus
+         their responsive top margins, so the title box lands on the same row. */
+      height: calc(42px + clamp(6px, 1.4dvh, 14px) + clamp(14px, 3dvh, 28px));
+      width: 1px;
+      flex-shrink: 0;
+    }
+    .boot-veil-word {
+      font-family: "Newsreader", Georgia, serif;
+      font-weight: 500;
+      font-size: clamp(1.75rem, min(7vw, 6.2dvh), 3.3rem);
+      letter-spacing: clamp(0.24em, 1vw, 0.36em);
+      padding-left: clamp(0.24em, 1vw, 0.36em);
+      text-transform: uppercase;
+      color: rgba(238, 236, 226, 0.94);
+      text-shadow: 0 2px 26px rgba(240, 184, 90, 0.16);
+      animation: bootVeilPulse 2.6s ease-in-out infinite;
+    }
+    @keyframes bootVeilPulse {
+      0%,
+      100% {
+        opacity: 0.68;
+      }
+      50% {
+        opacity: 0.95;
+      }
+    }
+    @media (max-height: 440px) {
+      .boot-veil-spacer {
+        height: 44dvh;
+      }
+      .boot-veil-tail {
+        height: calc(42px + clamp(6px, 1.4dvh, 14px) + 8px);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .boot-veil-word {
+        animation: none;
+      }
+    }
+  </style>
+
   <!-- Favicons & installable web app -->
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
@@ -55,10 +128,16 @@
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&family=Vazirmatn:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Vazirmatn:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/src/styles.css" />
 </head>
 <body>
+  <div id="bootVeil" role="status" aria-label="Stillwater is preparing the pond">
+    <div class="boot-veil-spacer"></div>
+    <span class="boot-veil-word">Stillwater</span>
+    <div class="boot-veil-tail"></div>
+  </div>
+
   <div id="canvasHost"></div>
   <div class="vignette"></div>
 

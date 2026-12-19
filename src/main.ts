@@ -26,6 +26,7 @@ import {
   getChimeCopy,
   getJournalNoteCopy,
   getRitualTitle,
+  getSplashStrings,
   hydrateStaticDom,
   m,
 } from './i18n';
@@ -56,6 +57,7 @@ import {
 import { addUnique, loadSave, resetSave, saveState } from './persistence';
 import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
 import { DIURNAL_INTERVALS, type DiurnalPace, ScenarioDirector } from './scenarios';
+import { mountSplashScreen } from './splashScreen';
 import { preloadBottleTextures } from './textures';
 import {
   CHUNK_SIZE,
@@ -76,6 +78,38 @@ import { WaterSurfaceFilter } from './waterShader';
 import { PondWorld, type WorldCallbacks } from './world';
 
 async function bootstrap(): Promise<void> {
+  // Mount the adaptive splash synchronously before any async boot awaits so Frame 0
+  // never flashes the empty pond while WebGPU/WASM/audio initialize. Entry taps that
+  // arrive before the audio engine exists are replayed through unlockAudioFromSplash.
+  let splashActive = true;
+  let unlockAudioFromSplash: (() => void) | null = null;
+  // Respect vite's relative base (base: './') so splash art resolves on subpath deploys
+  const splashAssetBase = `${import.meta.env.BASE_URL}assets/splash`;
+  const splash = mountSplashScreen({
+    assetBaseUrl: splashAssetBase,
+    // The pond always boots at the midnight TimeOfDay (mood is not persisted yet).
+    palette: 'midnight',
+    entryMode: 'tap',
+    minGraceMs: 950,
+    strings: getSplashStrings(),
+    onUserGesture: () => {
+      // The entering gesture is the moment the pond wakes: lift the simulation
+      // freeze, restore auto-drift, and bring up ambience beneath the curtain.
+      // unlockAudioFromSplash starts the audio engine from this gesture.
+      splashActive = false;
+      boat.autoDrift = true;
+      hud.setAutoDriftActive(true);
+      unlockAudioFromSplash?.();
+    },
+  });
+  let splashReadySignaled = false;
+
+  // Fade the pre-JS boot veil on the same 1.1s curve as the splash title's
+  // entrance (see #bootVeil / .sw-splash-title) so the wordmark crossfades in
+  // place and the watercolour reveals beneath it.
+  document.getElementById('bootVeil')?.classList.add('is-gone');
+  window.setTimeout(() => document.getElementById('bootVeil')?.remove(), 1450);
+
   hydrateStaticDom();
   const host = document.getElementById('canvasHost') as HTMLElement;
 
@@ -89,10 +123,12 @@ async function bootstrap(): Promise<void> {
     backgroundColor: rgbToHex(THEMES.midnight.water),
   });
   host.appendChild(app.canvas);
+  splash.setProgress(0.28, 0);
 
   // Initialize Rust-compiled Rapier2D WASM physics & preload bottle art (falls back to procedural)
   await RAPIER.init();
   await preloadBottleTextures();
+  splash.setProgress(0.58, 1);
   const physicsWorld = new RAPIER.World({ x: 0, y: 0 });
 
   // Core game systems & persisted journey state
@@ -576,22 +612,22 @@ async function bootstrap(): Promise<void> {
   hud.updateJournal(journal);
   hud.updateBiomeLabel(getBiomeName(getBiomeAtWorld(boat.x, boat.z).id));
   hud.syncSaveView(save);
-  hud.setAudioActive(true);
+  // Hold auto-drift & ambience until the player enters through the splash curtain
+  boat.autoDrift = false;
+  hud.setAutoDriftActive(false);
   vfx.spawnWaterHeadphoneCue(
     boat.x,
     boat.z + 175,
     m.hud_headphone_water_hint(),
     rgbToHex(palette.lanternGlow),
   );
-  void audio.startByDefault().then((on) => {
-    hud.setAudioActive(on);
-  });
 
   const ensureAudioUnlocked = (): void => {
     void audio.unlockOnFirstGesture().then((on) => {
       if (on) hud.setAudioActive(true);
     });
   };
+  unlockAudioFromSplash = ensureAudioUnlocked;
 
   const dismissOnboardingHints = (): void => {
     hud.dismissFirstHint();
@@ -599,6 +635,9 @@ async function bootstrap(): Promise<void> {
   };
 
   const handleGlobalUnlock = (e: Event): void => {
+    // While the splash curtain is up, taps belong to the splash; audio and
+    // gameplay unlock on the actual entry gesture (onUserGesture).
+    if (splashActive) return;
     if (e.target instanceof Element && e.target.closest('#muteBtn')) return;
     ensureAudioUnlocked();
   };
@@ -623,6 +662,7 @@ async function bootstrap(): Promise<void> {
   };
 
   window.addEventListener('keydown', (e) => {
+    if (splashActive) return;
     if (
       e.code === 'Space' &&
       !isTextInputOrSliderTarget(e.target) &&
@@ -694,6 +734,8 @@ async function bootstrap(): Promise<void> {
   window.addEventListener(
     'wheel',
     (e) => {
+      // Hold the camera while the splash curtain is up
+      if (splashActive) return;
       if (hud.isOverlayOpen()) {
         // Keep plain wheel scrolling native, but never let ctrl/meta-wheel pinch zoom leak to the page.
         if (resolveOverlayWheelAction(e) === 'block-browser-zoom' && e.cancelable) {
@@ -719,6 +761,8 @@ async function bootstrap(): Promise<void> {
   window.addEventListener(
     'gesturestart',
     (e) => {
+      // Hold the camera while the splash curtain is up
+      if (splashActive) return;
       if (e.cancelable) e.preventDefault();
       if (hud.isOverlayOpen()) return;
       gestureStartZoom = targetZoom;
@@ -728,6 +772,8 @@ async function bootstrap(): Promise<void> {
   window.addEventListener(
     'gesturechange',
     (e) => {
+      // Hold the camera while the splash curtain is up
+      if (splashActive) return;
       if (e.cancelable) e.preventDefault();
       if (hud.isOverlayOpen()) return;
       const scale = (e as Event & { scale?: number }).scale;
@@ -777,6 +823,8 @@ async function bootstrap(): Promise<void> {
   });
 
   app.canvas.addEventListener('pointerdown', (e) => {
+    // Hold the audio unlock while the splash curtain is up
+    if (splashActive) return;
     ensureAudioUnlocked();
     const overlayOpen = hud.isOverlayOpen();
     if (e.pointerType === 'touch' && !overlayOpen) {
@@ -857,6 +905,8 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('pointermove', (e) => {
+    // Hold all pointer interaction while the splash curtain is up
+    if (splashActive) return;
     if (hud.isOverlayOpen()) {
       resetTouchPinch();
       return;
@@ -957,8 +1007,44 @@ async function bootstrap(): Promise<void> {
   let hudTimer = 0;
   let spatialBeaconTimer = 3.5;
 
+  // Viewport-aware toroidal chunk streaming, shared by frozen boot frames and
+  // live frames so the origin pond is fully composed before the curtain lifts.
+  const streamChunks = (): void => {
+    world.ensureChunks(
+      boat.x,
+      boat.z,
+      RAPIER,
+      physicsWorld,
+      () => {
+        for (const k of world.discovered) {
+          addUnique(save.discoveredChunks, k);
+        }
+        persistNow();
+      },
+      {
+        camX,
+        camZ,
+        viewW: app.screen.width,
+        viewH: app.screen.height,
+        zoom: Math.min(camZoom, targetZoom),
+      },
+    );
+  };
+
   app.ticker.add((ticker) => {
     const dt = Math.min(0.05, ticker.deltaMS / 1000);
+    if (splashActive) {
+      // Curtain up: stream the starting chunks and signal readiness, but hold
+      // the whole simulation (auto-drift, wildlife, physics, audio) frozen so
+      // the game truly begins only after the player enters.
+      streamChunks();
+      if (!splashReadySignaled) {
+        splashReadySignaled = true;
+        splash.setProgress(0.84, 2);
+        splash.markReady();
+      }
+      return;
+    }
     elapsed += dt;
     bumpCooldown = Math.max(0, bumpCooldown - dt);
     if (bottlePickup) {
@@ -1200,25 +1286,7 @@ async function bootstrap(): Promise<void> {
     audio.setBiomeAudio(biome.id);
 
     // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world + horizon bank
-    world.ensureChunks(
-      boat.x,
-      boat.z,
-      RAPIER,
-      physicsWorld,
-      () => {
-        for (const k of world.discovered) {
-          addUnique(save.discoveredChunks, k);
-        }
-        persistNow();
-      },
-      {
-        camX,
-        camZ,
-        viewW: app.screen.width,
-        viewH: app.screen.height,
-        zoom: Math.min(camZoom, targetZoom),
-      },
-    );
+    streamChunks();
 
     world.updateAndRender(
       dt,
