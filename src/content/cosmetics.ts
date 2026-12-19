@@ -1,5 +1,6 @@
 import type { BiomeId } from './biomes';
-import { type StillwaterSaveV1, addUnique } from '../platform/persistence';
+import { addUnique } from '../core/math';
+import type { StillwaterSaveV1 } from '../core/saveTypes';
 
 export type CostumeId =
   | 'classic_rower'

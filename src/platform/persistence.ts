@@ -1,6 +1,16 @@
 import { z } from 'zod';
 import type { BiomeId } from '../content/biomes';
 import type { TimeOfDay, WeatherMode } from '../content/palettes';
+import { addUnique } from '../core/math';
+import type {
+  CraftType,
+  StillwaterSaveV1,
+  StillwaterStats,
+  UnlockedTools,
+} from '../core/saveTypes';
+
+export type { CraftType, StillwaterSaveV1, StillwaterStats, UnlockedTools };
+export { addUnique };
 
 export const SAVE_STORAGE_KEY = 'stillwater_save_v1';
 export const SAVE_BACKUP_KEY = 'stillwater_save_backup';
@@ -68,59 +78,7 @@ const ARC_2_BOTTLES: readonly string[] = [
   'bottle_04_curtain',
 ];
 
-export type CraftType = 'skiff' | 'quiet_launch';
 
-export interface UnlockedTools {
-  waterBell: boolean;
-  wishLanterns: boolean;
-  journalCompass: boolean;
-  fixedSundials: boolean;
-  fixedWeatherVanes: boolean;
-  portableClock: boolean;
-  portableWeatherGlass: boolean;
-}
-
-export interface StillwaterStats {
-  totalDistanceM: number;
-  totalStillnessSec: number;
-  wishLanternsReleased: number;
-  frogsLeaped: number;
-  fishBreached: number;
-  dragonfliesPerched: number;
-  rainRowingSec: number;
-  rainFishBreached: number;
-  silverBendDistanceM: number;
-}
-
-export interface StillwaterSaveV1 {
-  version: 1;
-  timestamp: number;
-  litSanctuaries: string[];
-  discoveredBiomes: BiomeId[];
-  discoveredChunks: string[];
-  completedRituals: string[];
-  bottlesFound: string[];
-  bottlesCompleted: string[];
-  activeBottleId: string | null;
-  journalStamps: string[];
-  journalSightings: string[];
-  unlockedCostumes: string[];
-  equippedCostume: string;
-  unlockedBoatSkins: string[];
-  equippedBoatSkin: string;
-  boathouseRestored: boolean;
-  quietLaunchUnlocked: boolean;
-  activeCraft: CraftType;
-  unlockedChimes: string[];
-  equippedChime: string;
-  tools: UnlockedTools;
-  carriedWishLanterns: number;
-  awakenedWaters: BiomeId[];
-  bloomedLotusAltars: string[];
-  currentTime: TimeOfDay;
-  currentWeather: WeatherMode;
-  stats: StillwaterStats;
-}
 
 const DEFAULT_BIOME: BiomeId = 'lantern_cove';
 const DEFAULT_CHUNK = '0,0';
@@ -503,11 +461,4 @@ export function resetSave(storage?: Pick<Storage, 'removeItem'>): StillwaterSave
   return createDefaultSave();
 }
 
-/**
- * Appends `value` to `arr` only if not already present; returns true when added.
- */
-export function addUnique(arr: string[], value: string): boolean {
-  if (arr.includes(value)) return false;
-  arr.push(value);
-  return true;
-}
+
