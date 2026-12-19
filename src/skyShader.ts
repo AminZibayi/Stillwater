@@ -168,7 +168,8 @@ void main(void) {
     }
   }
 
-  // 4. Two-depth mist-washed far/mid ridges (near bank is hand-inked in 4b)
+  // 4. Two-depth mist-washed far/mid ridges (the near bank + cream rim are the legacy
+  //    Graphics horizon layer drawn on top of this band by World.renderHorizonEdge)
   // Far mountain range (70% melted into horizon mist)
   float farX = fragPx.x + camX * 0.05;
   float farY = 0.62 - ridgeHeight(farX, 0.0024, 1.1) * 0.18;
@@ -184,37 +185,20 @@ void main(void) {
   vec3 midCol = mix(nearRidgeCol, horizonCol, 0.42 + mist * 0.22);
   sky = mix(sky, midCol, midMask * 0.94);
 
-  // Soft valley mist hugging the far shore (sits underneath the near bank silhouette)
-  float valleyMist = exp(-pow((uv.y - 0.80) * 9.0, 2.0)) * (0.18 + mist * 0.36 + dormant * 0.10);
-  sky = mix(sky, mix(horizonCol, vec3(0.92, 0.94, 0.96), 0.35), clamp(valleyMist, 0.0, 0.60));
-
-  // 4b. Hand-inked near bank with the curved shoreline crest (the playfield horizon edge)
+  // 4b. Curved shoreline alpha edge (matches World.renderHorizonEdge's inked crest):
+  // opaque sky down to the crest, transparent pond below
   float bankWx = fragPx.x + camX * 0.14;
   float shorePxY = 60.0
     + sin(bankWx * 0.0055) * 5.2
     + sin(bankWx * 0.014 + 1.4) * 2.2
     + cos(bankWx * 0.0026) * 2.8;
-  float bankRidge = 11.5
-    + sin(bankWx * 0.0085 + 0.7) * 4.4
-    + cos(bankWx * 0.021 + 2.1) * 2.4
-    + sin(bankWx * 0.0034) * 2.6;
   float shoreN = shorePxY / 70.0;
-  float bankTopN = (shorePxY - max(6.0, bankRidge)) / 70.0;
-  float bankMask = smoothstep(bankTopN - 0.004, bankTopN + 0.004, uv.y);
-  vec3 bankCol = mix(nearRidgeCol, horizonCol, 0.06 + mist * 0.20);
-  sky = mix(sky, bankCol, bankMask);
-
-  // Crisp cream hand-inked rim riding the curved crest
   float pxUv = 1.0 / max(uResolution.y, 1.0);
-  float rimEdge = 1.0 - smoothstep(0.55, 1.35, abs(uv.y - shoreN) / pxUv);
-  sky = mix(sky, mix(vec3(0.94, 0.92, 0.86), accentCol, 0.20), rimEdge * 0.82);
+  float alpha = 1.0 - smoothstep(shoreN - 0.5 * pxUv, shoreN + 0.5 * pxUv, uv.y);
 
   // Subtle hand-made washi paper grain (kills any 8-bit color banding)
   float paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.022;
   sky = clamp(sky + paperGrain, 0.0, 1.0);
-
-  // 5. Curved shoreline alpha edge: opaque sky + bank down to the crest, pond below
-  float alpha = 1.0 - smoothstep(shoreN + 0.40 * pxUv, shoreN + 1.30 * pxUv, uv.y);
 
   // Premultiplied alpha output for PixiJS v8 filter compositing
   finalColor = vec4(sky * alpha, alpha) + _src * 0.0;
@@ -408,35 +392,19 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let midCol = mix(nearRidgeCol, horizonCol, 0.42 + mist * 0.22);
   sky = mix(sky, midCol, midMask * 0.94);
 
-  let valleyMist = exp(-pow((uv.y - 0.80) * 9.0, 2.0)) * (0.18 + mist * 0.36 + dormant * 0.10);
-  sky = mix(sky, mix(horizonCol, vec3<f32>(0.92, 0.94, 0.96), 0.35), clamp(valleyMist, 0.0, 0.60));
-
-  // 4b. Hand-inked near bank with the curved shoreline crest (the playfield horizon edge)
+  // 4b. Curved shoreline alpha edge (matches World.renderHorizonEdge's inked crest):
+  // opaque sky down to the crest, transparent pond below
   let bankWx = fragPx.x + camX * 0.14;
   let shorePxY = 60.0
     + sin(bankWx * 0.0055) * 5.2
     + sin(bankWx * 0.014 + 1.4) * 2.2
     + cos(bankWx * 0.0026) * 2.8;
-  let bankRidge = 11.5
-    + sin(bankWx * 0.0085 + 0.7) * 4.4
-    + cos(bankWx * 0.021 + 2.1) * 2.4
-    + sin(bankWx * 0.0034) * 2.6;
   let shoreN = shorePxY / 70.0;
-  let bankTopN = (shorePxY - max(6.0, bankRidge)) / 70.0;
-  let bankMask = smoothstep(bankTopN - 0.004, bankTopN + 0.004, uv.y);
-  let bankCol = mix(nearRidgeCol, horizonCol, 0.06 + mist * 0.20);
-  sky = mix(sky, bankCol, bankMask);
-
-  // Crisp cream hand-inked rim riding the curved crest
   let pxUv = 1.0 / max(res.y, 1.0);
-  let rimEdge = 1.0 - smoothstep(0.55, 1.35, abs(uv.y - shoreN) / pxUv);
-  sky = mix(sky, mix(vec3<f32>(0.94, 0.92, 0.86), accentCol, 0.20), rimEdge * 0.82);
+  let alpha = 1.0 - smoothstep(shoreN - 0.5 * pxUv, shoreN + 0.5 * pxUv, uv.y);
 
   let paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.022;
   sky = clamp(sky + paperGrain, vec3<f32>(0.0), vec3<f32>(1.0));
-
-  // 5. Curved shoreline alpha edge: opaque sky + bank down to the crest, pond below
-  let alpha = 1.0 - smoothstep(shoreN + 0.40 * pxUv, shoreN + 1.30 * pxUv, uv.y);
 
   return vec4<f32>(sky * alpha, alpha) + _src * 0.0;
 }

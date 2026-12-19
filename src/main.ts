@@ -204,13 +204,14 @@ async function bootstrap(): Promise<void> {
   worldRoot.addChild(vfx.overLayer);
   worldRoot.addChild(world.airLayer);
 
-  // Screen-space theme mist ribbons, stars/spores/petals & diagonal rain
+  // Screen-space theme mist ribbons, GPU sky canopy band & hand-inked horizon line silhouette
   app.stage.addChild(atmosphere.bgLayer);
-  // GPU painterly sky canopy band (~70px, the legacy horizon height) drawn above the world:
-  // its inked shoreline edge seals the playfield, so creatures and props never stray into the sky
+  // GPU painterly sky canopy band (70px, the legacy horizon height) drawn above the world and
+  // clipped to the curved shoreline crest; the inked bank line below seals the playfield edge
   const skyBackdrop = new Sprite(Texture.WHITE);
   skyBackdrop.filters = [skyFilter];
   app.stage.addChild(skyBackdrop);
+  app.stage.addChild(world.horizonLayer);
   app.stage.addChild(atmosphere.airLayer);
   app.stage.addChild(vfx.screenRainLayer);
   app.stage.addChild(vfx.screenMoteLayer);
@@ -1570,11 +1571,12 @@ async function bootstrap(): Promise<void> {
     audio.setBiomeAudio(biome.id);
     audio.setRegionAwakeningRatio(waterAwakening);
 
-    // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world
+    // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world + horizon line
     streamChunks();
 
     const isSlackTide = isSlackTideNow(elapsed);
     const pulseBeatPhase = audio.getPulseBeatPhase();
+    world.renderHorizonEdge(elapsed, unwrappedCamX, app.screen.width, palette, weather);
     world.updateAndRender(
       dt,
       elapsed,

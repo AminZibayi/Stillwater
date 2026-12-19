@@ -1689,6 +1689,7 @@ export interface FireflyAnchor {
 }
 
 export class PondWorld {
+  public readonly horizonLayer = new Container();
   public readonly waterLayer = new Container();
   public readonly surfaceLayer = new Container();
   public readonly entityLayer = new Container();
@@ -1737,6 +1738,7 @@ export class PondWorld {
   public boathouseRestored = false;
 
   private readonly noise2D = createNoise2D(alea('stillwater-pond-v8'));
+  private readonly horizonGfx = new Graphics();
   private readonly depthGroup = new Container();
   private readonly waveStrokesGfx = new Graphics();
   private readonly surfaceGfx = new Graphics();
@@ -1761,6 +1763,7 @@ export class PondWorld {
   };
 
   constructor() {
+    this.horizonLayer.addChild(this.horizonGfx);
     this.waterLayer.addChild(this.depthGroup);
     this.waterLayer.addChild(this.waveStrokesGfx);
     this.surfaceLayer.addChild(this.surfaceGfx);
@@ -2478,6 +2481,92 @@ export class PondWorld {
       }
     }
     return wl;
+  }
+
+  /**
+   * Legacy hand-inked horizon line (dark near bank, cream shoreline stroke, water ripple,
+   * and wind-swayed grass tufts). Drawn screen-space above the GPU sky band so the exact
+   * curved playfield edge is preserved; colors follow the live palette.
+   */
+  public renderHorizonEdge(
+    nowSec: number,
+    camX: number,
+    viewW: number,
+    palette: PondPalette,
+    weather: WeatherMode = 'still',
+  ): void {
+    const g = this.horizonGfx;
+    g.clear();
+    const safeW = Math.max(1, viewW);
+    const bankHex = rgbToHex(palette.horizonBank);
+    const rimHex = rgbToHex(palette.horizonRim);
+    const parallaxX = camX * 0.14;
+    const shoreBaseY = 60;
+
+    // Shoreline crest (identical curve to SkyCanopyFilter's alpha edge) + organic bank height
+    const sampleY = (sx: number): number => {
+      const wx = sx + parallaxX;
+      return (
+        shoreBaseY +
+        Math.sin(wx * 0.0055) * 5.2 +
+        Math.sin(wx * 0.014 + 1.4) * 2.2 +
+        Math.cos(wx * 0.0026) * 2.8
+      );
+    };
+    const sampleBankTopY = (sx: number): number => {
+      const wx = sx + parallaxX;
+      const ridge =
+        11.5 +
+        Math.sin(wx * 0.0085 + 0.7) * 4.4 +
+        Math.cos(wx * 0.021 + 2.1) * 2.4 +
+        Math.sin(wx * 0.0034) * 2.6;
+      return sampleY(sx) - Math.max(6, ridge);
+    };
+
+    // Dark near bank silhouette
+    g.moveTo(0, sampleBankTopY(0));
+    for (let sx = 24; sx <= safeW + 24; sx += 24) {
+      g.lineTo(sx, sampleBankTopY(sx));
+    }
+    for (let sx = safeW + 24; sx >= 0; sx -= 24) {
+      g.lineTo(sx, sampleY(sx));
+    }
+    g.closePath().fill(bankHex);
+
+    // Crisp cream-white hand-inked shoreline edge
+    g.moveTo(0, sampleY(0));
+    for (let sx = 24; sx <= safeW + 24; sx += 24) {
+      g.lineTo(sx, sampleY(sx));
+    }
+    g.stroke({ width: 1.45, color: rimHex, alpha: 0.78 });
+
+    // Subtle soft water ripple right under the distant bank
+    g.moveTo(0, sampleY(0) + 6);
+    for (let sx = 32; sx <= safeW + 32; sx += 32) {
+      g.lineTo(sx, sampleY(sx) + 6 + Math.sin(nowSec * 0.8 + sx * 0.03) * 0.8);
+    }
+    g.stroke({ width: 0.9, color: rgbToHex(palette.waveStroke), alpha: 0.35 });
+
+    // Sparse delicate grass tufts along the upper bank (reacting to wind/weather)
+    const swayFreq = weather === 'breeze' ? 3.2 : weather === 'rain' ? 2.6 : 1.4;
+    const swayAmp = weather === 'breeze' ? 3.4 : weather === 'rain' ? 2.4 : 1.6;
+    const step = 190;
+    const firstIdx = Math.floor(parallaxX / step) - 1;
+    const lastIdx = Math.ceil((parallaxX + safeW) / step) + 1;
+    for (let idx = firstIdx; idx <= lastIdx; idx++) {
+      const hash = Math.sin(idx * 91.7) * 43758.5453;
+      const frac = hash - Math.floor(hash);
+      if (frac < 0.38) continue;
+      const sx = idx * step + frac * 110 - parallaxX;
+      if (sx < -20 || sx > safeW + 20) continue;
+      const sy = sampleY(sx) - 1;
+      const sway = Math.sin(nowSec * swayFreq + idx) * swayAmp;
+      for (let b = -1; b <= 1; b++) {
+        g.moveTo(sx + b * 2.4, sy)
+          .lineTo(sx + b * 4.2 + sway, sy - (6.5 + (b === 0 ? 3.5 : 0)))
+          .stroke({ width: 1.05, color: rimHex, alpha: 0.68, cap: 'round' });
+      }
+    }
   }
 
   public ensureChunks(
