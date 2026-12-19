@@ -576,9 +576,12 @@ export class HudController {
 
     this.chartModeToggle.addEventListener('click', () => {
       this.chartParchmentMode = !this.chartParchmentMode;
+      const assetBase = import.meta.env.BASE_URL.endsWith('/')
+        ? import.meta.env.BASE_URL
+        : `${import.meta.env.BASE_URL}/`;
       this.chartMapImg.src = this.chartParchmentMode
-        ? '/assets/map/sanctuary_chart_parchment.webp'
-        : '/assets/map/sanctuary_chart_illustrated.webp';
+        ? `${assetBase}assets/map/sanctuary_chart_parchment.webp`
+        : `${assetBase}assets/map/sanctuary_chart_illustrated.webp`;
       this.chartModeToggle.textContent = this.chartParchmentMode
         ? m.journal_chart_illustrated()
         : m.journal_chart_minimal_parchment();
@@ -1002,11 +1005,14 @@ export class HudController {
   }
 
   private getBottleLetterPaper(biomeId: BiomeId, time: TimeOfDay): { asset: string; ink: string } {
+    const assetBase = import.meta.env.BASE_URL.endsWith('/')
+      ? import.meta.env.BASE_URL
+      : `${import.meta.env.BASE_URL}/`;
     if (time === 'dawn') {
-      return { asset: '/assets/postcards/02_dawn_blush.png', ink: '#1E242B' };
+      return { asset: `${assetBase}assets/postcards/02_dawn_blush.png`, ink: '#1E242B' };
     }
     if (biomeId === 'silver_bend' || biomeId === 'willow_drift' || biomeId === 'dragonfly_reach') {
-      return { asset: '/assets/postcards/03_seasalt_mist.png', ink: '#152028' };
+      return { asset: `${assetBase}assets/postcards/03_seasalt_mist.png`, ink: '#152028' };
     }
     if (
       time === 'jade' ||
@@ -1014,9 +1020,9 @@ export class HudController {
       biomeId === 'quiet_marsh' ||
       biomeId === 'mossy_shallows'
     ) {
-      return { asset: '/assets/postcards/01_cream_linen.png', ink: '#161E24' };
+      return { asset: `${assetBase}assets/postcards/01_cream_linen.png`, ink: '#161E24' };
     }
-    return { asset: '/assets/postcards/04_dusk_amber.png', ink: '#231B15' };
+    return { asset: `${assetBase}assets/postcards/04_dusk_amber.png`, ink: '#231B15' };
   }
 
   public openBottleLetterModal(bottleId: BottleId, biomeId: BiomeId, time: TimeOfDay): void {
