@@ -35,8 +35,8 @@ uniform vec4 uParams;       // x = waveScale, y = causticStrength, z = horizonBa
 uniform sampler2D uTexture;
 
 float waveField(vec2 p, float t) {
-  float w1 = sin(p.x * 0.011 + t * 0.55 + cos(p.y * 0.016 - t * 0.31) * 1.4);
-  float w2 = cos(p.y * 0.022 - t * 0.42 + sin(p.x * 0.014 + t * 0.27) * 1.1);
+  float w1 = sin(p.x * 0.0095 + t * 0.48 + cos(p.y * 0.014 - t * 0.28) * 1.45);
+  float w2 = cos(p.y * 0.018 - t * 0.36 + sin(p.x * 0.012 + t * 0.24) * 1.15);
   return (w1 + w2) * 0.5;
 }
 
@@ -49,25 +49,45 @@ void main(void) {
   float scale = uParams.x;
 
   vec2 sp = worldPos * scale;
-  // Soft, broad organic watercolor depth swells (no sharp grid/web lines!)
-  float swell = waveField(sp * 0.55, t) * 0.5 + 0.5;
-  float drift = sin(sp.x * 0.0045 - t * 0.22 + cos(sp.y * 0.009 + t * 0.14) * 1.2) * 0.5 + 0.5;
-  vec3 col = mix(uDeepColor.rgb, uWaterColor.rgb, 0.42 + swell * 0.38 + drift * 0.2);
+  // Soft, broad organic watercolor depth swells (zero grid/wireframe lines)
+  float swell = waveField(sp * 0.48, t) * 0.5 + 0.5;
+  float swell2 = waveField(vec2(sp.x * 0.26 - sp.y * 0.12, sp.y * 0.44 + sp.x * 0.10), t * 0.58 + 2.1) * 0.5 + 0.5;
+  float drift = sin(sp.x * 0.0038 - t * 0.20 + cos(sp.y * 0.0078 + t * 0.13) * 1.25) * 0.5 + 0.5;
+  float washMix = clamp(0.36 + swell * 0.30 + swell2 * 0.16 + drift * 0.18, 0.0, 1.0);
+  vec3 col = mix(uDeepColor.rgb, uWaterColor.rgb, washMix);
 
-  // Delicate broad horizontal dappled water light (very soft, low-contrast)
-  float dapple = smoothstep(0.35, 0.95, waveField(vec2(sp.x * 0.32, sp.y * 1.15), t * 0.7) * 0.5 + 0.5);
-  col += uSheenColor.rgb * dapple * uParams.y * 0.22;
+  // Subtle tonal mood tuning derived smoothly from existing vec4 uniforms:
+  float waterLuma = dot(uWaterColor.rgb, vec3(0.299, 0.587, 0.114));
+  float jadeClarity = clamp((uWaterColor.g - uWaterColor.r) * 2.4, 0.0, 1.0) * smoothstep(0.14, 0.32, waterLuma);
+  float nightMirror = smoothstep(0.26, 0.12, waterLuma);
+  float mistCalm = smoothstep(0.28, 0.10, uDeepColor.a);
+
+  // Luminous jade inner clarity wash (broad wet-on-wet translucency)
+  float clarityPool = smoothstep(0.25, 0.88, swell2) * jadeClarity;
+  col += (uWaterColor.rgb * 0.28 + uSheenColor.rgb * 0.18) * clarityPool * 0.28;
+
+  // Delicate broad horizontal dappled water light (softened further under mist calm)
+  float dappleRaw = waveField(vec2(sp.x * 0.28, sp.y * 1.05), t * 0.65) * 0.5 + 0.5;
+  float dapple = smoothstep(0.38, 0.96, dappleRaw);
+  float dappleWeight = mix(0.22, 0.11, mistCalm);
+  col += uSheenColor.rgb * dapple * uParams.y * dappleWeight;
 
   // Soft horizontal moonlight / dawn / dusk reflection band right below upper shoreline
   vec2 uv = clamp(fragPx / max(uResolution.xy, vec2(1.0)), 0.0, 1.0);
   float bandDist = abs(uv.y - uParams.z);
-  float band = exp(-bandDist * bandDist * 26.0);
-  float shimmer = 0.65 + 0.35 * sin(worldPos.x * 0.011 + t * 0.9 + sin(worldPos.y * 0.03 - t * 0.5) * 1.1);
-  col += uSheenColor.rgb * band * shimmer * uSheenColor.a * 0.45;
+  float bandTightness = mix(24.0, 32.0, nightMirror) * mix(1.0, 0.62, mistCalm);
+  float band = exp(-bandDist * bandDist * bandTightness);
+  float shimmer = 0.66 + 0.34 * sin(worldPos.x * 0.010 + t * 0.82 + sin(worldPos.y * 0.026 - t * 0.44) * 1.05);
+  float mirrorBoost = 1.0 + nightMirror * 0.24;
+  col += uSheenColor.rgb * band * shimmer * uSheenColor.a * 0.46 * mirrorBoost;
+
+  // Whisper-soft silver horizon veil during calm mist
+  float mistVeil = exp(-uv.y * 3.8) * mistCalm * 0.065;
+  col = mix(col, uSheenColor.rgb, mistVeil);
 
   // Gentle vertical depth darkening toward bottom edge
   float depthFade = smoothstep(0.08, 1.0, uv.y);
-  col = mix(col, uDeepColor.rgb, depthFade * 0.26);
+  col = mix(col, uDeepColor.rgb, depthFade * mix(0.26, 0.20, jadeClarity));
 
   finalColor = vec4(col + _src.rgb * 0.0, 1.0);
 }`;
@@ -118,8 +138,8 @@ fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
 }
 
 fn waveField(p: vec2<f32>, t: f32) -> f32 {
-  let w1 = sin(p.x * 0.011 + t * 0.55 + cos(p.y * 0.016 - t * 0.31) * 1.4);
-  let w2 = cos(p.y * 0.022 - t * 0.42 + sin(p.x * 0.014 + t * 0.27) * 1.1);
+  let w1 = sin(p.x * 0.0095 + t * 0.48 + cos(p.y * 0.014 - t * 0.28) * 1.45);
+  let w2 = cos(p.y * 0.018 - t * 0.36 + sin(p.x * 0.012 + t * 0.24) * 1.15);
   return (w1 + w2) * 0.5;
 }
 
@@ -133,25 +153,45 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let scale = waterUniforms.uParams.x;
 
   let sp = worldPos * scale;
-  // Soft, broad organic watercolor depth swells (no sharp grid/web lines!)
-  let swell = waveField(sp * 0.55, t) * 0.5 + 0.5;
-  let drift = sin(sp.x * 0.0045 - t * 0.22 + cos(sp.y * 0.009 + t * 0.14) * 1.2) * 0.5 + 0.5;
-  var col = mix(waterUniforms.uDeepColor.rgb, waterUniforms.uWaterColor.rgb, 0.42 + swell * 0.38 + drift * 0.2);
+  // Soft, broad organic watercolor depth swells (zero grid/wireframe lines)
+  let swell = waveField(sp * 0.48, t) * 0.5 + 0.5;
+  let swell2 = waveField(vec2<f32>(sp.x * 0.26 - sp.y * 0.12, sp.y * 0.44 + sp.x * 0.10), t * 0.58 + 2.1) * 0.5 + 0.5;
+  let drift = sin(sp.x * 0.0038 - t * 0.20 + cos(sp.y * 0.0078 + t * 0.13) * 1.25) * 0.5 + 0.5;
+  let washMix = clamp(0.36 + swell * 0.30 + swell2 * 0.16 + drift * 0.18, 0.0, 1.0);
+  var col = mix(waterUniforms.uDeepColor.rgb, waterUniforms.uWaterColor.rgb, washMix);
 
-  // Delicate broad horizontal dappled water light (very soft, low-contrast)
-  let dapple = smoothstep(0.35, 0.95, waveField(vec2<f32>(sp.x * 0.32, sp.y * 1.15), t * 0.7) * 0.5 + 0.5);
-  col += waterUniforms.uSheenColor.rgb * dapple * waterUniforms.uParams.y * 0.22;
+  // Subtle tonal mood tuning derived smoothly from existing vec4 uniforms:
+  let waterLuma = dot(waterUniforms.uWaterColor.rgb, vec3<f32>(0.299, 0.587, 0.114));
+  let jadeClarity = clamp((waterUniforms.uWaterColor.g - waterUniforms.uWaterColor.r) * 2.4, 0.0, 1.0) * smoothstep(0.14, 0.32, waterLuma);
+  let nightMirror = smoothstep(0.26, 0.12, waterLuma);
+  let mistCalm = smoothstep(0.28, 0.10, waterUniforms.uDeepColor.a);
+
+  // Luminous jade inner clarity wash (broad wet-on-wet translucency)
+  let clarityPool = smoothstep(0.25, 0.88, swell2) * jadeClarity;
+  col += (waterUniforms.uWaterColor.rgb * 0.28 + waterUniforms.uSheenColor.rgb * 0.18) * clarityPool * 0.28;
+
+  // Delicate broad horizontal dappled water light (softened further under mist calm)
+  let dappleRaw = waveField(vec2<f32>(sp.x * 0.28, sp.y * 1.05), t * 0.65) * 0.5 + 0.5;
+  let dapple = smoothstep(0.38, 0.96, dappleRaw);
+  let dappleWeight = mix(0.22, 0.11, mistCalm);
+  col += waterUniforms.uSheenColor.rgb * dapple * waterUniforms.uParams.y * dappleWeight;
 
   // Soft horizontal moonlight / dawn / dusk reflection band right below upper shoreline
   let uv = clamp(fragPx / max(waterUniforms.uResolution.xy, vec2<f32>(1.0, 1.0)), vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0));
   let bandDist = abs(uv.y - waterUniforms.uParams.z);
-  let band = exp(-bandDist * bandDist * 26.0);
-  let shimmer = 0.65 + 0.35 * sin(worldPos.x * 0.011 + t * 0.9 + sin(worldPos.y * 0.03 - t * 0.5) * 1.1);
-  col += waterUniforms.uSheenColor.rgb * band * shimmer * waterUniforms.uSheenColor.a * 0.45;
+  let bandTightness = mix(24.0, 32.0, nightMirror) * mix(1.0, 0.62, mistCalm);
+  let band = exp(-bandDist * bandDist * bandTightness);
+  let shimmer = 0.66 + 0.34 * sin(worldPos.x * 0.010 + t * 0.82 + sin(worldPos.y * 0.026 - t * 0.44) * 1.05);
+  let mirrorBoost = 1.0 + nightMirror * 0.24;
+  col += waterUniforms.uSheenColor.rgb * band * shimmer * waterUniforms.uSheenColor.a * 0.46 * mirrorBoost;
+
+  // Whisper-soft silver horizon veil during calm mist
+  let mistVeil = exp(-uv.y * 3.8) * mistCalm * 0.065;
+  col = mix(col, waterUniforms.uSheenColor.rgb, mistVeil);
 
   // Gentle vertical depth darkening toward bottom edge
   let depthFade = smoothstep(0.08, 1.0, uv.y);
-  col = mix(col, waterUniforms.uDeepColor.rgb, depthFade * 0.26);
+  col = mix(col, waterUniforms.uDeepColor.rgb, depthFade * mix(0.26, 0.20, jadeClarity));
 
   return vec4<f32>(col + _src.rgb * 0.0, 1.0);
 }

@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD_SIZE_X, WORLD_SIZE_Z } from './biomes';
+import {
+  WORLD_SIZE_X,
+  WORLD_SIZE_Z,
+  getBiomeShrineAct,
+  getChunkSignaturePropWorldPos,
+} from './biomes';
 import { CHUNK_SIZE, ISO_SQUASH } from './theme';
 import {
   BOATHOUSE_LAYOUT,
+  PondWorld,
   SIGNATURE_PROP_PHYSICS,
   computeBottleHeave,
   computeChunkCoverage,
@@ -63,11 +69,11 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
   });
 
   it('wraps chunk topology periodically across +/-WORLD_HALF_X/Z with identical canonical IDs', () => {
-    const eastEdge = resolveChunkTopology(6, 0);
-    const westEdge = resolveChunkTopology(-6, 0);
+    const eastEdge = resolveChunkTopology(8, 0);
+    const westEdge = resolveChunkTopology(-8, 0);
 
-    expect(eastEdge.canonKey).toBe('-6,0');
-    expect(westEdge.canonKey).toBe('-6,0');
+    expect(eastEdge.canonKey).toBe('-8,0');
+    expect(westEdge.canonKey).toBe('-8,0');
     expect(eastEdge.biome.id).toBe(westEdge.biome.id);
     expect(eastEdge.lanternId).toBe(westEdge.lanternId);
     expect(eastEdge.pitchIdx).toBe(westEdge.pitchIdx);
@@ -76,13 +82,45 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
     expect(eastEdge.lanternPos.x - WORLD_SIZE_X).toBeCloseTo(westEdge.lanternPos.x, 4);
     expect(eastEdge.lanternPos.z).toBeCloseTo(westEdge.lanternPos.z, 4);
 
-    // Opposite vertical seam (-4 -> 2) wraps identically too
-    const northEdge = resolveChunkTopology(-1, -4);
-    const southEdge = resolveChunkTopology(-1, 2);
-    expect(northEdge.canonKey).toBe('-1,2');
-    expect(southEdge.canonKey).toBe('-1,2');
+    // Opposite vertical seam (-5 -> 3) wraps identically too on the 16x8 torus
+    const northEdge = resolveChunkTopology(-1, -5);
+    const southEdge = resolveChunkTopology(-1, 3);
+    expect(northEdge.canonKey).toBe('-1,3');
+    expect(southEdge.canonKey).toBe('-1,3');
     expect(northEdge.biome.id).toBe(southEdge.biome.id);
     expect(northEdge.lanternPos.z + WORLD_SIZE_Z).toBeCloseTo(southEdge.lanternPos.z, 4);
+  });
+
+  it('deterministically places signature props matching getChunkSignaturePropWorldPos and sun cairn clusters', () => {
+    const originSig = getChunkSignaturePropWorldPos(0, 0);
+    expect(originSig).toEqual({ x: 195, z: 165 });
+
+    const eastSig = getChunkSignaturePropWorldPos(8, 0);
+    const westSig = getChunkSignaturePropWorldPos(-8, 0);
+    expect(eastSig.x - WORLD_SIZE_X).toBeCloseTo(westSig.x, 4);
+    expect(eastSig.z).toBeCloseTo(westSig.z, 4);
+
+    const world = new PondWorld();
+    const cluster = world.getSunCairnClusterPos(0, 0);
+    expect(Math.hypot(cluster.x - originSig.x, cluster.z - originSig.z)).toBeCloseTo(210, 3);
+  });
+
+  it('computes Water awakening ratio and earned Shrine acts cleanly', () => {
+    const world = new PondWorld();
+    // Run-1 starts with 0 lit Shrines; lantern_cove threshold is 2
+    expect(world.getWaterAwakeningRatio('lantern_cove')).toBe(0);
+    expect(world.getWaterAwakeningRatio('whispering_reeds')).toBe(0);
+
+    world.hydrateSavedState(['lan:0,0'], ['0,0'], false);
+    expect(world.getWaterAwakeningRatio('lantern_cove')).toBeCloseTo(0.5, 4);
+
+    expect(getBiomeShrineAct('lantern_cove')).toBe('acoustic');
+    expect(getBiomeShrineAct('mossy_shallows')).toBe('offering');
+    expect(getBiomeShrineAct('lotus_basin')).toBe('stillness');
+
+    const nearestDark = world.getNearestDarkenedWaterCenter(0, 0, ['lantern_cove']);
+    expect(nearestDark).not.toBeNull();
+    expect(nearestDark?.biomeId).not.toBe('lantern_cove');
   });
 });
 
@@ -130,13 +168,9 @@ describe('Chunk Streaming Viewport Coverage', () => {
       const halfWorldZ = c.viewH / (2 * c.zoom * ISO_SQUASH);
 
       expect(load.minCx * CHUNK_SIZE, c.label).toBeLessThanOrEqual(c.camX - halfWorldX);
-      expect((load.maxCx + 1) * CHUNK_SIZE, c.label).toBeGreaterThanOrEqual(
-        c.camX + halfWorldX,
-      );
+      expect((load.maxCx + 1) * CHUNK_SIZE, c.label).toBeGreaterThanOrEqual(c.camX + halfWorldX);
       expect(load.minCz * CHUNK_SIZE, c.label).toBeLessThanOrEqual(c.camZ - halfWorldZ);
-      expect((load.maxCz + 1) * CHUNK_SIZE, c.label).toBeGreaterThanOrEqual(
-        c.camZ + halfWorldZ,
-      );
+      expect((load.maxCz + 1) * CHUNK_SIZE, c.label).toBeGreaterThanOrEqual(c.camZ + halfWorldZ);
 
       expect(keep.minCx, c.label).toBeLessThanOrEqual(load.minCx);
       expect(keep.maxCx, c.label).toBeGreaterThanOrEqual(load.maxCx);

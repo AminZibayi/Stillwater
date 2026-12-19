@@ -10,7 +10,14 @@ import {
 import { toroidalDeltaX, toroidalDeltaZ } from './biomes';
 import { clamp, lerp } from './rowing';
 import { createRadialGlowTexture, loadGoldenLineArtStampTexture } from './textures';
-import { ISO_SQUASH, type PondPalette, type WeatherMode, rgbToHex, worldToIso } from './theme';
+import {
+  ISO_SQUASH,
+  type PondPalette,
+  type TimeOfDay,
+  type WeatherMode,
+  rgbToHex,
+  worldToIso,
+} from './theme';
 
 export interface WakeSample {
   x: number;
@@ -40,6 +47,8 @@ export interface SoftWaterRingOptions {
   duration?: number;
   maxAlpha?: number;
   color?: number;
+  delay?: number;
+  width?: number;
 }
 
 interface SoftWaterRing {
@@ -51,6 +60,8 @@ interface SoftWaterRing {
   endRadius: number;
   maxAlpha: number;
   color?: number;
+  delay: number;
+  width: number;
 }
 
 interface Droplet {
@@ -114,6 +125,66 @@ interface FireflySlot {
   driftFreq: number;
 }
 
+interface AwakeningMote {
+  sprite: Sprite;
+  startX: number;
+  startZ: number;
+  ctrlX: number;
+  ctrlZ: number;
+  targetX: number;
+  targetZ: number;
+  delay: number;
+  age: number;
+  duration: number;
+  baseScale: number;
+  swayAmp: number;
+  swayPhase: number;
+  peakHeight: number;
+  tint: number;
+}
+
+interface BreezeWisp {
+  x: number;
+  z: number;
+  h: number;
+  vx: number;
+  vz: number;
+  age: number;
+  maxAge: number;
+  phase: number;
+  size: number;
+  tailLen: number;
+  isFluff: boolean;
+}
+
+interface MistPool {
+  sprite: Sprite;
+  x: number;
+  z: number;
+  driftX: number;
+  driftZ: number;
+  scaleX: number;
+  scaleY: number;
+  baseAlpha: number;
+  phase: number;
+  isOver: boolean;
+}
+
+interface ConvergenceMote {
+  sprite: Sprite;
+  x: number;
+  z: number;
+  h: number;
+  vx: number;
+  vz: number;
+  vh: number;
+  age: number;
+  maxAge: number;
+  baseScale: number;
+  phase: number;
+  swirl: number;
+}
+
 interface WaterStampReflection {
   id: string;
   wx: number;
@@ -162,6 +233,22 @@ interface ScreenJournalMote {
   onArrived?: () => void;
 }
 
+const SILENT_OAR_SILVER = 0xd8e8f2;
+
+function lerpHexColor(a: number, b: number, t: number): number {
+  const k = clamp(t, 0, 1);
+  const ar = (a >> 16) & 0xff;
+  const ag = (a >> 8) & 0xff;
+  const ab = a & 0xff;
+  const br = (b >> 16) & 0xff;
+  const bg = (b >> 8) & 0xff;
+  const bb = b & 0xff;
+  const r = Math.round(ar + (br - ar) * k);
+  const g = Math.round(ag + (bg - ag) * k);
+  const bl = Math.round(ab + (bb - ab) * k);
+  return (r << 16) | (g << 8) | bl;
+}
+
 /**
  * Quiet, editorial fluid VFX engine:
  * - Delicate tapering curved crescent wake ripples (no harsh continuous rails)
@@ -179,9 +266,13 @@ export class PondVfx {
 
   private readonly shimmerGfx = new Graphics();
   private readonly underGfx = new Graphics();
+  private readonly underMistLayer = new Container();
   private readonly waterStampGfx = new Graphics();
   private readonly waterStampLayer = new Container();
   private readonly overGfx = new Graphics();
+  private readonly overMistLayer = new Container();
+  private readonly awakeningLayer = new Container();
+  private readonly convergenceLayer = new Container();
   private readonly screenRainGfx = new Graphics();
   private readonly fireflyLayer: ParticleContainer;
   private readonly glowTex: Texture;
@@ -197,17 +288,31 @@ export class PondVfx {
   private readonly propBubbles: PropBubble[] = [];
   private readonly screenRain: ScreenRainDrop[] = [];
   private readonly fireflies: FireflySlot[] = [];
+  private readonly awakeningMotes: AwakeningMote[] = [];
+  private readonly breezeWisps: BreezeWisp[] = [];
+  private readonly mistPools: MistPool[] = [];
+  private readonly convergenceMotes: ConvergenceMote[] = [];
 
   private wakeTimer = 0;
   private rainRingTimer = 0;
   private rainPlinkTimer = 0;
   private rainOvercastAlpha = 0;
+  private breezeWispTimer = 0;
+  private breezeAlpha = 0;
+  private mistAlpha = 0;
+  private fireflyAmbientAlpha = 0;
+  private currentSilentGlideAlpha = 0;
 
   constructor() {
     this.shimmerLayer.addChild(this.shimmerGfx);
-    this.underLayer.addChild(this.underGfx);
+    this.underLayer.addChild(this.underMistLayer, this.underGfx);
     this.underLayer.addChild(this.waterStampGfx, this.waterStampLayer);
-    this.overLayer.addChild(this.overGfx);
+    this.overLayer.addChild(
+      this.overMistLayer,
+      this.overGfx,
+      this.awakeningLayer,
+      this.convergenceLayer,
+    );
     this.screenRainLayer.addChild(this.screenRainGfx);
 
     // True continuous exponential-falloff radial glow texture (zero banding!)
@@ -247,6 +352,34 @@ export class PondVfx {
           driftFreq: 0.35 + Math.random() * 0.45,
         });
       }
+    }
+
+    // Soft low silver mist pools (radial-gradient textures, never hard-edged stacked circles)
+    for (let i = 0; i < 12; i++) {
+      const isOver = i >= 8;
+      const sprite = new Sprite(this.glowTex);
+      sprite.anchor.set(0.5);
+      sprite.blendMode = 'screen';
+      sprite.tint = isOver ? 0xd2e0ea : 0xbdcdd9;
+      sprite.alpha = 0;
+      if (isOver) {
+        this.overMistLayer.addChild(sprite);
+      } else {
+        this.underMistLayer.addChild(sprite);
+      }
+      const scaleX = isOver ? 6.5 + Math.random() * 4.5 : 8.5 + Math.random() * 6.0;
+      this.mistPools.push({
+        sprite,
+        x: (Math.random() - 0.5) * 1500,
+        z: (Math.random() - 0.5) * 1200,
+        driftX: (isOver ? 16 : 11) + Math.random() * 10,
+        driftZ: (Math.random() - 0.5) * 4,
+        scaleX,
+        scaleY: scaleX * ISO_SQUASH * (0.72 + Math.random() * 0.25),
+        baseAlpha: isOver ? 0.08 + Math.random() * 0.05 : 0.11 + Math.random() * 0.06,
+        phase: Math.random() * Math.PI * 2,
+        isOver,
+      });
     }
 
     // 115 ultra-fine screen-space diagonal rain streaks
@@ -488,11 +621,7 @@ export class PondVfx {
   }
 
   /** Single soft-stroked isometric water ring (trough ripples, hover confirmations, pickup splashes). */
-  public spawnSoftWaterRing(
-    x: number,
-    z: number,
-    options: SoftWaterRingOptions = {},
-  ): void {
+  public spawnSoftWaterRing(x: number, z: number, options: SoftWaterRingOptions = {}): void {
     this.softRings.push({
       x,
       z,
@@ -502,6 +631,8 @@ export class PondVfx {
       endRadius: Math.max(1, options.endRadius ?? 32),
       maxAlpha: clamp(options.maxAlpha ?? 0.28, 0, 1),
       color: options.color,
+      delay: Math.max(0, options.delay ?? 0),
+      width: options.width ?? 1.0,
     });
     if (this.softRings.length > 72) this.softRings.shift();
   }
@@ -514,8 +645,9 @@ export class PondVfx {
     count = 5,
     energy = 1,
   ): void {
-    this.spawnRipple(wx, wz, 32 + energy * 14, 1.4, 1.2, 0.68);
-    this.spawnRipple(wx, wz, 19 + energy * 8, 0.95, 0.9, 0.46);
+    const silverTint = this.currentSilentGlideAlpha > 0.05 ? SILENT_OAR_SILVER : undefined;
+    this.spawnRipple(wx, wz, 32 + energy * 14, 1.4, 1.2, 0.68, silverTint);
+    this.spawnRipple(wx, wz, 19 + energy * 8, 0.95, 0.9, 0.46, silverTint);
     for (let i = 0; i < count; i++) {
       const spread = (Math.random() - 0.5) * 1.45;
       const ca = Math.cos(spread);
@@ -532,6 +664,7 @@ export class PondVfx {
         age: 0,
         maxAge: (vh * 2) / 195 + 0.1,
         size: 1.2 + Math.random() * 1.1,
+        tint: silverTint,
       });
     }
   }
@@ -572,6 +705,174 @@ export class PondVfx {
   public spawnChimePulse(wx: number, wz: number, colorHex: number): void {
     this.spawnRipple(wx, wz, 160, 2.7, 1.7, 0.78, colorHex);
     this.spawnRipple(wx, wz, 102, 2.1, 1.15, 0.55, colorHex);
+  }
+
+  /**
+   * Spawns a luminous curved ribbon of 20 golden fireflies & water motes flowing
+   * gracefully toward the nearest darkened neighboring Water over ~5.0 seconds.
+   */
+  public spawnAwakeningThread(
+    fromX: number,
+    fromZ: number,
+    targetX: number,
+    targetZ: number,
+  ): void {
+    const dx = toroidalDeltaX(fromX, targetX);
+    const dz = toroidalDeltaZ(fromZ, targetZ);
+    const dist = Math.hypot(dx, dz);
+    const cappedDist = Math.min(Math.max(dist, 160), 1180);
+    const dirX = dist > 0.001 ? dx / dist : 1;
+    const dirZ = dist > 0.001 ? dz / dist : 0;
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const endX = fromX + dirX * cappedDist;
+    const endZ = fromZ + dirZ * cappedDist;
+    const bow = Math.min(220, cappedDist * 0.24) * (Math.random() < 0.5 ? 1 : -1);
+    const ctrlX = fromX + dirX * cappedDist * 0.48 + perpX * bow;
+    const ctrlZ = fromZ + dirZ * cappedDist * 0.48 + perpZ * bow;
+
+    this.spawnSoftWaterRing(fromX, fromZ, {
+      startRadius: 16,
+      endRadius: 118,
+      duration: 2.2,
+      maxAlpha: 0.46,
+      color: 0xf6d992,
+      width: 1.5,
+    });
+
+    const moteCount = 20;
+    for (let i = 0; i < moteCount; i++) {
+      const sprite = new Sprite(this.glowTex);
+      sprite.anchor.set(0.5);
+      sprite.blendMode = 'screen';
+      const tint = i === 0 ? 0xfff5d4 : i % 3 === 0 ? 0xf6d992 : i % 3 === 1 ? 0xeec46c : 0xe4eef4;
+      sprite.tint = tint;
+      sprite.alpha = 0;
+      this.awakeningLayer.addChild(sprite);
+
+      const jitter = (Math.random() - 0.5) * 18;
+      this.awakeningMotes.push({
+        sprite,
+        startX: fromX + (Math.random() - 0.5) * 20,
+        startZ: fromZ + (Math.random() - 0.5) * 14,
+        ctrlX: ctrlX + perpX * jitter * 2.2,
+        ctrlZ: ctrlZ + perpZ * jitter * 1.6,
+        targetX: endX + perpX * jitter * 1.4,
+        targetZ: endZ + perpZ * jitter,
+        delay: i * 0.082,
+        age: 0,
+        duration: 3.35 + (i % 5) * 0.08,
+        baseScale: i === 0 ? 0.85 : 0.42 + (i % 4) * 0.08,
+        swayAmp: 12 + (i % 3) * 8,
+        swayPhase: i * 0.92,
+        peakHeight: 28 + (i % 5) * 8,
+        tint,
+      });
+    }
+  }
+
+  /**
+   * Stamp 10 Harmonic Convergence finale wave: grand concentric golden-silver
+   * harmonic rings + rising firefly burst + drifting golden & silver petals.
+   */
+  public spawnConvergenceWave(wx: number, wz: number): void {
+    const ringSpecs: SoftWaterRingOptions[] = [
+      {
+        startRadius: 12,
+        endRadius: 210,
+        duration: 2.8,
+        maxAlpha: 0.72,
+        color: 0xf6dc98,
+        delay: 0,
+        width: 2.2,
+      },
+      {
+        startRadius: 16,
+        endRadius: 295,
+        duration: 3.4,
+        maxAlpha: 0.62,
+        color: 0xd8e8f2,
+        delay: 0.24,
+        width: 1.9,
+      },
+      {
+        startRadius: 20,
+        endRadius: 380,
+        duration: 4.0,
+        maxAlpha: 0.56,
+        color: 0xf2c872,
+        delay: 0.5,
+        width: 1.7,
+      },
+      {
+        startRadius: 24,
+        endRadius: 455,
+        duration: 4.5,
+        maxAlpha: 0.48,
+        color: 0xe6eff6,
+        delay: 0.78,
+        width: 1.5,
+      },
+      {
+        startRadius: 28,
+        endRadius: 520,
+        duration: 5.0,
+        maxAlpha: 0.42,
+        color: 0xfae4a8,
+        delay: 1.08,
+        width: 1.3,
+      },
+    ];
+    for (const spec of ringSpecs) {
+      this.spawnSoftWaterRing(wx, wz, spec);
+    }
+
+    // Rising golden-silver harmonic firefly burst
+    const moteCount = 28;
+    for (let i = 0; i < moteCount; i++) {
+      const sprite = new Sprite(this.glowTex);
+      sprite.anchor.set(0.5);
+      sprite.blendMode = 'screen';
+      sprite.tint = i % 2 === 0 ? 0xf8df9e : 0xdcebf6;
+      sprite.alpha = 0;
+      this.convergenceLayer.addChild(sprite);
+
+      const angle = (i / moteCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+      const radialSpeed = 24 + Math.random() * 58;
+      this.convergenceMotes.push({
+        sprite,
+        x: wx + Math.cos(angle) * (8 + Math.random() * 14),
+        z: wz + Math.sin(angle) * (6 + Math.random() * 10),
+        h: 4 + Math.random() * 12,
+        vx: Math.cos(angle) * radialSpeed,
+        vz: Math.sin(angle) * radialSpeed * 0.76,
+        vh: 26 + Math.random() * 34,
+        age: 0,
+        maxAge: 2.6 + Math.random() * 1.6,
+        baseScale: 0.42 + Math.random() * 0.36,
+        phase: Math.random() * Math.PI * 2,
+        swirl: (i % 2 === 0 ? 1 : -1) * (0.6 + Math.random() * 0.6),
+      });
+    }
+
+    // Lush shower of golden and pale-silver petals
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+      const spd = 22 + Math.random() * 38;
+      this.petals.push({
+        x: wx + Math.cos(a) * 10,
+        z: wz + Math.sin(a) * 7,
+        h: 8 + Math.random() * 14,
+        vx: Math.cos(a) * spd,
+        vz: Math.sin(a) * spd * 0.75,
+        vh: 34 + Math.random() * 28,
+        age: 0,
+        maxAge: 2.8 + Math.random() * 1.4,
+        rot: Math.random() * Math.PI * 2,
+        tint: i % 3 === 0 ? 0xf6cf7c : i % 3 === 1 ? 0xdce8f2 : 0xf4e4b8,
+      });
+    }
+    while (this.petals.length > 72) this.petals.shift();
   }
 
   /** Emits celebratory golden ripples and slow drifting petals for rituals & blooms. */
@@ -624,7 +925,7 @@ export class PondVfx {
     while (this.propBubbles.length > 56) this.propBubbles.shift();
   }
 
-  /** Shifts all world-space trails, ripples, eddies, petals, bubbles, and droplets across wrap. */
+  /** Shifts all world-space trails, ripples, eddies, petals, bubbles, motes, mist, wisps, and droplets across wrap. */
   public shiftOrigin(shiftX: number, shiftZ: number): void {
     for (const w of this.wake) {
       w.x += shiftX;
@@ -662,6 +963,26 @@ export class PondVfx {
       pb.x += shiftX;
       pb.z += shiftZ;
     }
+    for (const am of this.awakeningMotes) {
+      am.startX += shiftX;
+      am.startZ += shiftZ;
+      am.ctrlX += shiftX;
+      am.ctrlZ += shiftZ;
+      am.targetX += shiftX;
+      am.targetZ += shiftZ;
+    }
+    for (const bw of this.breezeWisps) {
+      bw.x += shiftX;
+      bw.z += shiftZ;
+    }
+    for (const mp of this.mistPools) {
+      mp.x += shiftX;
+      mp.z += shiftZ;
+    }
+    for (const cm of this.convergenceMotes) {
+      cm.x += shiftX;
+      cm.z += shiftZ;
+    }
   }
 
   public updateAndRender(
@@ -683,7 +1004,10 @@ export class PondVfx {
     onRaindropPlink?: (wx: number, wz: number) => void,
     fireflyTarget?: { x: number; z: number } | null,
     cameraZoom = 1.0,
+    timeOfDay: TimeOfDay = 'dusk',
+    silentGlideAlpha = 0,
   ): void {
+    this.currentSilentGlideAlpha = clamp(silentGlideAlpha, 0, 1);
     const safeZoom = Math.max(0.25, cameraZoom);
     const worldViewW = viewW / safeZoom;
     const worldViewH = viewH / safeZoom;
@@ -913,6 +1237,10 @@ export class PondVfx {
       }
     }
 
+    const wakeStrokeHex =
+      this.currentSilentGlideAlpha > 0.05
+        ? lerpHexColor(wakeHex, SILENT_OAR_SILVER, this.currentSilentGlideAlpha)
+        : wakeHex;
     for (let i = 0; i < this.wake.length; i++) {
       const w = this.wake[i];
       const life = 1 - w.age / w.maxAge;
@@ -927,8 +1255,8 @@ export class PondVfx {
         .quadraticCurveTo(pMid.x, pMid.y, pR.x, pR.y)
         .stroke({
           width: 0.85 + life * 0.65,
-          color: wakeHex,
-          alpha: clamp(life * 0.32, 0, 0.34),
+          color: wakeStrokeHex,
+          alpha: clamp(life * (0.32 + this.currentSilentGlideAlpha * 0.08), 0, 0.4),
           cap: 'round',
         });
     }
@@ -954,6 +1282,10 @@ export class PondVfx {
     // 3.5 Soft single-stroke water rings (cubic ease-out expansion, gentle alpha decay)
     for (let i = this.softRings.length - 1; i >= 0; i--) {
       const ring = this.softRings[i];
+      if (ring.delay > 0) {
+        ring.delay -= dt;
+        continue;
+      }
       ring.age += dt;
       if (ring.age >= ring.duration) {
         this.softRings.splice(i, 1);
@@ -965,7 +1297,7 @@ export class PondVfx {
       const iso = worldToIso(ring.x, ring.z);
       const fade = (1 - p) ** 1.6;
       ug.ellipse(iso.x, iso.y, radius, radius * ISO_SQUASH).stroke({
-        width: lerp(1.0, 0.4, p),
+        width: lerp(ring.width, Math.max(0.4, ring.width * 0.4), p),
         color: ring.color ?? rippleHex,
         alpha: ring.maxAlpha * fade,
       });
@@ -994,7 +1326,7 @@ export class PondVfx {
           .lineTo(iso.x + Math.cos(a1) * r1, iso.y + Math.sin(a1) * r1 * ISO_SQUASH)
           .stroke({
             width: 0.95 * (1 - p * 0.5),
-            color: wakeHex,
+            color: wakeStrokeHex,
             alpha: (1 - p) * 0.36,
             cap: 'round',
           });
@@ -1044,14 +1376,22 @@ export class PondVfx {
       dr.vh -= 195 * dt;
       dr.h += dr.vh * dt;
       if (dr.h <= 0) {
-        this.spawnRipple(dr.x, dr.z, 11, 0.65, 0.8, 0.42);
+        const landTint =
+          dr.tint ?? (this.currentSilentGlideAlpha > 0.05 ? SILENT_OAR_SILVER : undefined);
+        this.spawnRipple(dr.x, dr.z, 11, 0.65, 0.8, 0.42, landTint);
         this.droplets.splice(i, 1);
         continue;
       }
       const lifeFrac = clamp(dr.age / Math.max(0.15, dr.maxAge), 0, 1);
       const alpha = Math.sin(lifeFrac * Math.PI) * 0.85;
       const iso = worldToIso(dr.x, dr.z);
-      og.circle(iso.x, iso.y - dr.h, dr.size).fill({ color: dr.tint ?? wakeHex, alpha });
+      const dropColor =
+        dr.tint !== undefined
+          ? dr.tint
+          : this.currentSilentGlideAlpha > 0.05
+            ? lerpHexColor(wakeHex, SILENT_OAR_SILVER, this.currentSilentGlideAlpha)
+            : wakeHex;
+      og.circle(iso.x, iso.y - dr.h, dr.size).fill({ color: dropColor, alpha });
     }
 
     for (let i = this.petals.length - 1; i >= 0; i--) {
@@ -1074,7 +1414,7 @@ export class PondVfx {
         .stroke({ width: 0.7, color: 0x10161b, alpha: clamp(life * 0.8, 0, 0.65) });
     }
 
-    // 7. Two-layer Rain Overhaul: screen-space diagonal streaks + overcast wash + world-space surface rings
+    // 7. Weather effects: Rain, Breeze cottony seed-fluff wisps, and Mist silver pools
     const isRaining = weather === 'rain';
     this.rainOvercastAlpha = lerp(
       this.rainOvercastAlpha,
@@ -1120,8 +1460,93 @@ export class PondVfx {
       }
     }
 
-    // 8. Smooth radial-gradient fireflies evenly dispersed across viewport spatial grid
-    const showFireflies = weather === 'fireflies' || weather === 'calm';
+    // 7.2 Breeze: pale cottony seed-fluff & drifting wisp particles gliding across the pond
+    const isBreezing = weather === 'breeze';
+    this.breezeAlpha = lerp(this.breezeAlpha, isBreezing ? 1 : 0, Math.min(1, dt * 1.8));
+    if (isBreezing) {
+      this.breezeWispTimer -= dt;
+      if (this.breezeWispTimer <= 0 && this.breezeWisps.length < 28) {
+        const isFluff = Math.random() < 0.62;
+        this.breezeWisps.push({
+          x: camX - worldViewW * 0.6 - Math.random() * 140,
+          z: camZ + (Math.random() - 0.5) * (worldViewH / ISO_SQUASH) * 1.15,
+          h: 18 + Math.random() * 42,
+          vx: (isFluff ? 56 : 118) + Math.random() * (isFluff ? 28 : 48),
+          vz: 8 + Math.random() * 16,
+          age: 0,
+          maxAge: isFluff ? 7.5 + Math.random() * 3.5 : 3.2 + Math.random() * 1.8,
+          phase: Math.random() * Math.PI * 2,
+          size: isFluff ? 1.5 + Math.random() * 1.3 : 1.0,
+          tailLen: isFluff ? 6 + Math.random() * 5 : 34 + Math.random() * 28,
+          isFluff,
+        });
+        this.breezeWispTimer = 0.22 + Math.random() * 0.24;
+      }
+    }
+    for (let i = this.breezeWisps.length - 1; i >= 0; i--) {
+      const bw = this.breezeWisps[i];
+      bw.age += dt;
+      if (bw.age >= bw.maxAge) {
+        this.breezeWisps.splice(i, 1);
+        continue;
+      }
+      const gust = Math.sin(nowSec * 1.35 + bw.phase);
+      bw.x += (bw.vx + gust * 14) * dt;
+      bw.z += (bw.vz + Math.cos(nowSec * 1.1 + bw.phase) * 9) * dt;
+      const lifeFrac = clamp(bw.age / bw.maxAge, 0, 1);
+      const env = Math.sin(lifeFrac * Math.PI) * this.breezeAlpha;
+      if (env <= 0.005) continue;
+      const bobY = Math.sin(nowSec * 2.1 + bw.phase) * (bw.isFluff ? 6 : 2.5);
+      const iso = worldToIso(bw.x, bw.z);
+      const py = iso.y - bw.h + bobY;
+      if (bw.isFluff) {
+        // Delicate drifting cotton seed-fluff with a faint trailing filament
+        og.moveTo(iso.x, py)
+          .lineTo(iso.x - bw.tailLen, py - 1.5 + gust * 1.8)
+          .stroke({ width: 0.7, color: 0xe6ece2, alpha: env * 0.36, cap: 'round' });
+        og.circle(iso.x, py, bw.size).fill({ color: 0xf4f5ec, alpha: env * 0.62 });
+      } else {
+        // Fine sweeping breeze wisp gliding across the pond
+        og.moveTo(iso.x - bw.tailLen, py - gust * 3)
+          .quadraticCurveTo(iso.x - bw.tailLen * 0.45, py + gust * 4, iso.x, py)
+          .stroke({ width: 0.9, color: 0xdce6e0, alpha: env * 0.24, cap: 'round' });
+      }
+    }
+
+    // 7.4 Mist: gentle drifting low silver mist pools on underLayer & overLayer
+    const isMisty = weather === 'mist';
+    this.mistAlpha = lerp(this.mistAlpha, isMisty ? 1 : 0, Math.min(1, dt * 1.2));
+    const mistWrapW = Math.max(1520, worldViewW * 1.45);
+    const mistWrapH = Math.max(1120, (worldViewH / ISO_SQUASH) * 1.45);
+    for (const mp of this.mistPools) {
+      if (this.mistAlpha <= 0.004) {
+        mp.sprite.alpha = 0;
+        continue;
+      }
+      mp.x += mp.driftX * dt;
+      mp.z += (mp.driftZ + Math.sin(nowSec * 0.28 + mp.phase) * 3.5) * dt;
+      // Keep mist pools smoothly wrapped around the active camera view
+      while (mp.x - camX > mistWrapW * 0.5) mp.x -= mistWrapW;
+      while (mp.x - camX < -mistWrapW * 0.5) mp.x += mistWrapW;
+      while (mp.z - camZ > mistWrapH * 0.5) mp.z -= mistWrapH;
+      while (mp.z - camZ < -mistWrapH * 0.5) mp.z += mistWrapH;
+      const iso = worldToIso(mp.x, mp.z);
+      const breathe = 0.86 + Math.sin(nowSec * 0.42 + mp.phase) * 0.14;
+      mp.sprite.position.set(iso.x, iso.y - (mp.isOver ? 16 : 2));
+      mp.sprite.scale.set(
+        mp.scaleX * (0.95 + Math.sin(nowSec * 0.22 + mp.phase) * 0.08),
+        mp.scaleY * (0.95 + Math.cos(nowSec * 0.2 + mp.phase) * 0.06),
+      );
+      mp.sprite.alpha = mp.baseAlpha * breathe * this.mistAlpha;
+    }
+
+    // 8. Ambient Fireflies (D-08): naturally emitted during dusk & midnight (NOT weather!)
+    const targetFireflyAlpha = timeOfDay === 'midnight' ? 0.86 : timeOfDay === 'dusk' ? 0.62 : 0;
+    this.fireflyAmbientAlpha = lerp(
+      this.fireflyAmbientAlpha,
+      targetFireflyAlpha,
+      Math.min(1, dt * 1.4),
+    );
     let guideDirX = 0;
     let guideDirZ = 0;
     if (fireflyTarget) {
@@ -1138,7 +1563,7 @@ export class PondVfx {
       let wx = camX + ff.gridOffX + Math.sin(nowSec * ff.driftFreq + ff.phase) * 46;
       let wz = camZ + ff.gridOffZ + Math.cos(nowSec * ff.driftFreq * 0.8 + ff.phase) * 34;
       if (fireflyTarget && (guideDirX !== 0 || guideDirZ !== 0) && idx % 3 === 0) {
-        // Gentle luminous ribbon gliding subtly toward nearest unlit stone sanctuary
+        // Gentle luminous ribbon drifting softly near fireflyTarget / lit areas
         const flowPhase = ((nowSec * 0.24 + (idx % 12) / 12) % 1) * 180 - 40;
         const ribbonWave = Math.sin(nowSec * 1.4 + idx) * 26;
         wx += guideDirX * flowPhase - guideDirZ * ribbonWave;
@@ -1152,11 +1577,70 @@ export class PondVfx {
       const sc = 0.34 + pulse * 0.24;
       ff.particle.scaleX = sc;
       ff.particle.scaleY = sc;
-      ff.particle.alpha = showFireflies
-        ? weather === 'fireflies'
-          ? pulse * 0.92
-          : pulse * 0.34
-        : 0;
+      ff.particle.alpha = pulse * this.fireflyAmbientAlpha;
+    }
+
+    // 8.5 Region Awakening Firefly Thread (D-06): curved golden ribbon across world space
+    for (let i = this.awakeningMotes.length - 1; i >= 0; i--) {
+      const am = this.awakeningMotes[i];
+      if (am.delay > 0) {
+        am.delay -= dt;
+        continue;
+      }
+      am.age += dt;
+      const t = clamp(am.age / am.duration, 0, 1);
+      const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      const u = 1 - eased;
+      const sway = Math.sin(t * Math.PI * 2.5 + am.swayPhase) * am.swayAmp * Math.sin(t * Math.PI);
+      const wx = u * u * am.startX + 2 * u * eased * am.ctrlX + eased * eased * am.targetX + sway;
+      const wz = u * u * am.startZ + 2 * u * eased * am.ctrlZ + eased * eased * am.targetZ;
+      const height =
+        8 + Math.sin(t * Math.PI) * am.peakHeight + Math.sin(nowSec * 3.1 + am.swayPhase) * 4;
+      const fadeIn = clamp(t * 5.0, 0, 1);
+      const fadeOut = clamp((1 - t) * 3.0, 0, 1);
+      const twinkle = 0.78 + 0.22 * Math.sin(nowSec * 6.0 + am.swayPhase);
+      const sc = am.baseScale * (0.85 + Math.sin(t * Math.PI) * 0.35);
+      const iso = worldToIso(wx, wz);
+      am.sprite.position.set(iso.x, iso.y - height);
+      am.sprite.scale.set(sc, sc);
+      am.sprite.alpha = Math.min(fadeIn, fadeOut) * twinkle * 0.92;
+
+      if (t >= 1) {
+        this.awakeningLayer.removeChild(am.sprite);
+        am.sprite.destroy();
+        this.awakeningMotes.splice(i, 1);
+      }
+    }
+
+    // 8.8 Stamp 10 Harmonic Convergence rising firefly burst
+    for (let i = this.convergenceMotes.length - 1; i >= 0; i--) {
+      const cm = this.convergenceMotes[i];
+      cm.age += dt;
+      if (cm.age >= cm.maxAge) {
+        this.convergenceLayer.removeChild(cm.sprite);
+        cm.sprite.destroy();
+        this.convergenceMotes.splice(i, 1);
+        continue;
+      }
+      const p = clamp(cm.age / cm.maxAge, 0, 1);
+      const rot = cm.swirl * dt;
+      const ca = Math.cos(rot);
+      const sa = Math.sin(rot);
+      const nvx = cm.vx * ca - cm.vz * sa;
+      const nvz = cm.vx * sa + cm.vz * ca;
+      cm.vx = nvx * Math.exp(-0.55 * dt);
+      cm.vz = nvz * Math.exp(-0.55 * dt);
+      cm.x += cm.vx * dt;
+      cm.z += cm.vz * dt;
+      cm.h += cm.vh * dt * (1 - p * 0.35);
+      const fadeIn = clamp(p * 6.0, 0, 1);
+      const fadeOut = clamp((1 - p) * 2.2, 0, 1);
+      const twinkle = 0.72 + 0.28 * Math.sin(nowSec * 5.2 + cm.phase);
+      const sc = cm.baseScale * (1 - p * 0.38);
+      const iso = worldToIso(cm.x, cm.z);
+      cm.sprite.position.set(iso.x, iso.y - cm.h);
+      cm.sprite.scale.set(sc, sc);
+      cm.sprite.alpha = Math.min(fadeIn, fadeOut) * twinkle * 0.94;
     }
 
     // 9. Screen-space PixiJS luminous water-light mote ribbon gliding to the Journal button
@@ -1168,7 +1652,7 @@ export class PondVfx {
       }
       m.age += dt;
       const t = clamp(m.age / m.duration, 0, 1);
-      const eased = t < 0.5 ? 4 * t ** 3 : 1 - ((-2 * t + 2) ** 3) / 2;
+      const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
       const u = 1 - eased;
       const sway = Math.sin(t * Math.PI * 2 + m.swayPhase) * m.swayAmp * (1 - t);
       const x = u * u * m.startX + 2 * u * eased * m.ctrlX + eased * eased * m.targetX + sway;
