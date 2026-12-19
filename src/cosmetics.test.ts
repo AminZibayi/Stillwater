@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ARC_BOTTLE_IDS,
   BOAT_SKINS,
   COSTUMES,
   DRIFT_BOTTLE_CATALOG,
   JOURNAL_NOTES,
+  POND_ARTS_CATALOG,
   QUIET_LAUNCH_MILESTONES,
   canUnlockQuietLaunch,
   evaluateCosmeticUnlocks,
@@ -14,11 +16,46 @@ import {
 import { createDefaultSave } from './persistence';
 
 describe('Cosmetics, Journal Notes & Drift-Bottle Catalog', () => {
-  it('defines exactly 7 costumes, 7 boat skins, 16 journal notes, and 10 drift bottles', () => {
+  it('defines exactly 7 costumes, 7 boat skins, 16 journal notes, 10 drift bottles, and 5 pond arts', () => {
     expect(COSTUMES).toHaveLength(7);
     expect(BOAT_SKINS).toHaveLength(7);
     expect(JOURNAL_NOTES).toHaveLength(16);
     expect(DRIFT_BOTTLE_CATALOG).toHaveLength(10);
+    expect(POND_ARTS_CATALOG).toHaveLength(5);
+
+    expect(JOURNAL_NOTES.some((n) => n.id === 'breeze_reeds')).toBe(true);
+    expect(JOURNAL_NOTES.find((n) => n.id === 'silver_mist_veil')?.image).toBe(
+      '/assets/journal/14_silver_mist.png',
+    );
+    expect(DRIFT_BOTTLE_CATALOG.map((b) => b.number)).toEqual([
+      '01',
+      '02',
+      '03',
+      '04',
+      '05',
+      '06',
+      '07',
+      '08',
+      '09',
+      '10',
+    ]);
+    expect(ARC_BOTTLE_IDS.arc_1).toEqual([
+      'bottle_01_flute',
+      'bottle_06_downstream',
+      'bottle_09_echo',
+    ]);
+    expect(ARC_BOTTLE_IDS.arc_2).toEqual([
+      'bottle_03_stones',
+      'bottle_10_nest',
+      'bottle_04_curtain',
+    ]);
+    expect(ARC_BOTTLE_IDS.arc_3).toEqual([
+      'bottle_07_watcher',
+      'bottle_08_cairn',
+      'bottle_05_sunrise',
+    ]);
+    expect(ARC_BOTTLE_IDS.finale).toEqual(['bottle_02_bells']);
+    expect(POND_ARTS_CATALOG.find((a) => a.id === 'lotus_awakening')?.finite).toBe(true);
   });
 
   it('strictly enforces zero Run-1 unlocks beyond Classic Rower and Terracotta Skiff', () => {
@@ -59,7 +96,7 @@ describe('Cosmetics, Journal Notes & Drift-Bottle Catalog', () => {
     expect(save.quietLaunchUnlocked).toBe(false);
     expect(save.boathouseRestored).toBe(false);
 
-    for (let i = 1; i < QUIET_LAUNCH_MILESTONES.sanctuaries; i++) {
+    for (let i = 0; i < QUIET_LAUNCH_MILESTONES.sanctuaries; i++) {
       save.litSanctuaries.push(`lan:${i},0`);
     }
     expect(save.litSanctuaries.length).toBe(15);

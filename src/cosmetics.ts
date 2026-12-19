@@ -30,7 +30,7 @@ export type JournalNoteId =
   | 'dragonfly_reach'
   | 'moonlit_inlet'
   | 'cattail_hollow'
-  | 'firefly_drift'
+  | 'breeze_reeds'
   | 'morning_chorus'
   | 'lantern_tide'
   | 'raindrop_sanctuary'
@@ -48,6 +48,16 @@ export type BottleId =
   | 'bottle_08_cairn'
   | 'bottle_09_echo'
   | 'bottle_10_nest';
+
+export type BottleArcId = 'arc_1' | 'arc_2' | 'arc_3' | 'finale';
+export type BottleVoiceId = 'nora' | 'soren_mina' | 'idris' | 'all';
+
+export type PondArtId =
+  | 'silent_oar'
+  | 'stillness_encounter'
+  | 'lotus_awakening'
+  | 'harmonic_lantern_chain'
+  | 'current_dance';
 
 export type CostumeHeadStyle =
   | 'none'
@@ -125,8 +135,16 @@ export interface DriftBottleEntry {
   id: BottleId;
   number: string;
   biomeId: BiomeId;
+  arc: BottleArcId;
+  voice: BottleVoiceId;
   stampImage: string;
   postcardBg: string;
+}
+
+export interface PondArtEntry {
+  id: PondArtId;
+  image: string;
+  finite: boolean;
 }
 
 export const COSTUMES: RowerCostume[] = [
@@ -470,9 +488,9 @@ export const JOURNAL_NOTES: JournalNoteEntry[] = [
     image: '/assets/journal/10_cattail_hollow.png',
   },
   {
-    id: 'firefly_drift',
+    id: 'breeze_reeds',
     kind: 'phenomenon',
-    image: '/assets/journal/11_firefly_drift.png',
+    image: '/assets/journal/11_breeze_reeds.png',
   },
   {
     id: 'morning_chorus',
@@ -497,7 +515,7 @@ export const JOURNAL_NOTES: JournalNoteEntry[] = [
   {
     id: 'silver_mist_veil',
     kind: 'phenomenon',
-    image: '/assets/journal/16_silver_mist_veil.png',
+    image: '/assets/journal/14_silver_mist.png',
   },
 ];
 
@@ -506,48 +524,62 @@ export const DRIFT_BOTTLE_CATALOG: DriftBottleEntry[] = [
     id: 'bottle_01_flute',
     number: '01',
     biomeId: 'whispering_reeds',
+    arc: 'arc_1',
+    voice: 'nora',
     stampImage: '/assets/stamps/01_tied_reed_flute.png',
     postcardBg: '/assets/postcards/01_cream_linen.png',
   },
   {
-    id: 'bottle_02_bells',
+    id: 'bottle_06_downstream',
     number: '02',
-    biomeId: 'lantern_cove',
-    stampImage: '/assets/stamps/02_three_flame_crest.png',
+    biomeId: 'silver_bend',
+    arc: 'arc_1',
+    voice: 'nora',
+    stampImage: '/assets/stamps/06_brass_river_buoy.png',
+    postcardBg: '/assets/postcards/03_seasalt_mist.png',
+  },
+  {
+    id: 'bottle_09_echo',
+    number: '03',
+    biomeId: 'moonlit_inlet',
+    arc: 'arc_1',
+    voice: 'nora',
+    stampImage: '/assets/stamps/09_crescent_torii.png',
     postcardBg: '/assets/postcards/04_dusk_amber.png',
   },
   {
     id: 'bottle_03_stones',
-    number: '03',
+    number: '04',
     biomeId: 'mossy_shallows',
+    arc: 'arc_2',
+    voice: 'soren_mina',
     stampImage: '/assets/stamps/03_moss_stone_candle.png',
     postcardBg: '/assets/postcards/02_dawn_blush.png',
   },
   {
-    id: 'bottle_04_curtain',
-    number: '04',
-    biomeId: 'willow_drift',
-    stampImage: '/assets/stamps/04_weeping_willow_frond.png',
-    postcardBg: '/assets/postcards/03_seasalt_mist.png',
-  },
-  {
-    id: 'bottle_05_sunrise',
+    id: 'bottle_10_nest',
     number: '05',
-    biomeId: 'lotus_basin',
-    stampImage: '/assets/stamps/05_open_white_lotus.png',
-    postcardBg: '/assets/postcards/02_dawn_blush.png',
+    biomeId: 'cattail_hollow',
+    arc: 'arc_2',
+    voice: 'soren_mina',
+    stampImage: '/assets/stamps/10_woven_reed_nest.png',
+    postcardBg: '/assets/postcards/04_dusk_amber.png',
   },
   {
-    id: 'bottle_06_downstream',
+    id: 'bottle_04_curtain',
     number: '06',
-    biomeId: 'silver_bend',
-    stampImage: '/assets/stamps/06_brass_river_buoy.png',
+    biomeId: 'willow_drift',
+    arc: 'arc_2',
+    voice: 'soren_mina',
+    stampImage: '/assets/stamps/04_weeping_willow_frond.png',
     postcardBg: '/assets/postcards/03_seasalt_mist.png',
   },
   {
     id: 'bottle_07_watcher',
     number: '07',
     biomeId: 'quiet_marsh',
+    arc: 'arc_3',
+    voice: 'idris',
     stampImage: '/assets/stamps/07_wading_heron.png',
     postcardBg: '/assets/postcards/01_cream_linen.png',
   },
@@ -555,21 +587,42 @@ export const DRIFT_BOTTLE_CATALOG: DriftBottleEntry[] = [
     id: 'bottle_08_cairn',
     number: '08',
     biomeId: 'dragonfly_reach',
+    arc: 'arc_3',
+    voice: 'idris',
     stampImage: '/assets/stamps/08_azure_dragonfly.png',
     postcardBg: '/assets/postcards/03_seasalt_mist.png',
   },
   {
-    id: 'bottle_09_echo',
+    id: 'bottle_05_sunrise',
     number: '09',
-    biomeId: 'moonlit_inlet',
-    stampImage: '/assets/stamps/09_crescent_torii.png',
-    postcardBg: '/assets/postcards/04_dusk_amber.png',
+    biomeId: 'lotus_basin',
+    arc: 'arc_3',
+    voice: 'idris',
+    stampImage: '/assets/stamps/05_open_white_lotus.png',
+    postcardBg: '/assets/postcards/02_dawn_blush.png',
   },
   {
-    id: 'bottle_10_nest',
+    id: 'bottle_02_bells',
     number: '10',
-    biomeId: 'cattail_hollow',
-    stampImage: '/assets/stamps/10_woven_reed_nest.png',
+    biomeId: 'lantern_cove',
+    arc: 'finale',
+    voice: 'all',
+    stampImage: '/assets/stamps/02_three_flame_crest.png',
     postcardBg: '/assets/postcards/04_dusk_amber.png',
   },
+];
+
+export const ARC_BOTTLE_IDS: Readonly<Record<BottleArcId, readonly BottleId[]>> = {
+  arc_1: ['bottle_01_flute', 'bottle_06_downstream', 'bottle_09_echo'],
+  arc_2: ['bottle_03_stones', 'bottle_10_nest', 'bottle_04_curtain'],
+  arc_3: ['bottle_07_watcher', 'bottle_08_cairn', 'bottle_05_sunrise'],
+  finale: ['bottle_02_bells'],
+};
+
+export const POND_ARTS_CATALOG: PondArtEntry[] = [
+  { id: 'silent_oar', image: '/assets/rituals/01_silent_oar.png', finite: false },
+  { id: 'stillness_encounter', image: '/assets/rituals/02_still_water.png', finite: false },
+  { id: 'lotus_awakening', image: '/assets/rituals/03_lotus_awakening.png', finite: true },
+  { id: 'harmonic_lantern_chain', image: '/assets/rituals/04_lantern_chain.png', finite: false },
+  { id: 'current_dance', image: '/assets/rituals/05_current_dance.png', finite: false },
 ];

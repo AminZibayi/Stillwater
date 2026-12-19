@@ -2,10 +2,11 @@ export const ISO_SQUASH = 0.58;
 export const CHUNK_SIZE = 940;
 
 export type TimeOfDay = 'midnight' | 'dawn' | 'jade' | 'dusk';
-export type WeatherMode = 'calm' | 'rain' | 'fireflies';
+export type WeatherMode = 'still' | 'breeze' | 'mist' | 'rain';
 export type RGB = [number, number, number];
 
-export const TIME_ORDER: TimeOfDay[] = ['midnight', 'dawn', 'jade', 'dusk'];
+export const TIME_ORDER: TimeOfDay[] = ['dawn', 'jade', 'dusk', 'midnight'];
+export const WEATHER_ORDER: WeatherMode[] = ['still', 'breeze', 'mist', 'rain'];
 
 export interface PondPalette {
   name: string;

@@ -38,7 +38,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     const save = createDefaultSave();
     expect(save.version).toBe(1);
     expect(typeof save.timestamp).toBe('number');
-    expect(save.litSanctuaries).toEqual(['lan:0,0']);
+    expect(save.litSanctuaries).toEqual([]);
     expect(save.discoveredBiomes).toEqual(['lantern_cove']);
     expect(save.discoveredChunks).toEqual(['0,0']);
     expect(save.completedRituals).toEqual([]);
@@ -56,6 +56,20 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     expect(save.activeCraft).toBe('skiff');
     expect(save.unlockedChimes).toEqual(['default_bell']);
     expect(save.equippedChime).toBe('default_bell');
+    expect(save.tools).toEqual({
+      waterBell: false,
+      wishLanterns: false,
+      journalCompass: false,
+      fixedSundials: false,
+      fixedWeatherVanes: false,
+      portableClock: false,
+      portableWeatherGlass: false,
+    });
+    expect(save.carriedWishLanterns).toBe(0);
+    expect(save.awakenedWaters).toEqual([]);
+    expect(save.bloomedLotusAltars).toEqual([]);
+    expect(save.currentTime).toBe('dusk');
+    expect(save.currentWeather).toBe('still');
     expect(save.stats).toEqual({
       totalDistanceM: 0,
       totalStillnessSec: 0,
@@ -96,6 +110,20 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
       activeCraft: 'quiet_launch',
       unlockedChimes: ['default_bell', 'bamboo_chime'],
       equippedChime: 'bamboo_chime',
+      tools: {
+        waterBell: true,
+        wishLanterns: true,
+        journalCompass: true,
+        fixedSundials: true,
+        fixedWeatherVanes: false,
+        portableClock: true,
+        portableWeatherGlass: false,
+      },
+      carriedWishLanterns: 2,
+      awakenedWaters: ['lantern_cove'],
+      bloomedLotusAltars: ['lotus:0,-2'],
+      currentTime: 'dawn',
+      currentWeather: 'mist',
       stats: {
         totalDistanceM: 1240.5,
         totalStillnessSec: 45,
@@ -149,7 +177,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     expect(loadSave(corrupt).discoveredBiomes).toEqual(['lantern_cove']);
 
     const primitive = createMockStorage({ [SAVE_STORAGE_KEY]: '"hello"' });
-    expect(loadSave(primitive).litSanctuaries).toEqual(['lan:0,0']);
+    expect(loadSave(primitive).litSanctuaries).toEqual([]);
 
     const wrongVersion = createMockStorage({
       [SAVE_STORAGE_KEY]: JSON.stringify({ version: 2, equippedCostume: 'marsh_poncho' }),
@@ -172,6 +200,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
         equippedBoatSkin: 'cedar_varnish',
         unlockedChimes: ['bamboo_chime'],
         equippedChime: 'singing_bowl',
+        carriedWishLanterns: 9,
         stats: {
           totalDistanceM: 420,
           rainRowingSec: -5,
@@ -182,7 +211,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
 
     const loaded = loadSave(partial);
     expect(loaded.boathouseRestored).toBe(true);
-    expect(loaded.litSanctuaries).toEqual(['lan:0,0']);
+    expect(loaded.litSanctuaries).toEqual([]);
     expect(loaded.discoveredBiomes).toEqual(['lantern_cove']);
     expect(loaded.discoveredChunks).toEqual(['0,0']);
     expect(loaded.unlockedCostumes).toEqual(['classic_rower', 'marsh_poncho']);
@@ -193,10 +222,56 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     expect(loaded.equippedChime).toBe('default_bell');
     expect(loaded.quietLaunchUnlocked).toBe(false);
     expect(loaded.activeCraft).toBe('skiff');
+    expect(loaded.carriedWishLanterns).toBe(3);
     expect(loaded.stats.totalDistanceM).toBe(420);
     expect(loaded.stats.rainRowingSec).toBe(0);
     expect(loaded.stats.fishBreached).toBe(0);
     expect(loaded.stats.silverBendDistanceM).toBe(0);
+  });
+
+  it('migrates legacy weather, rituals, sightings, and infers tools on older saves', () => {
+    const legacy = createMockStorage({
+      [SAVE_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        litSanctuaries: ['lan:0,0'],
+        discoveredBiomes: ['lantern_cove', 'whispering_reeds'],
+        discoveredChunks: ['0,0', '1,0', '2,0', '3,0', '4,0', '5,0'],
+        awakenedWaters: ['lantern_cove', 'whispering_reeds'],
+        bottlesCompleted: [
+          'bottle_01_flute',
+          'bottle_06_downstream',
+          'bottle_09_echo',
+          'bottle_03_stones',
+          'bottle_10_nest',
+          'bottle_04_curtain',
+        ],
+        completedRituals: ['lantern_escort', 'silent_oar', 'current_dance'],
+        journalSightings: ['firefly_drift', 'morning_chorus'],
+        currentWeather: 'fireflies',
+        carriedWishLanterns: -2,
+      }),
+    });
+
+    const loaded = loadSave(legacy);
+    expect(loaded.currentWeather).toBe('still');
+    expect(loaded.currentTime).toBe('dusk');
+    expect(loaded.carriedWishLanterns).toBe(0);
+    expect(loaded.completedRituals).toEqual(['current_dance', 'silent_oar']);
+    expect(loaded.journalSightings).toEqual(['morning_chorus']);
+    expect(loaded.tools).toEqual({
+      waterBell: true,
+      wishLanterns: true,
+      journalCompass: true,
+      fixedSundials: true,
+      fixedWeatherVanes: true,
+      portableClock: true,
+      portableWeatherGlass: true,
+    });
+
+    const legacyCalm = createMockStorage({
+      [SAVE_STORAGE_KEY]: JSON.stringify({ version: 1, currentWeather: 'calm' }),
+    });
+    expect(loadSave(legacyCalm).currentWeather).toBe('still');
   });
 
   it('deduplicates string arrays on load and addUnique appends only new values', () => {

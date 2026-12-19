@@ -135,7 +135,7 @@ function parseLitSanctuaries(rawSanctuaries: readonly string[]): ParsedSanctuary
   return result;
 }
 
-/** Fixed cartographic scale filling the 16:9 parchment frame with the 12x6 rectangular pond. */
+/** Fixed cartographic scale filling the 16:9 parchment frame with the 16x8 rectangular pond. */
 const FIXED_CHART_SCALE = Math.min(
   (CHART_W * 0.5 - CHART_PAD_X) / WORLD_HALF_X,
   (CHART_H * 0.5 - CHART_PAD_Y) / WORLD_HALF_Z,

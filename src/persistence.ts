@@ -1,4 +1,5 @@
 import type { BiomeId } from './biomes';
+import type { TimeOfDay, WeatherMode } from './theme';
 
 export const SAVE_STORAGE_KEY = 'stillwater_save_v1';
 
@@ -16,8 +17,35 @@ export const LEGACY_BIOME_NAME_TO_ID: Readonly<Record<string, BiomeId>> = {
 };
 
 const KNOWN_BIOME_IDS: ReadonlySet<string> = new Set(Object.values(LEGACY_BIOME_NAME_TO_ID));
+const VALID_TIMES: ReadonlySet<string> = new Set<TimeOfDay>(['midnight', 'dawn', 'jade', 'dusk']);
+const VALID_WEATHERS: ReadonlySet<string> = new Set<WeatherMode>([
+  'still',
+  'breeze',
+  'mist',
+  'rain',
+]);
+const ARC_1_BOTTLES: readonly string[] = [
+  'bottle_01_flute',
+  'bottle_06_downstream',
+  'bottle_09_echo',
+];
+const ARC_2_BOTTLES: readonly string[] = [
+  'bottle_03_stones',
+  'bottle_10_nest',
+  'bottle_04_curtain',
+];
 
 export type CraftType = 'skiff' | 'quiet_launch';
+
+export interface UnlockedTools {
+  waterBell: boolean;
+  wishLanterns: boolean;
+  journalCompass: boolean;
+  fixedSundials: boolean;
+  fixedWeatherVanes: boolean;
+  portableClock: boolean;
+  portableWeatherGlass: boolean;
+}
 
 export interface StillwaterStats {
   totalDistanceM: number;
@@ -52,15 +80,32 @@ export interface StillwaterSaveV1 {
   activeCraft: CraftType;
   unlockedChimes: string[];
   equippedChime: string;
+  tools: UnlockedTools;
+  carriedWishLanterns: number;
+  awakenedWaters: BiomeId[];
+  bloomedLotusAltars: string[];
+  currentTime: TimeOfDay;
+  currentWeather: WeatherMode;
   stats: StillwaterStats;
 }
 
-const DEFAULT_SANCTUARY = 'lan:0,0';
 const DEFAULT_BIOME: BiomeId = 'lantern_cove';
 const DEFAULT_CHUNK = '0,0';
 const DEFAULT_COSTUME = 'classic_rower';
 const DEFAULT_BOAT_SKIN = 'terracotta_skiff';
 const DEFAULT_CHIME = 'default_bell';
+const DEFAULT_TIME: TimeOfDay = 'dusk';
+const DEFAULT_WEATHER: WeatherMode = 'still';
+
+const TOOL_KEYS: readonly (keyof UnlockedTools)[] = [
+  'waterBell',
+  'wishLanterns',
+  'journalCompass',
+  'fixedSundials',
+  'fixedWeatherVanes',
+  'portableClock',
+  'portableWeatherGlass',
+];
 
 const STAT_KEYS: readonly (keyof StillwaterStats)[] = [
   'totalDistanceM',
@@ -73,6 +118,18 @@ const STAT_KEYS: readonly (keyof StillwaterStats)[] = [
   'rainFishBreached',
   'silverBendDistanceM',
 ];
+
+function createDefaultTools(): UnlockedTools {
+  return {
+    waterBell: false,
+    wishLanterns: false,
+    journalCompass: false,
+    fixedSundials: false,
+    fixedWeatherVanes: false,
+    portableClock: false,
+    portableWeatherGlass: false,
+  };
+}
 
 function createDefaultStats(): StillwaterStats {
   return {
@@ -95,7 +152,7 @@ export function createDefaultSave(): StillwaterSaveV1 {
   return {
     version: 1,
     timestamp: Date.now(),
-    litSanctuaries: [DEFAULT_SANCTUARY],
+    litSanctuaries: [],
     discoveredBiomes: [DEFAULT_BIOME],
     discoveredChunks: [DEFAULT_CHUNK],
     completedRituals: [],
@@ -113,6 +170,12 @@ export function createDefaultSave(): StillwaterSaveV1 {
     activeCraft: 'skiff',
     unlockedChimes: [DEFAULT_CHIME],
     equippedChime: DEFAULT_CHIME,
+    tools: createDefaultTools(),
+    carriedWishLanterns: 0,
+    awakenedWaters: [],
+    bloomedLotusAltars: [],
+    currentTime: DEFAULT_TIME,
+    currentWeather: DEFAULT_WEATHER,
     stats: createDefaultStats(),
   };
 }
@@ -156,7 +219,7 @@ function resolveStringArray(
   return dedupeStrings([...required, ...base]);
 }
 
-function resolveDiscoveredBiomes(raw: unknown, fallback: readonly BiomeId[]): BiomeId[] {
+function resolveBiomeList(raw: unknown, fallback: readonly BiomeId[]): BiomeId[] {
   const base = Array.isArray(raw) ? raw : fallback;
   const result: BiomeId[] = [];
   for (const item of base) {
@@ -166,7 +229,74 @@ function resolveDiscoveredBiomes(raw: unknown, fallback: readonly BiomeId[]): Bi
       result.push(normalized as BiomeId);
     }
   }
+  return result;
+}
+
+function resolveDiscoveredBiomes(raw: unknown, fallback: readonly BiomeId[]): BiomeId[] {
+  const result = resolveBiomeList(raw, fallback);
   return result.length > 0 ? result : [...fallback];
+}
+
+function resolveTimeOfDay(raw: unknown): TimeOfDay {
+  return typeof raw === 'string' && VALID_TIMES.has(raw) ? (raw as TimeOfDay) : DEFAULT_TIME;
+}
+
+function resolveWeatherMode(raw: unknown): WeatherMode {
+  if (raw === 'calm' || raw === 'fireflies') return 'still';
+  return typeof raw === 'string' && VALID_WEATHERS.has(raw)
+    ? (raw as WeatherMode)
+    : DEFAULT_WEATHER;
+}
+
+function resolveCarriedWishLanterns(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.min(3, Math.floor(raw)));
+}
+
+function resolveCompletedRituals(raw: unknown, fallback: readonly string[]): string[] {
+  const list = resolveStringArray(raw, fallback);
+  const migrated = list.map((id) => (id === 'lantern_escort' ? 'current_dance' : id));
+  return dedupeStrings(migrated);
+}
+
+function resolveJournalSightings(raw: unknown, fallback: readonly string[]): string[] {
+  return resolveStringArray(raw, fallback).filter((id) => id !== 'firefly_drift');
+}
+
+function resolveTools(
+  raw: unknown,
+  inferredContext: {
+    litSanctuaries: readonly string[];
+    discoveredBiomes: readonly BiomeId[];
+    discoveredChunks: readonly string[];
+    bottlesFound: readonly string[];
+    bottlesCompleted: readonly string[];
+    awakenedWaters: readonly BiomeId[];
+    stats: StillwaterStats;
+  },
+): UnlockedTools {
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>;
+    const tools = createDefaultTools();
+    for (const key of TOOL_KEYS) {
+      tools[key] = record[key] === true;
+    }
+    return tools;
+  }
+
+  return {
+    waterBell: inferredContext.litSanctuaries.length > 0,
+    wishLanterns:
+      inferredContext.stats.wishLanternsReleased > 0 || inferredContext.litSanctuaries.length > 0,
+    journalCompass:
+      inferredContext.discoveredBiomes.length > 1 || inferredContext.bottlesFound.length > 0,
+    fixedSundials: inferredContext.discoveredChunks.length >= 6,
+    fixedWeatherVanes: inferredContext.awakenedWaters.length >= 2,
+    portableClock: ARC_1_BOTTLES.every((id) => inferredContext.bottlesCompleted.includes(id)),
+    portableWeatherGlass: ARC_2_BOTTLES.every((id) =>
+      inferredContext.bottlesCompleted.includes(id),
+    ),
+  };
 }
 
 function resolveEquipped(raw: unknown, unlocked: readonly string[], fallback: string): string {
@@ -219,6 +349,17 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
     return defaults;
   }
 
+  const litSanctuaries = resolveStringArray(parsed.litSanctuaries, defaults.litSanctuaries);
+  const discoveredBiomes = resolveDiscoveredBiomes(
+    parsed.discoveredBiomes,
+    defaults.discoveredBiomes,
+  );
+  const discoveredChunks = resolveStringArray(parsed.discoveredChunks, defaults.discoveredChunks);
+  const bottlesFound = resolveStringArray(parsed.bottlesFound, defaults.bottlesFound);
+  const bottlesCompleted = resolveStringArray(parsed.bottlesCompleted, defaults.bottlesCompleted);
+  const awakenedWaters = resolveBiomeList(parsed.awakenedWaters, defaults.awakenedWaters);
+  const stats = resolveStats(parsed.stats);
+
   const unlockedCostumes = resolveStringArray(parsed.unlockedCostumes, defaults.unlockedCostumes, [
     DEFAULT_COSTUME,
   ]);
@@ -245,15 +386,15 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
       typeof parsed.timestamp === 'number' && Number.isFinite(parsed.timestamp)
         ? parsed.timestamp
         : defaults.timestamp,
-    litSanctuaries: resolveStringArray(parsed.litSanctuaries, defaults.litSanctuaries),
-    discoveredBiomes: resolveDiscoveredBiomes(parsed.discoveredBiomes, defaults.discoveredBiomes),
-    discoveredChunks: resolveStringArray(parsed.discoveredChunks, defaults.discoveredChunks),
-    completedRituals: resolveStringArray(parsed.completedRituals, defaults.completedRituals),
-    bottlesFound: resolveStringArray(parsed.bottlesFound, defaults.bottlesFound),
-    bottlesCompleted: resolveStringArray(parsed.bottlesCompleted, defaults.bottlesCompleted),
+    litSanctuaries,
+    discoveredBiomes,
+    discoveredChunks,
+    completedRituals: resolveCompletedRituals(parsed.completedRituals, defaults.completedRituals),
+    bottlesFound,
+    bottlesCompleted,
     activeBottleId: typeof parsed.activeBottleId === 'string' ? parsed.activeBottleId : null,
     journalStamps: resolveStringArray(parsed.journalStamps, defaults.journalStamps),
-    journalSightings: resolveStringArray(parsed.journalSightings, defaults.journalSightings),
+    journalSightings: resolveJournalSightings(parsed.journalSightings, defaults.journalSightings),
     unlockedCostumes,
     equippedCostume: resolveEquipped(
       parsed.equippedCostume,
@@ -274,7 +415,21 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
     activeCraft,
     unlockedChimes,
     equippedChime: resolveEquipped(parsed.equippedChime, unlockedChimes, defaults.equippedChime),
-    stats: resolveStats(parsed.stats),
+    tools: resolveTools(parsed.tools, {
+      litSanctuaries,
+      discoveredBiomes,
+      discoveredChunks,
+      bottlesFound,
+      bottlesCompleted,
+      awakenedWaters,
+      stats,
+    }),
+    carriedWishLanterns: resolveCarriedWishLanterns(parsed.carriedWishLanterns),
+    awakenedWaters,
+    bloomedLotusAltars: resolveStringArray(parsed.bloomedLotusAltars, defaults.bloomedLotusAltars),
+    currentTime: resolveTimeOfDay(parsed.currentTime),
+    currentWeather: resolveWeatherMode(parsed.currentWeather),
+    stats,
   };
 }
 
