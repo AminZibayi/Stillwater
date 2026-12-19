@@ -25,6 +25,7 @@ import {
   wrapChunkX,
   wrapChunkZ,
 } from './biomes';
+import { HORIZON_CREST, sampleHorizonY } from './horizonCurve';
 import {
   type DriftBottlePlacement,
   type NearbySanctuaryInfo,
@@ -2499,28 +2500,16 @@ export class PondWorld {
     g.clear();
     const safeW = Math.max(1, viewW);
     const rimHex = rgbToHex(palette.horizonRim);
-    const parallaxX = camX * 0.14;
-    const shoreBaseY = 22;
+    const parallaxX = camX * HORIZON_CREST.parallax;
 
-    // Shoreline crest (identical curve to SkyCanopyFilter's alpha edge)
-    const sampleY = (sx: number): number => {
-      const wx = sx + parallaxX;
-      return (
-        shoreBaseY +
-        Math.sin(wx * 0.0055) * 6.5 +
-        Math.sin(wx * 0.014 + 1.4) * 2.8 +
-        Math.cos(wx * 0.0026) * 3.5
-      );
-    };
-
-    // Single crisp cream-white hand-inked shoreline edge (no bank fill)
-    g.moveTo(0, sampleY(0));
-    for (let sx = 24; sx <= safeW + 24; sx += 24) {
-      g.lineTo(sx, sampleY(sx));
+    // Single crisp pale-cream hand-inked horizon line (10px step hugs the GPU clip tightly)
+    g.moveTo(0, sampleHorizonY(0, camX));
+    for (let sx = 10; sx <= safeW + 10; sx += 10) {
+      g.lineTo(sx, sampleHorizonY(sx, camX));
     }
     g.stroke({ width: 1.45, color: rimHex, alpha: 0.78 });
 
-    // Sparse delicate grass tufts along the upper bank (reacting to wind/weather)
+    // Sparse delicate 3-blade grass tufts along the upper bank (reacting to wind/weather)
     const swayFreq = weather === 'breeze' ? 3.2 : weather === 'rain' ? 2.6 : 1.4;
     const swayAmp = weather === 'breeze' ? 3.4 : weather === 'rain' ? 2.4 : 1.6;
     const step = 190;
@@ -2532,7 +2521,7 @@ export class PondWorld {
       if (frac < 0.38) continue;
       const sx = idx * step + frac * 110 - parallaxX;
       if (sx < -20 || sx > safeW + 20) continue;
-      const sy = sampleY(sx) - 1;
+      const sy = sampleHorizonY(sx, camX) - 1;
       const sway = Math.sin(nowSec * swayFreq + idx) * swayAmp;
       for (let b = -1; b <= 1; b++) {
         g.moveTo(sx + b * 2.4, sy)

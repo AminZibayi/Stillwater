@@ -87,6 +87,7 @@ import {
   type WorldInstrumentStatus,
 } from './ui';
 import { PondVfx } from './vfx';
+import { HORIZON_CREST } from './horizonCurve';
 import { SkyCanopyFilter } from './skyShader';
 import { WaterSurfaceFilter } from './waterShader';
 import { PondWorld, type WorldCallbacks } from './world';
@@ -1314,7 +1315,7 @@ async function bootstrap(): Promise<void> {
     waterBackdrop.width = app.screen.width;
     waterBackdrop.height = app.screen.height;
     // Legacy horizon sits at y = 22 +-12.8px; +3px headroom keeps the crest clip off the band edge.
-    const skyHeightPx = 38;
+    const skyHeightPx = HORIZON_CREST.spriteHeightPx;
     skyBackdrop.width = app.screen.width;
     skyBackdrop.height = skyHeightPx;
     hud.updateVignette(

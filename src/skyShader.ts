@@ -1,4 +1,5 @@
 import { Filter, GlProgram, GpuProgram, UniformGroup } from 'pixi.js';
+import { HORIZON_CREST } from './horizonCurve';
 import type { RGB, TimeOfDay, WeatherMode } from './theme';
 
 const GL_VERT = `in vec2 aPosition;
@@ -28,13 +29,14 @@ const GL_FRAG = `in vec2 vTextureCoord;
 out vec4 finalColor;
 
 uniform highp vec4 uInputSize;   // pooled input texture size; vTextureCoord is not 0..1
-uniform highp vec4 uOutputFrame; // filtered sky-band bounds (w, h)
+uniform highp vec4 uOutputFrame; // filtered sky-rim bounds (w, h)
 uniform vec4 uResolution;   // x = viewW, y = skyHeightPx, z = camX, w = timeSec
 uniform vec4 uZenithColor;  // rgb = zenith (0..1), a = starIntensity (0..1)
-uniform vec4 uHorizonColor; // rgb = horizonGlow (0..1), a = cloudCoverage (0..1)
-uniform vec4 uAccentColor;  // rgb = sunMoonRim (0..1), a = windSpeed
-uniform vec4 uRidgeColor;   // rgb = nearRidgeTint (0..1), a = awakenedRatio (0..1)
-uniform vec4 uWeather;      // x = mist, y = rain, z = breeze, w = celestialElevation (0..1)
+uniform vec4 uHorizonColor; // rgb = horizon (0..1), a = wispStrength (0..1)
+uniform vec4 uWeather;      // x = mist, y = rain, z = breeze, w = awakened (0..1)
+uniform vec4 uCrestA;       // x = baseY, y = parallax, z = freq1, w = amp1
+uniform vec4 uCrestB;       // x = freq2, y = phase2, z = amp2, w = freq3
+uniform vec4 uCrestC;       // x = amp3, y = windSpeed, z = 0, w = 0
 uniform sampler2D uTexture;
 
 float hash21(vec2 p) {
@@ -54,135 +56,84 @@ float valueNoise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float fbm(vec2 p) {
-  float v = 0.0;
-  float amp = 0.52;
-  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-  for (int i = 0; i < 4; i++) {
-    v += amp * valueNoise(p);
-    p = rot * p * 2.03 + vec2(17.1, 31.7);
-    amp *= 0.48;
-  }
-  return v;
-}
-
-float sampleCloud(vec2 uv, float camX, float t, float windSpeed, float breeze, float coverage) {
-  float stretchX = mix(1.0, 0.52, breeze);
-  vec2 p = vec2(
-    uv.x * 3.8 * stretchX + camX * 0.00018 + t * windSpeed,
-    uv.y * 5.2 - t * 0.012
-  );
-  vec2 q = vec2(
-    fbm(p + vec2(0.0, t * 0.018)),
-    fbm(p + vec2(4.2, -t * 0.014))
-  );
-  float n = fbm(p + q * 0.72);
-  float edge = mix(0.68, 0.30, coverage);
-  float verticalMask = smoothstep(0.02, 0.24, uv.y) * smoothstep(0.86, 0.44, uv.y);
-  return smoothstep(edge, edge + 0.30, n) * verticalMask;
-}
-
 void main(void) {
   vec4 _src = texture(uTexture, vTextureCoord);
-  // Normalise pooled input UVs to the sky band bounds: vTextureCoord spans the whole
-  // pool texture (outputFrame / inputSize), not 0..1 across the sprite.
+  // Normalize PixiJS v8 pooled filter UVs to 0..1 across the sky rim sprite
   vec2 bandUv = clamp(
     (vTextureCoord * uInputSize.xy) / max(uOutputFrame.zw, vec2(1.0)),
     0.0,
     1.0
   );
   vec2 fragPx = bandUv * uResolution.xy;
-  vec2 uv = bandUv;
-  float aspect = uResolution.x / max(uResolution.y, 1.0);
   float camX = uResolution.z;
   float t = uResolution.w;
+
+  // 1. Shared curved crest (identical to src/horizonCurve.ts & World.renderHorizonLine)
+  float bankWx = fragPx.x + camX * uCrestA.y;
+  float shorePxY = uCrestA.x
+    + sin(bankWx * uCrestA.z) * uCrestA.w
+    + sin(bankWx * uCrestB.x + uCrestB.y) * uCrestB.z
+    + cos(bankWx * uCrestB.w) * uCrestC.x;
+
+  // Antialiased alpha clip in pixel space: opaque above crest, 0 below
+  float alpha = 1.0 - smoothstep(shorePxY - 0.65, shorePxY + 0.65, fragPx.y);
+  if (alpha <= 0.001) {
+    finalColor = vec4(0.0) + _src * 0.0;
+    return;
+  }
+
+  // Curve-following vertical coordinate (0 at top edge, 1 at curved crest)
+  float relY = clamp(fragPx.y / max(shorePxY, 1.0), 0.0, 1.0);
 
   float mist = uWeather.x;
   float rain = uWeather.y;
   float breeze = uWeather.z;
-  float celestialElev = uWeather.w;
-  float awakened = clamp(uRidgeColor.a, 0.0, 1.0);
+  float awakened = clamp(uWeather.w, 0.0, 1.0);
   float dormant = 1.0 - awakened;
 
-  // Dormant Waters carry a subtle cool overcast veil even in bright Jade daylight
-  vec3 overcastCool = vec3(0.32, 0.38, 0.44);
-  vec3 zenithCol = mix(uZenithColor.rgb, overcastCool, dormant * 0.28);
-  vec3 horizonCol = mix(uHorizonColor.rgb, vec3(0.56, 0.62, 0.66), dormant * 0.24);
-  vec3 accentCol = uAccentColor.rgb;
-  vec3 nearRidgeCol = mix(uRidgeColor.rgb, vec3(0.16, 0.20, 0.25), dormant * 0.25);
+  // 2. Quiet mood & weather watercolor pigment wash
+  vec3 zenithCol = mix(uZenithColor.rgb, vec3(0.30, 0.36, 0.42), dormant * 0.24);
+  vec3 horizonCol = mix(uHorizonColor.rgb, vec3(0.50, 0.56, 0.60), dormant * 0.22);
 
-  // Weather atmospheric pigment shifts
-  zenithCol = mix(zenithCol, vec3(0.62, 0.68, 0.72), mist * 0.42);
-  horizonCol = mix(horizonCol, vec3(0.80, 0.84, 0.86), mist * 0.52);
-  zenithCol = mix(zenithCol, vec3(0.14, 0.19, 0.26), rain * 0.62);
-  horizonCol = mix(horizonCol, vec3(0.28, 0.34, 0.41), rain * 0.54);
+  zenithCol = mix(zenithCol, vec3(0.58, 0.64, 0.68), mist * 0.40);
+  horizonCol = mix(horizonCol, vec3(0.70, 0.74, 0.76), mist * 0.46);
+  zenithCol = mix(zenithCol, vec3(0.14, 0.19, 0.26), rain * 0.58);
+  horizonCol = mix(horizonCol, vec3(0.26, 0.32, 0.38), rain * 0.50);
 
-  // 1. Continuous 3-stop Rayleigh/Mie atmospheric sky wash (zero banding)
-  float gradCurve = pow(uv.y, 1.28);
-  vec3 midSky = mix(zenithCol, horizonCol, 0.46) + accentCol * 0.06 * (1.0 - rain);
-  vec3 sky = mix(zenithCol, midSky, smoothstep(0.0, 0.58, gradCurve));
-  sky = mix(sky, horizonCol, smoothstep(0.38, 0.92, gradCurve));
+  vec3 sky = mix(zenithCol, horizonCol, smoothstep(0.0, 1.0, pow(relY, 1.15)));
 
-  // Subtle sun / moon Mie glow & disc
-  float celestialX = fract(0.68 - camX * 0.000025);
-  vec2 cPos = vec2(celestialX, mix(0.26, 0.68, celestialElev));
-  vec2 cDelta = vec2((uv.x - cPos.x) * aspect * 0.32, uv.y - cPos.y);
-  float cDist = length(cDelta);
-  float weatherClear = (1.0 - rain * 0.82) * (1.0 - mist * 0.55);
-  float mieHalo = exp(-cDist * 3.4) * 0.42 * weatherClear * (0.72 + 0.28 * awakened);
-  float disc = smoothstep(0.11, 0.045, cDist) * 0.48 * weatherClear;
-  sky += accentCol * (mieHalo + disc);
+  // 3. Single-pass 2-octave watercolor wisp (low-frequency, pixel-scaled, zero distortion)
+  float stretchX = mix(0.0085, 0.0052, breeze);
+  vec2 wispP = vec2(fragPx.x * stretchX + camX * 0.0011 + t * uCrestC.y, relY * 1.9);
+  float wisp = valueNoise(wispP) * 0.65 + valueNoise(wispP * 2.1 + vec2(7.3, 3.1)) * 0.35;
+  float wispMask = smoothstep(0.36, 0.78, wisp) * smoothstep(0.05, 0.45, relY) * smoothstep(0.98, 0.62, relY);
+  vec3 wispTint = mix(horizonCol * 1.05, vec3(0.88, 0.87, 0.84), 0.22 * (1.0 - rain));
+  sky = mix(sky, wispTint, wispMask * uHorizonColor.a * mix(0.32, 0.48, rain));
 
-  // Delicate diagonal crepuscular sun-shafts during Dawn/Jade when clear
-  float dayGlow = (1.0 - uZenithColor.a) * (1.0 - rain * 0.9) * (1.0 - mist * 0.6);
-  float rayAngle = atan(cDelta.y + 0.15, cDelta.x);
-  float rays = pow(0.5 + 0.5 * sin(rayAngle * 9.0 + t * 0.14), 3.0);
-  rays *= exp(-cDist * 1.9) * smoothstep(0.92, 0.2, uv.y) * dayGlow * (0.06 + 0.09 * awakened);
-  sky += accentCol * rays;
-
-  // 2. Domain-warped FBM watercolor clouds with directional rim-lighting
-  float coverage = clamp(uHorizonColor.a + dormant * 0.18 + rain * 0.34 - mist * 0.12, 0.0, 0.96);
-  float cloud = sampleCloud(uv, camX, t, uAccentColor.a, breeze, coverage);
-  vec2 lightDir = normalize(cPos - uv + vec2(0.001));
-  float cloudLitSample = sampleCloud(uv + lightDir * vec2(0.018, 0.055), camX, t, uAccentColor.a, breeze, coverage);
-  float rim = clamp(cloud - cloudLitSample, 0.0, 1.0) * 1.8;
-
-  vec3 cloudShadow = mix(zenithCol, nearRidgeCol, 0.42);
-  vec3 cloudBody = mix(horizonCol * 1.06, vec3(0.95, 0.93, 0.89), 0.32 * (1.0 - rain));
-  vec3 cloudCol = mix(cloudShadow, cloudBody, smoothstep(0.08, 0.85, cloud));
-  cloudCol += accentCol * rim * (0.55 * weatherClear + 0.12);
-  sky = mix(sky, cloudCol, cloud * mix(0.68, 0.86, rain));
-
-  // 3. Twinkling micro-stars in Midnight / late Dusk (naturally occluded by clouds & mist)
-  float starVis = uZenithColor.a * (1.0 - cloud * 0.92) * (1.0 - rain * 0.85) * (1.0 - mist * 0.72);
-  if (starVis > 0.02 && uv.y < 0.72) {
-    vec2 starGrid = vec2((uv.x * aspect * 18.0) + camX * 0.0005, uv.y * 12.0);
+  // 4. Sparse pixel-round twinkling stars in Midnight & late Dusk
+  float starVis = uZenithColor.a * (1.0 - rain * 0.85) * (1.0 - mist * 0.70);
+  if (starVis > 0.02 && relY < 0.78) {
+    vec2 starGrid = vec2(fragPx.x * 0.042 + camX * 0.0055, fragPx.y * 0.085);
     vec2 cell = floor(starGrid);
     vec2 local = fract(starGrid) - 0.5;
     float rnd = hash21(cell);
-    if (rnd > 0.76) {
-      vec2 jitter = (vec2(hash21(cell + 13.7), hash21(cell + 29.3)) - 0.5) * 0.65;
+    if (rnd > 0.80) {
+      vec2 jitter = (vec2(hash21(cell + 13.7), hash21(cell + 29.3)) - 0.5) * 0.55;
       float d = length(local - jitter);
-      float twinkle = 0.5 + 0.5 * sin(t * (1.6 + rnd * 2.8) + rnd * 40.0);
-      float star = smoothstep(0.14, 0.02, d) * twinkle * starVis;
-      vec3 starTint = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.94, 0.84), fract(rnd * 17.0));
-      sky += starTint * star * 0.85 * smoothstep(0.72, 0.12, uv.y);
+      float twinkle = 0.55 + 0.45 * sin(t * (1.4 + rnd * 2.4) + rnd * 37.0);
+      float star = smoothstep(0.16, 0.02, d) * twinkle * starVis * smoothstep(0.78, 0.18, relY);
+      vec3 starTint = mix(vec3(0.84, 0.91, 1.0), vec3(1.0, 0.94, 0.84), fract(rnd * 17.0));
+      sky += starTint * star * 0.72;
     }
   }
 
-  // 4. Curved shoreline alpha edge (matches World.renderHorizonLine's inked crest):
-  // opaque sky down to the crest, transparent pond below
-  float bankWx = fragPx.x + camX * 0.14;
-  float shorePxY = 22.0
-    + sin(bankWx * 0.0055) * 6.5
-    + sin(bankWx * 0.014 + 1.4) * 2.8
-    + cos(bankWx * 0.0026) * 3.5;
-  float shoreN = shorePxY / max(uResolution.y, 1.0);
-  float pxUv = 1.0 / max(uResolution.y, 1.0);
-  float alpha = 1.0 - smoothstep(shoreN - 0.5 * pxUv, shoreN + 0.5 * pxUv, uv.y);
+  // 5. Gentle luminance guard near the crest so the 1.45px pale-cream line stays crisp
+  float luma = dot(sky, vec3(0.299, 0.587, 0.114));
+  float brightExcess = smoothstep(0.56, 0.86, luma);
+  sky *= 1.0 - brightExcess * smoothstep(0.68, 1.0, relY) * 0.18;
 
-  // Subtle hand-made washi paper grain (kills any 8-bit color banding)
-  float paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.022;
+  // 6. Subtle washi paper grain (eliminates 8-bit banding)
+  float paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.018;
   sky = clamp(sky + paperGrain, 0.0, 1.0);
 
   // Premultiplied alpha output for PixiJS v8 filter compositing
@@ -203,9 +154,10 @@ struct SkyUniforms {
   uResolution: vec4<f32>,
   uZenithColor: vec4<f32>,
   uHorizonColor: vec4<f32>,
-  uAccentColor: vec4<f32>,
-  uRidgeColor: vec4<f32>,
   uWeather: vec4<f32>,
+  uCrestA: vec4<f32>,
+  uCrestB: vec4<f32>,
+  uCrestC: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
@@ -252,187 +204,128 @@ fn valueNoise(p: vec2<f32>) -> f32 {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-fn fbm(pIn: vec2<f32>) -> f32 {
-  var p = pIn;
-  var v = 0.0;
-  var amp = 0.52;
-  let rot = mat2x2<f32>(0.80, -0.60, 0.60, 0.80);
-  for (var i = 0; i < 4; i = i + 1) {
-    v += amp * valueNoise(p);
-    p = rot * p * 2.03 + vec2<f32>(17.1, 31.7);
-    amp *= 0.48;
-  }
-  return v;
-}
-
-fn sampleCloud(uv: vec2<f32>, camX: f32, t: f32, windSpeed: f32, breeze: f32, coverage: f32) -> f32 {
-  let stretchX = mix(1.0, 0.52, breeze);
-  let p = vec2<f32>(
-    uv.x * 3.8 * stretchX + camX * 0.00018 + t * windSpeed,
-    uv.y * 5.2 - t * 0.012
-  );
-  let q = vec2<f32>(
-    fbm(p + vec2<f32>(0.0, t * 0.018)),
-    fbm(p + vec2<f32>(4.2, -t * 0.014))
-  );
-  let n = fbm(p + q * 0.72);
-  let edge = mix(0.68, 0.30, coverage);
-  let verticalMask = smoothstep(0.02, 0.24, uv.y) * smoothstep(0.86, 0.44, uv.y);
-  return smoothstep(edge, edge + 0.30, n) * verticalMask;
-}
-
 @fragment
-fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
-  let _src = textureSample(uTexture, uSampler, uvIn);
-  let res = skyUniforms.uResolution;
-  // Normalise pooled input UVs to the sky band bounds (see GLSL counterpart).
+fn mainFragment(in: VSOutput) -> @location(0) vec4<f32> {
+  let _src = textureSample(uTexture, uSampler, in.uv);
   let bandUv = clamp(
-    (uvIn * gfu.uInputSize.xy) / max(gfu.uOutputFrame.zw, vec2<f32>(1.0, 1.0)),
+    (in.uv * gfu.uInputSize.xy) / max(gfu.uOutputFrame.zw, vec2<f32>(1.0)),
     vec2<f32>(0.0),
     vec2<f32>(1.0)
   );
-  let fragPx = bandUv * res.xy;
-  let uv = bandUv;
-  let aspect = res.x / max(res.y, 1.0);
-  let camX = res.z;
-  let t = res.w;
+  let fragPx = bandUv * skyUniforms.uResolution.xy;
+  let camX = skyUniforms.uResolution.z;
+  let t = skyUniforms.uResolution.w;
+
+  let cA = skyUniforms.uCrestA;
+  let cB = skyUniforms.uCrestB;
+  let cC = skyUniforms.uCrestC;
+
+  // 1. Shared curved crest (identical to src/horizonCurve.ts & World.renderHorizonLine)
+  let bankWx = fragPx.x + camX * cA.y;
+  let shorePxY = cA.x
+    + sin(bankWx * cA.z) * cA.w
+    + sin(bankWx * cB.x + cB.y) * cB.z
+    + cos(bankWx * cB.w) * cC.x;
+
+  let alpha = 1.0 - smoothstep(shorePxY - 0.65, shorePxY + 0.65, fragPx.y);
+  if (alpha <= 0.001) {
+    return vec4<f32>(0.0) + _src * 0.0;
+  }
+
+  let relY = clamp(fragPx.y / max(shorePxY, 1.0), 0.0, 1.0);
 
   let mist = skyUniforms.uWeather.x;
   let rain = skyUniforms.uWeather.y;
   let breeze = skyUniforms.uWeather.z;
-  let celestialElev = skyUniforms.uWeather.w;
-  let awakened = clamp(skyUniforms.uRidgeColor.a, 0.0, 1.0);
+  let awakened = clamp(skyUniforms.uWeather.w, 0.0, 1.0);
   let dormant = 1.0 - awakened;
 
-  let overcastCool = vec3<f32>(0.32, 0.38, 0.44);
-  var zenithCol = mix(skyUniforms.uZenithColor.rgb, overcastCool, dormant * 0.28);
-  var horizonCol = mix(skyUniforms.uHorizonColor.rgb, vec3<f32>(0.56, 0.62, 0.66), dormant * 0.24);
-  let accentCol = skyUniforms.uAccentColor.rgb;
-  let nearRidgeCol = mix(skyUniforms.uRidgeColor.rgb, vec3<f32>(0.16, 0.20, 0.25), dormant * 0.25);
+  // 2. Quiet mood & weather watercolor pigment wash
+  var zenithCol = mix(skyUniforms.uZenithColor.rgb, vec3<f32>(0.30, 0.36, 0.42), dormant * 0.24);
+  var horizonCol = mix(skyUniforms.uHorizonColor.rgb, vec3<f32>(0.50, 0.56, 0.60), dormant * 0.22);
 
-  zenithCol = mix(zenithCol, vec3<f32>(0.62, 0.68, 0.72), mist * 0.42);
-  horizonCol = mix(horizonCol, vec3<f32>(0.80, 0.84, 0.86), mist * 0.52);
-  zenithCol = mix(zenithCol, vec3<f32>(0.14, 0.19, 0.26), rain * 0.62);
-  horizonCol = mix(horizonCol, vec3<f32>(0.28, 0.34, 0.41), rain * 0.54);
+  zenithCol = mix(zenithCol, vec3<f32>(0.58, 0.64, 0.68), mist * 0.40);
+  horizonCol = mix(horizonCol, vec3<f32>(0.70, 0.74, 0.76), mist * 0.46);
+  zenithCol = mix(zenithCol, vec3<f32>(0.14, 0.19, 0.26), rain * 0.58);
+  horizonCol = mix(horizonCol, vec3<f32>(0.26, 0.32, 0.38), rain * 0.50);
 
-  let gradCurve = pow(uv.y, 1.28);
-  let midSky = mix(zenithCol, horizonCol, 0.46) + accentCol * 0.06 * (1.0 - rain);
-  var sky = mix(zenithCol, midSky, smoothstep(0.0, 0.58, gradCurve));
-  sky = mix(sky, horizonCol, smoothstep(0.38, 0.92, gradCurve));
+  var sky = mix(zenithCol, horizonCol, smoothstep(0.0, 1.0, pow(relY, 1.15)));
 
-  let celestialX = fract(0.68 - camX * 0.000025);
-  let cPos = vec2<f32>(celestialX, mix(0.26, 0.68, celestialElev));
-  let cDelta = vec2<f32>((uv.x - cPos.x) * aspect * 0.32, uv.y - cPos.y);
-  let cDist = length(cDelta);
-  let weatherClear = (1.0 - rain * 0.82) * (1.0 - mist * 0.55);
-  let mieHalo = exp(-cDist * 3.4) * 0.42 * weatherClear * (0.72 + 0.28 * awakened);
-  let disc = smoothstep(0.11, 0.045, cDist) * 0.48 * weatherClear;
-  sky += accentCol * (mieHalo + disc);
+  // 3. Single-pass 2-octave watercolor wisp
+  let stretchX = mix(0.0085, 0.0052, breeze);
+  let wispP = vec2<f32>(fragPx.x * stretchX + camX * 0.0011 + t * cC.y, relY * 1.9);
+  let wisp = valueNoise(wispP) * 0.65 + valueNoise(wispP * 2.1 + vec2<f32>(7.3, 3.1)) * 0.35;
+  let wispMask = smoothstep(0.36, 0.78, wisp) * smoothstep(0.05, 0.45, relY) * smoothstep(0.98, 0.62, relY);
+  let wispTint = mix(horizonCol * 1.05, vec3<f32>(0.88, 0.87, 0.84), 0.22 * (1.0 - rain));
+  sky = mix(sky, wispTint, wispMask * skyUniforms.uHorizonColor.a * mix(0.32, 0.48, rain));
 
-  let dayGlow = (1.0 - skyUniforms.uZenithColor.a) * (1.0 - rain * 0.9) * (1.0 - mist * 0.6);
-  let rayAngle = atan2(cDelta.y + 0.15, cDelta.x);
-  var rays = pow(0.5 + 0.5 * sin(rayAngle * 9.0 + t * 0.14), 3.0);
-  rays *= exp(-cDist * 1.9) * smoothstep(0.92, 0.2, uv.y) * dayGlow * (0.06 + 0.09 * awakened);
-  sky += accentCol * rays;
-
-  let coverage = clamp(skyUniforms.uHorizonColor.a + dormant * 0.18 + rain * 0.34 - mist * 0.12, 0.0, 0.96);
-  let cloud = sampleCloud(uv, camX, t, skyUniforms.uAccentColor.a, breeze, coverage);
-  let lightDir = normalize(cPos - uv + vec2<f32>(0.001, 0.001));
-  let cloudLitSample = sampleCloud(uv + lightDir * vec2<f32>(0.018, 0.055), camX, t, skyUniforms.uAccentColor.a, breeze, coverage);
-  let rim = clamp(cloud - cloudLitSample, 0.0, 1.0) * 1.8;
-
-  let cloudShadow = mix(zenithCol, nearRidgeCol, 0.42);
-  let cloudBody = mix(horizonCol * 1.06, vec3<f32>(0.95, 0.93, 0.89), 0.32 * (1.0 - rain));
-  var cloudCol = mix(cloudShadow, cloudBody, smoothstep(0.08, 0.85, cloud));
-  cloudCol += accentCol * rim * (0.55 * weatherClear + 0.12);
-  sky = mix(sky, cloudCol, cloud * mix(0.68, 0.86, rain));
-
-  let starVis = skyUniforms.uZenithColor.a * (1.0 - cloud * 0.92) * (1.0 - rain * 0.85) * (1.0 - mist * 0.72);
-  if (starVis > 0.02 && uv.y < 0.72) {
-    let starGrid = vec2<f32>((uv.x * aspect * 18.0) + camX * 0.0005, uv.y * 12.0);
+  // 4. Sparse pixel-round twinkling stars in Midnight & late Dusk
+  let starVis = skyUniforms.uZenithColor.a * (1.0 - rain * 0.85) * (1.0 - mist * 0.70);
+  if (starVis > 0.02 && relY < 0.78) {
+    let starGrid = vec2<f32>(fragPx.x * 0.042 + camX * 0.0055, fragPx.y * 0.085);
     let cell = floor(starGrid);
     let local = fract(starGrid) - 0.5;
     let rnd = hash21(cell);
-    if (rnd > 0.76) {
-      let jitter = (vec2<f32>(hash21(cell + 13.7), hash21(cell + 29.3)) - 0.5) * 0.65;
+    if (rnd > 0.80) {
+      let jitter = (vec2<f32>(hash21(cell + 13.7), hash21(cell + 29.3)) - 0.5) * 0.55;
       let d = length(local - jitter);
-      let twinkle = 0.5 + 0.5 * sin(t * (1.6 + rnd * 2.8) + rnd * 40.0);
-      let star = smoothstep(0.14, 0.02, d) * twinkle * starVis;
-      let starTint = mix(vec3<f32>(0.84, 0.92, 1.0), vec3<f32>(1.0, 0.94, 0.84), fract(rnd * 17.0));
-      sky += starTint * star * 0.85 * smoothstep(0.72, 0.12, uv.y);
+      let twinkle = 0.55 + 0.45 * sin(t * (1.4 + rnd * 2.4) + rnd * 37.0);
+      let star = smoothstep(0.16, 0.02, d) * twinkle * starVis * smoothstep(0.78, 0.18, relY);
+      let starTint = mix(vec3<f32>(0.84, 0.91, 1.0), vec3<f32>(1.0, 0.94, 0.84), fract(rnd * 17.0));
+      sky += starTint * star * 0.72;
     }
   }
 
-  // 4. Curved shoreline alpha edge (matches World.renderHorizonLine's inked crest):
-  // opaque sky down to the crest, transparent pond below
-  let bankWx = fragPx.x + camX * 0.14;
-  let shorePxY = 22.0
-    + sin(bankWx * 0.0055) * 6.5
-    + sin(bankWx * 0.014 + 1.4) * 2.8
-    + cos(bankWx * 0.0026) * 3.5;
-  let shoreN = shorePxY / max(res.y, 1.0);
-  let pxUv = 1.0 / max(res.y, 1.0);
-  let alpha = 1.0 - smoothstep(shoreN - 0.5 * pxUv, shoreN + 0.5 * pxUv, uv.y);
+  // 5. Gentle luminance guard near the crest so the 1.45px pale-cream line stays crisp
+  let luma = dot(sky, vec3<f32>(0.299, 0.587, 0.114));
+  let brightExcess = smoothstep(0.56, 0.86, luma);
+  sky *= 1.0 - brightExcess * smoothstep(0.68, 1.0, relY) * 0.18;
 
-  let paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.022;
+  // 6. Subtle washi paper grain
+  let paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.018;
   sky = clamp(sky + paperGrain, vec3<f32>(0.0), vec3<f32>(1.0));
 
   return vec4<f32>(sky * alpha, alpha) + _src * 0.0;
 }
 `;
 
-interface SkyMoodPreset {
+interface SkyRimMoodPreset {
   zenith: RGB;
   horizon: RGB;
-  accent: RGB;
-  ridge: RGB;
   starIntensity: number;
-  baseCloudCoverage: number;
-  celestialElev: number;
+  wispStrength: number;
 }
 
-const SKY_PRESETS: Record<TimeOfDay, SkyMoodPreset> = {
+const SKY_PRESETS: Record<TimeOfDay, SkyRimMoodPreset> = {
   dawn: {
     zenith: [74, 90, 120],
-    horizon: [233, 180, 152],
-    accent: [251, 224, 190],
-    ridge: [61, 70, 89],
+    horizon: [214, 166, 142],
     starIntensity: 0.12,
-    baseCloudCoverage: 0.36,
-    celestialElev: 0.62,
+    wispStrength: 0.34,
   },
   jade: {
-    zenith: [91, 152, 184],
-    horizon: [203, 227, 216],
-    accent: [255, 245, 214],
-    ridge: [45, 76, 73],
+    zenith: [88, 146, 176],
+    horizon: [176, 204, 196],
     starIntensity: 0.0,
-    baseCloudCoverage: 0.42,
-    celestialElev: 0.24,
+    wispStrength: 0.38,
   },
   dusk: {
     zenith: [43, 46, 74],
-    horizon: [217, 130, 84],
-    accent: [248, 198, 126],
-    ridge: [38, 40, 61],
-    starIntensity: 0.22,
-    baseCloudCoverage: 0.34,
-    celestialElev: 0.68,
+    horizon: [198, 122, 82],
+    starIntensity: 0.24,
+    wispStrength: 0.32,
   },
   midnight: {
     zenith: [15, 26, 46],
     horizon: [41, 69, 94],
-    accent: [220, 234, 245],
-    ridge: [22, 36, 56],
-    starIntensity: 0.95,
-    baseCloudCoverage: 0.24,
-    celestialElev: 0.32,
+    starIntensity: 0.92,
+    wispStrength: 0.24,
   },
 };
 
 /**
- * Dual WebGPU (WGSL) + WebGL2 (GLSL) painterly sky and cloud shader clipped to the curved
- * horizon crest. Replaces stepped Graphics rectangles and oval clouds.
+ * Dual WebGPU (WGSL) + WebGL2 (GLSL) thin painterly sky rim shader clipped
+ * cleanly along HORIZON_CREST. Built natively for Stillwater's ~22px top rim.
  */
 export class SkyCanopyFilter extends Filter {
   private mistBlend = 0;
@@ -441,11 +334,8 @@ export class SkyCanopyFilter extends Filter {
   private awakenedBlend = 1;
   private zenith: RGB = [...SKY_PRESETS.dusk.zenith];
   private horizon: RGB = [...SKY_PRESETS.dusk.horizon];
-  private accent: RGB = [...SKY_PRESETS.dusk.accent];
-  private ridge: RGB = [...SKY_PRESETS.dusk.ridge];
   private starIntensity = SKY_PRESETS.dusk.starIntensity;
-  private cloudCoverage = SKY_PRESETS.dusk.baseCloudCoverage;
-  private celestialElev = SKY_PRESETS.dusk.celestialElev;
+  private wispStrength = SKY_PRESETS.dusk.wispStrength;
   private initialized = false;
 
   constructor() {
@@ -456,7 +346,7 @@ export class SkyCanopyFilter extends Filter {
     const glProgram = GlProgram.from({
       vertex: GL_VERT,
       fragment: GL_FRAG,
-      name: 'stillwater-sky-canopy-filter',
+      name: 'stillwater-sky-rim-filter',
     });
 
     super({
@@ -464,12 +354,35 @@ export class SkyCanopyFilter extends Filter {
       glProgram,
       resources: {
         skyUniforms: new UniformGroup({
-          uResolution: { value: new Float32Array([1280, 112, 0, 0]), type: 'vec4<f32>' },
-          uZenithColor: { value: new Float32Array([0.17, 0.18, 0.29, 0.22]), type: 'vec4<f32>' },
-          uHorizonColor: { value: new Float32Array([0.85, 0.51, 0.33, 0.34]), type: 'vec4<f32>' },
-          uAccentColor: { value: new Float32Array([0.97, 0.78, 0.49, 0.025]), type: 'vec4<f32>' },
-          uRidgeColor: { value: new Float32Array([0.15, 0.16, 0.24, 1.0]), type: 'vec4<f32>' },
-          uWeather: { value: new Float32Array([0, 0, 0, 0.68]), type: 'vec4<f32>' },
+          uResolution: {
+            value: new Float32Array([1280, HORIZON_CREST.spriteHeightPx, 0, 0]),
+            type: 'vec4<f32>',
+          },
+          uZenithColor: { value: new Float32Array([0.17, 0.18, 0.29, 0.24]), type: 'vec4<f32>' },
+          uHorizonColor: { value: new Float32Array([0.78, 0.48, 0.32, 0.32]), type: 'vec4<f32>' },
+          uWeather: { value: new Float32Array([0, 0, 0, 1.0]), type: 'vec4<f32>' },
+          uCrestA: {
+            value: new Float32Array([
+              HORIZON_CREST.baseY,
+              HORIZON_CREST.parallax,
+              HORIZON_CREST.freq1,
+              HORIZON_CREST.amp1,
+            ]),
+            type: 'vec4<f32>',
+          },
+          uCrestB: {
+            value: new Float32Array([
+              HORIZON_CREST.freq2,
+              HORIZON_CREST.phase2,
+              HORIZON_CREST.amp2,
+              HORIZON_CREST.freq3,
+            ]),
+            type: 'vec4<f32>',
+          },
+          uCrestC: {
+            value: new Float32Array([HORIZON_CREST.amp3, 0.04, 0, 0]),
+            type: 'vec4<f32>',
+          },
         }),
       },
     });
@@ -494,11 +407,8 @@ export class SkyCanopyFilter extends Filter {
     if (!this.initialized) {
       this.zenith = [...preset.zenith];
       this.horizon = [...preset.horizon];
-      this.accent = [...preset.accent];
-      this.ridge = [...preset.ridge];
       this.starIntensity = preset.starIntensity;
-      this.cloudCoverage = preset.baseCloudCoverage;
-      this.celestialElev = preset.celestialElev;
+      this.wispStrength = preset.wispStrength;
       this.mistBlend = targetMist;
       this.rainBlend = targetRain;
       this.breezeBlend = targetBreeze;
@@ -513,18 +423,15 @@ export class SkyCanopyFilter extends Filter {
       };
       lerp3(this.zenith, preset.zenith);
       lerp3(this.horizon, preset.horizon);
-      lerp3(this.accent, preset.accent);
-      lerp3(this.ridge, preset.ridge);
       this.starIntensity += (preset.starIntensity - this.starIntensity) * k;
-      this.cloudCoverage += (preset.baseCloudCoverage - this.cloudCoverage) * k;
-      this.celestialElev += (preset.celestialElev - this.celestialElev) * k;
+      this.wispStrength += (preset.wispStrength - this.wispStrength) * k;
       this.mistBlend += (targetMist - this.mistBlend) * k;
       this.rainBlend += (targetRain - this.rainBlend) * k;
       this.breezeBlend += (targetBreeze - this.breezeBlend) * k;
       this.awakenedBlend += (targetAwakened - this.awakenedBlend) * Math.min(1, dt * 0.9);
     }
 
-    const windSpeed = 0.018 + this.breezeBlend * 0.055 + this.rainBlend * 0.032;
+    const windSpeed = 0.032 + this.breezeBlend * 0.09 + this.rainBlend * 0.05;
 
     const u = this.resources.skyUniforms.uniforms;
     const res = u.uResolution as Float32Array;
@@ -543,24 +450,15 @@ export class SkyCanopyFilter extends Filter {
     hc[0] = this.horizon[0] / 255;
     hc[1] = this.horizon[1] / 255;
     hc[2] = this.horizon[2] / 255;
-    hc[3] = this.cloudCoverage;
-
-    const ac = u.uAccentColor as Float32Array;
-    ac[0] = this.accent[0] / 255;
-    ac[1] = this.accent[1] / 255;
-    ac[2] = this.accent[2] / 255;
-    ac[3] = windSpeed;
-
-    const rc = u.uRidgeColor as Float32Array;
-    rc[0] = this.ridge[0] / 255;
-    rc[1] = this.ridge[1] / 255;
-    rc[2] = this.ridge[2] / 255;
-    rc[3] = this.awakenedBlend;
+    hc[3] = this.wispStrength;
 
     const w = u.uWeather as Float32Array;
     w[0] = this.mistBlend;
     w[1] = this.rainBlend;
     w[2] = this.breezeBlend;
-    w[3] = this.celestialElev;
+    w[3] = this.awakenedBlend;
+
+    const cc = u.uCrestC as Float32Array;
+    cc[1] = windSpeed;
   }
 }
