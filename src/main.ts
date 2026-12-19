@@ -253,7 +253,15 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  let persistDebounceTimer: number | null = null;
+  let persistDirty = false;
+
   const persistNow = (): void => {
+    persistDirty = false;
+    if (persistDebounceTimer !== null) {
+      window.clearTimeout(persistDebounceTimer);
+      persistDebounceTimer = null;
+    }
     save.stats.frogsLeaped = journal.frogsLeaped;
     save.stats.fishBreached = journal.fishBreached;
     save.stats.dragonfliesPerched = journal.dragonfliesPerched;
@@ -268,6 +276,22 @@ async function bootstrap(): Promise<void> {
       hud.syncSaveView(save);
     }
   };
+
+  const schedulePersist = (): void => {
+    persistDirty = true;
+    if (persistDebounceTimer !== null) return;
+    persistDebounceTimer = window.setTimeout(() => {
+      persistDebounceTimer = null;
+      if (persistDirty) persistNow();
+    }, 3000);
+  };
+
+  window.addEventListener('pagehide', () => {
+    if (persistDirty) persistNow();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && persistDirty) persistNow();
+  });
 
   let unlockRitualSerial = 0;
   const queueUnlockRitual = (ritual: Omit<UnlockRitualPayload, 'id'>): void => {
@@ -554,7 +578,7 @@ async function bootstrap(): Promise<void> {
       audio.playSplash(wx, wz);
       journal.frogsLeaped++;
       hud.updateJournal(journal);
-      persistNow();
+      schedulePersist();
     },
     onFrogCroak: (wx, wz) => {
       vfx.spawnRipple(wx, wz, 22, 0.9, 1.1, 0.55);
@@ -568,7 +592,7 @@ async function bootstrap(): Promise<void> {
       if (weather === 'rain') {
         save.stats.rainFishBreached++;
       }
-      persistNow();
+      schedulePersist();
     },
     onFishSplash: (wx, wz) => {
       vfx.spawnBladeSplash(wx, wz, 0, -1, 5, 0.85);
@@ -580,7 +604,7 @@ async function bootstrap(): Promise<void> {
     onDragonflyPerch: () => {
       journal.dragonfliesPerched++;
       hud.updateJournal(journal);
-      persistNow();
+      schedulePersist();
     },
     onWishLanternReclaim: (lx, lz) => {
       if (boat.startLanternReclaim(lx, lz)) {
