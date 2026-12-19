@@ -1,0 +1,513 @@
+import { z } from 'zod';
+import type { BiomeId } from '../biomes';
+import type { TimeOfDay, WeatherMode } from '../theme';
+
+export const SAVE_STORAGE_KEY = 'stillwater_save_v1';
+export const SAVE_BACKUP_KEY = 'stillwater_save_backup';
+
+const SaveEnvelopeSchema = z
+  .object({
+    version: z.number().int().optional(),
+  })
+  .passthrough();
+
+function backupRawSave(
+  storage: Pick<Storage, 'getItem'> & Partial<Pick<Storage, 'setItem'>>,
+  raw: string,
+): void {
+  if (typeof storage.setItem !== 'function') return;
+  try {
+    storage.setItem(SAVE_BACKUP_KEY, raw);
+  } catch {
+    // Ignore storage quota/access errors during backup preservation.
+  }
+}
+
+/**
+ * Migrates parsed save objects to the v1 schema shape.
+ * Returns null for unrecognized future versions so callers preserve a backup instead of wiping silently.
+ */
+function migrateSaveRecord(raw: Record<string, unknown>): Record<string, unknown> | null {
+  const version = typeof raw.version === 'number' ? raw.version : 0;
+  if (version === 1) return raw;
+  if (version === 0) {
+    return { ...raw, version: 1 };
+  }
+  return null;
+}
+
+export const LEGACY_BIOME_NAME_TO_ID: Readonly<Record<string, BiomeId>> = {
+  'Whispering Reeds': 'whispering_reeds',
+  'Lantern Cove': 'lantern_cove',
+  'Mossy Shallows': 'mossy_shallows',
+  'Willow Drift': 'willow_drift',
+  'Lotus Basin': 'lotus_basin',
+  'Silver Bend': 'silver_bend',
+  'Quiet Marsh': 'quiet_marsh',
+  'Dragonfly Reach': 'dragonfly_reach',
+  'Moonlit Inlet': 'moonlit_inlet',
+  'Cattail Hollow': 'cattail_hollow',
+};
+
+const KNOWN_BIOME_IDS: ReadonlySet<string> = new Set(Object.values(LEGACY_BIOME_NAME_TO_ID));
+const VALID_TIMES: ReadonlySet<string> = new Set<TimeOfDay>(['midnight', 'dawn', 'jade', 'dusk']);
+const VALID_WEATHERS: ReadonlySet<string> = new Set<WeatherMode>([
+  'still',
+  'breeze',
+  'mist',
+  'rain',
+]);
+const ARC_1_BOTTLES: readonly string[] = [
+  'bottle_01_flute',
+  'bottle_06_downstream',
+  'bottle_09_echo',
+];
+const ARC_2_BOTTLES: readonly string[] = [
+  'bottle_03_stones',
+  'bottle_10_nest',
+  'bottle_04_curtain',
+];
+
+export type CraftType = 'skiff' | 'quiet_launch';
+
+export interface UnlockedTools {
+  waterBell: boolean;
+  wishLanterns: boolean;
+  journalCompass: boolean;
+  fixedSundials: boolean;
+  fixedWeatherVanes: boolean;
+  portableClock: boolean;
+  portableWeatherGlass: boolean;
+}
+
+export interface StillwaterStats {
+  totalDistanceM: number;
+  totalStillnessSec: number;
+  wishLanternsReleased: number;
+  frogsLeaped: number;
+  fishBreached: number;
+  dragonfliesPerched: number;
+  rainRowingSec: number;
+  rainFishBreached: number;
+  silverBendDistanceM: number;
+}
+
+export interface StillwaterSaveV1 {
+  version: 1;
+  timestamp: number;
+  litSanctuaries: string[];
+  discoveredBiomes: BiomeId[];
+  discoveredChunks: string[];
+  completedRituals: string[];
+  bottlesFound: string[];
+  bottlesCompleted: string[];
+  activeBottleId: string | null;
+  journalStamps: string[];
+  journalSightings: string[];
+  unlockedCostumes: string[];
+  equippedCostume: string;
+  unlockedBoatSkins: string[];
+  equippedBoatSkin: string;
+  boathouseRestored: boolean;
+  quietLaunchUnlocked: boolean;
+  activeCraft: CraftType;
+  unlockedChimes: string[];
+  equippedChime: string;
+  tools: UnlockedTools;
+  carriedWishLanterns: number;
+  awakenedWaters: BiomeId[];
+  bloomedLotusAltars: string[];
+  currentTime: TimeOfDay;
+  currentWeather: WeatherMode;
+  stats: StillwaterStats;
+}
+
+const DEFAULT_BIOME: BiomeId = 'lantern_cove';
+const DEFAULT_CHUNK = '0,0';
+const DEFAULT_COSTUME = 'classic_rower';
+const DEFAULT_BOAT_SKIN = 'terracotta_skiff';
+const DEFAULT_CHIME = 'default_bell';
+const DEFAULT_TIME: TimeOfDay = 'dusk';
+const DEFAULT_WEATHER: WeatherMode = 'still';
+
+const TOOL_KEYS: readonly (keyof UnlockedTools)[] = [
+  'waterBell',
+  'wishLanterns',
+  'journalCompass',
+  'fixedSundials',
+  'fixedWeatherVanes',
+  'portableClock',
+  'portableWeatherGlass',
+];
+
+const STAT_KEYS: readonly (keyof StillwaterStats)[] = [
+  'totalDistanceM',
+  'totalStillnessSec',
+  'wishLanternsReleased',
+  'frogsLeaped',
+  'fishBreached',
+  'dragonfliesPerched',
+  'rainRowingSec',
+  'rainFishBreached',
+  'silverBendDistanceM',
+];
+
+function createDefaultTools(): UnlockedTools {
+  return {
+    waterBell: false,
+    wishLanterns: false,
+    journalCompass: false,
+    fixedSundials: false,
+    fixedWeatherVanes: false,
+    portableClock: false,
+    portableWeatherGlass: false,
+  };
+}
+
+function createDefaultStats(): StillwaterStats {
+  return {
+    totalDistanceM: 0,
+    totalStillnessSec: 0,
+    wishLanternsReleased: 0,
+    frogsLeaped: 0,
+    fishBreached: 0,
+    dragonfliesPerched: 0,
+    rainRowingSec: 0,
+    rainFishBreached: 0,
+    silverBendDistanceM: 0,
+  };
+}
+
+/**
+ * Creates a fresh Run-1 save state with baseline unlocks and zeroed metrics.
+ */
+export function createDefaultSave(): StillwaterSaveV1 {
+  return {
+    version: 1,
+    timestamp: Date.now(),
+    litSanctuaries: [],
+    discoveredBiomes: [DEFAULT_BIOME],
+    discoveredChunks: [DEFAULT_CHUNK],
+    completedRituals: [],
+    bottlesFound: [],
+    bottlesCompleted: [],
+    activeBottleId: null,
+    journalStamps: [],
+    journalSightings: [],
+    unlockedCostumes: [DEFAULT_COSTUME],
+    equippedCostume: DEFAULT_COSTUME,
+    unlockedBoatSkins: [DEFAULT_BOAT_SKIN],
+    equippedBoatSkin: DEFAULT_BOAT_SKIN,
+    boathouseRestored: false,
+    quietLaunchUnlocked: false,
+    activeCraft: 'skiff',
+    unlockedChimes: [DEFAULT_CHIME],
+    equippedChime: DEFAULT_CHIME,
+    tools: createDefaultTools(),
+    carriedWishLanterns: 0,
+    awakenedWaters: [],
+    bloomedLotusAltars: [],
+    currentTime: DEFAULT_TIME,
+    currentWeather: DEFAULT_WEATHER,
+    stats: createDefaultStats(),
+  };
+}
+
+function getBrowserStorage(): Storage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function resolveStorage<K extends keyof Storage>(
+  storage?: Pick<Storage, K>,
+): Pick<Storage, K> | null {
+  if (storage) return storage;
+  return getBrowserStorage();
+}
+
+function dedupeStrings(values: readonly unknown[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of values) {
+    if (typeof item === 'string' && !seen.has(item)) {
+      seen.add(item);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+function resolveStringArray(
+  raw: unknown,
+  fallback: readonly string[],
+  required: readonly string[] = [],
+): string[] {
+  const base = Array.isArray(raw) ? raw : fallback;
+  return dedupeStrings([...required, ...base]);
+}
+
+function resolveBiomeList(raw: unknown, fallback: readonly BiomeId[]): BiomeId[] {
+  const base = Array.isArray(raw) ? raw : fallback;
+  const result: BiomeId[] = [];
+  for (const item of base) {
+    if (typeof item !== 'string') continue;
+    const normalized = LEGACY_BIOME_NAME_TO_ID[item] ?? item;
+    if (KNOWN_BIOME_IDS.has(normalized) && !result.includes(normalized as BiomeId)) {
+      result.push(normalized as BiomeId);
+    }
+  }
+  return result;
+}
+
+function resolveDiscoveredBiomes(raw: unknown, fallback: readonly BiomeId[]): BiomeId[] {
+  const result = resolveBiomeList(raw, fallback);
+  return result.length > 0 ? result : [...fallback];
+}
+
+function resolveTimeOfDay(raw: unknown): TimeOfDay {
+  return typeof raw === 'string' && VALID_TIMES.has(raw) ? (raw as TimeOfDay) : DEFAULT_TIME;
+}
+
+function resolveWeatherMode(raw: unknown): WeatherMode {
+  if (raw === 'calm' || raw === 'fireflies') return 'still';
+  return typeof raw === 'string' && VALID_WEATHERS.has(raw)
+    ? (raw as WeatherMode)
+    : DEFAULT_WEATHER;
+}
+
+function resolveCarriedWishLanterns(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.min(3, Math.floor(raw)));
+}
+
+function resolveCompletedRituals(raw: unknown, fallback: readonly string[]): string[] {
+  const list = resolveStringArray(raw, fallback);
+  const migrated = list.map((id) => (id === 'lantern_escort' ? 'current_dance' : id));
+  return dedupeStrings(migrated);
+}
+
+function resolveJournalSightings(raw: unknown, fallback: readonly string[]): string[] {
+  return resolveStringArray(raw, fallback).filter((id) => id !== 'firefly_drift');
+}
+
+function resolveTools(
+  raw: unknown,
+  inferredContext: {
+    litSanctuaries: readonly string[];
+    discoveredBiomes: readonly BiomeId[];
+    discoveredChunks: readonly string[];
+    bottlesFound: readonly string[];
+    bottlesCompleted: readonly string[];
+    awakenedWaters: readonly BiomeId[];
+    stats: StillwaterStats;
+  },
+): UnlockedTools {
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>;
+    const tools = createDefaultTools();
+    for (const key of TOOL_KEYS) {
+      tools[key] = record[key] === true;
+    }
+    return tools;
+  }
+
+  return {
+    waterBell: inferredContext.litSanctuaries.length > 0,
+    wishLanterns:
+      inferredContext.stats.wishLanternsReleased > 0 || inferredContext.litSanctuaries.length > 0,
+    journalCompass:
+      inferredContext.discoveredBiomes.length > 1 || inferredContext.bottlesFound.length > 0,
+    fixedSundials: inferredContext.discoveredChunks.length >= 6,
+    fixedWeatherVanes: inferredContext.awakenedWaters.length >= 2,
+    portableClock: ARC_1_BOTTLES.every((id) => inferredContext.bottlesCompleted.includes(id)),
+    portableWeatherGlass: ARC_2_BOTTLES.every((id) =>
+      inferredContext.bottlesCompleted.includes(id),
+    ),
+  };
+}
+
+function resolveEquipped(raw: unknown, unlocked: readonly string[], fallback: string): string {
+  return typeof raw === 'string' && unlocked.includes(raw) ? raw : fallback;
+}
+
+function resolveStats(raw: unknown): StillwaterStats {
+  const stats = createDefaultStats();
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return stats;
+  }
+  const record = raw as Record<string, unknown>;
+  for (const key of STAT_KEYS) {
+    const val = record[key];
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+      stats[key] = val;
+    }
+  }
+  return stats;
+}
+
+/**
+ * Loads and validates the saved state from storage, falling back safely to Run-1 defaults.
+ */
+export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
+  const defaults = createDefaultSave();
+  const targetStorage = resolveStorage(storage);
+  if (!targetStorage) return defaults;
+
+  let raw: string | null = null;
+  try {
+    raw = targetStorage.getItem(SAVE_STORAGE_KEY);
+  } catch {
+    return defaults;
+  }
+  if (!raw) return defaults;
+
+  let parsedUnknown: unknown;
+  try {
+    parsedUnknown = JSON.parse(raw);
+  } catch {
+    backupRawSave(targetStorage, raw);
+    return defaults;
+  }
+
+  const envelope = SaveEnvelopeSchema.safeParse(parsedUnknown);
+  if (!envelope.success) {
+    backupRawSave(targetStorage, raw);
+    return defaults;
+  }
+
+  const migrated = migrateSaveRecord(envelope.data as Record<string, unknown>);
+  if (!migrated) {
+    backupRawSave(targetStorage, raw);
+    return defaults;
+  }
+  const parsed = migrated;
+
+  const litSanctuaries = resolveStringArray(parsed.litSanctuaries, defaults.litSanctuaries);
+  const discoveredBiomes = resolveDiscoveredBiomes(
+    parsed.discoveredBiomes,
+    defaults.discoveredBiomes,
+  );
+  const discoveredChunks = resolveStringArray(parsed.discoveredChunks, defaults.discoveredChunks);
+  const bottlesFound = resolveStringArray(parsed.bottlesFound, defaults.bottlesFound);
+  const bottlesCompleted = resolveStringArray(parsed.bottlesCompleted, defaults.bottlesCompleted);
+  const awakenedWaters = resolveBiomeList(parsed.awakenedWaters, defaults.awakenedWaters);
+  const stats = resolveStats(parsed.stats);
+
+  const unlockedCostumes = resolveStringArray(parsed.unlockedCostumes, defaults.unlockedCostumes, [
+    DEFAULT_COSTUME,
+  ]);
+  const unlockedBoatSkins = resolveStringArray(
+    parsed.unlockedBoatSkins,
+    defaults.unlockedBoatSkins,
+    [DEFAULT_BOAT_SKIN],
+  );
+  const unlockedChimes = resolveStringArray(parsed.unlockedChimes, defaults.unlockedChimes, [
+    DEFAULT_CHIME,
+  ]);
+
+  const quietLaunchUnlocked =
+    typeof parsed.quietLaunchUnlocked === 'boolean'
+      ? parsed.quietLaunchUnlocked
+      : defaults.quietLaunchUnlocked;
+
+  const activeCraft: CraftType =
+    quietLaunchUnlocked && parsed.activeCraft === 'quiet_launch' ? 'quiet_launch' : 'skiff';
+
+  return {
+    version: 1,
+    timestamp:
+      typeof parsed.timestamp === 'number' && Number.isFinite(parsed.timestamp)
+        ? parsed.timestamp
+        : defaults.timestamp,
+    litSanctuaries,
+    discoveredBiomes,
+    discoveredChunks,
+    completedRituals: resolveCompletedRituals(parsed.completedRituals, defaults.completedRituals),
+    bottlesFound,
+    bottlesCompleted,
+    activeBottleId: typeof parsed.activeBottleId === 'string' ? parsed.activeBottleId : null,
+    journalStamps: resolveStringArray(parsed.journalStamps, defaults.journalStamps),
+    journalSightings: resolveJournalSightings(parsed.journalSightings, defaults.journalSightings),
+    unlockedCostumes,
+    equippedCostume: resolveEquipped(
+      parsed.equippedCostume,
+      unlockedCostumes,
+      defaults.equippedCostume,
+    ),
+    unlockedBoatSkins,
+    equippedBoatSkin: resolveEquipped(
+      parsed.equippedBoatSkin,
+      unlockedBoatSkins,
+      defaults.equippedBoatSkin,
+    ),
+    boathouseRestored:
+      typeof parsed.boathouseRestored === 'boolean'
+        ? parsed.boathouseRestored
+        : defaults.boathouseRestored,
+    quietLaunchUnlocked,
+    activeCraft,
+    unlockedChimes,
+    equippedChime: resolveEquipped(parsed.equippedChime, unlockedChimes, defaults.equippedChime),
+    tools: resolveTools(parsed.tools, {
+      litSanctuaries,
+      discoveredBiomes,
+      discoveredChunks,
+      bottlesFound,
+      bottlesCompleted,
+      awakenedWaters,
+      stats,
+    }),
+    carriedWishLanterns: resolveCarriedWishLanterns(parsed.carriedWishLanterns),
+    awakenedWaters,
+    bloomedLotusAltars: resolveStringArray(parsed.bloomedLotusAltars, defaults.bloomedLotusAltars),
+    currentTime: resolveTimeOfDay(parsed.currentTime),
+    currentWeather: resolveWeatherMode(parsed.currentWeather),
+    stats,
+  };
+}
+
+/**
+ * Updates the save timestamp and persists JSON safely to storage.
+ */
+export function saveState(save: StillwaterSaveV1, storage?: Pick<Storage, 'setItem'>): boolean {
+  save.timestamp = Date.now();
+  const targetStorage = resolveStorage(storage);
+  if (!targetStorage) return false;
+
+  try {
+    targetStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(save));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Clears any persisted save entry and returns a fresh Run-1 default save.
+ */
+export function resetSave(storage?: Pick<Storage, 'removeItem'>): StillwaterSaveV1 {
+  const targetStorage = resolveStorage(storage);
+  if (targetStorage) {
+    try {
+      targetStorage.removeItem(SAVE_STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors during reset so callers still receive clean state.
+    }
+  }
+  return createDefaultSave();
+}
+
+/**
+ * Appends `value` to `arr` only if not already present; returns true when added.
+ */
+export function addUnique(arr: string[], value: string): boolean {
+  if (arr.includes(value)) return false;
+  arr.push(value);
+  return true;
+}
