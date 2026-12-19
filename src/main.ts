@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier2d-compat';
 import { Application, Container, Sprite, Texture } from 'pixi.js';
+import { PersistenceCoordinator } from './app/systems/persistenceCoordinator';
 import {
   findLotusTriangleCornerIndex,
   isSlackTideNow,
@@ -258,45 +259,29 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  let persistDebounceTimer: number | null = null;
-  let persistDirty = false;
-
-  const persistNow = (): void => {
-    persistDirty = false;
-    if (persistDebounceTimer !== null) {
-      window.clearTimeout(persistDebounceTimer);
-      persistDebounceTimer = null;
-    }
-    save.stats.frogsLeaped = journal.frogsLeaped;
-    save.stats.fishBreached = journal.fishBreached;
-    save.stats.dragonfliesPerched = journal.dragonfliesPerched;
-    save.stats.wishLanternsReleased = journal.wishLanterns;
-    evaluateCosmeticUnlocks(save);
-    if (evaluateQuietLaunchUnlock(save)) {
-      world.setBoathouseRestored(true);
-    }
-    evaluateChimeUnlocks(save);
-    saveState(save);
-    if (hud.isOverlayOpen()) {
-      hud.syncSaveView(save);
-    }
-  };
-
-  const schedulePersist = (): void => {
-    persistDirty = true;
-    if (persistDebounceTimer !== null) return;
-    persistDebounceTimer = window.setTimeout(() => {
-      persistDebounceTimer = null;
-      if (persistDirty) persistNow();
-    }, 3000);
-  };
-
-  window.addEventListener('pagehide', () => {
-    if (persistDirty) persistNow();
+  const persistenceCoordinator = new PersistenceCoordinator({
+    save,
+    syncStatsBeforeSave: () => {
+      save.stats.frogsLeaped = journal.frogsLeaped;
+      save.stats.fishBreached = journal.fishBreached;
+      save.stats.dragonfliesPerched = journal.dragonfliesPerched;
+      save.stats.wishLanternsReleased = journal.wishLanterns;
+    },
+    evaluateUnlocks: () => {
+      evaluateCosmeticUnlocks(save);
+      if (evaluateQuietLaunchUnlock(save)) {
+        world.setBoathouseRestored(true);
+      }
+      evaluateChimeUnlocks(save);
+    },
+    onPostSave: () => {
+      if (hud.isOverlayOpen()) {
+        hud.syncSaveView(save);
+      }
+    },
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && persistDirty) persistNow();
-  });
+  const persistNow = (): void => persistenceCoordinator.persistNow();
+  const schedulePersist = (): void => persistenceCoordinator.schedulePersist();
 
   let unlockRitualSerial = 0;
   const queueUnlockRitual = (ritual: Omit<UnlockRitualPayload, 'id'>): void => {
