@@ -1,6 +1,6 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 import alea from 'alea';
-import { GlowFilter } from 'pixi-filters';
+import { GlowFilter } from 'pixi-filters/glow';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { createNoise2D } from 'simplex-noise';
 import {

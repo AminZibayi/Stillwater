@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('pixi-filters', () => ({
+vi.mock('pixi-filters/glow', () => ({
   GlowFilter: class MockGlowFilter {
     public distance: number;
     public outerStrength: number;

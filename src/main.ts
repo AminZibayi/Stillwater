@@ -182,8 +182,11 @@ async function bootstrap(): Promise<void> {
   boatRenderer.setCraft(boat.activeCraft);
   const vfx = new PondVfx();
   const atmosphere = new PondAtmosphere();
+  const filterResolution = Math.min(window.devicePixelRatio || 1, 2);
   const waterFilter = new WaterSurfaceFilter();
+  waterFilter.resolution = filterResolution;
   const skyFilter = new SkyCanopyFilter();
+  skyFilter.resolution = filterResolution;
   const audio = new PondAudioEngine();
   audio.setChimeTimbre(save.equippedChime as AudioChimeTimbre);
   const missionController = new MissionController();
@@ -191,11 +194,14 @@ async function bootstrap(): Promise<void> {
 
   // Background GPU water shader pass (behind worldRoot so crisp ink strokes stay untouched)
   const waterBackdrop = new Sprite(Texture.WHITE);
+  waterBackdrop.interactiveChildren = false;
+  waterBackdrop.filterArea = app.screen;
   waterBackdrop.filters = [waterFilter];
   app.stage.addChild(waterBackdrop);
 
   // Explicit 4-tier scene-graph layer contract + screen-space atmosphere & rain overlays
-  const worldRoot = new Container();
+  const worldRoot = new Container({ isRenderGroup: true });
+  worldRoot.interactiveChildren = false;
   app.stage.addChild(worldRoot);
   // 1. Water layer (cached organic depth clouds + parallax wave strokes)
   worldRoot.addChild(vfx.shimmerLayer);
@@ -212,10 +218,12 @@ async function bootstrap(): Promise<void> {
   worldRoot.addChild(world.airLayer);
 
   // Screen-space theme mist ribbons, GPU sky canopy band & hand-inked horizon line silhouette
+  atmosphere.bgLayer.interactiveChildren = false;
   app.stage.addChild(atmosphere.bgLayer);
   // GPU painterly sky canopy band (legacy 22px horizon height + crest headroom) drawn above
   // the world and clipped to the curved shoreline; a single inked horizon line sits on that edge
   const skyBackdrop = new Sprite(Texture.WHITE);
+  skyBackdrop.interactiveChildren = false;
   skyBackdrop.filters = [skyFilter];
   app.stage.addChild(skyBackdrop);
   app.stage.addChild(world.horizonLayer);
