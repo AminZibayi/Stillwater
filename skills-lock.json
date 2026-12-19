@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "pixijs": {
+      "commit": "2760d8c8b8430f903fc0629b42d9b4ae4aa4d7e0",
+      "computedHash": "7855c84c8b02b1a93a1b14811ede9c837c9a364c8820d69d796d30f856f3839a",
+      "skillPath": "skills/pixijs/SKILL.md",
+      "source": "pixijs/pixijs-skills",
+      "sourceType": "github"
+    },
+    "pixijs-sound": {
+      "commit": "2760d8c8b8430f903fc0629b42d9b4ae4aa4d7e0",
+      "computedHash": "f50c1d9cb6dc924e6b964203cb10d45cc8310fb7490bb496281a436a8f057813",
+      "skillPath": "skills/pixijs-sound/SKILL.md",
+      "source": "pixijs/pixijs-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
