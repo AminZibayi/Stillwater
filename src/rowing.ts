@@ -24,6 +24,8 @@ export interface IslandObstacle {
 export interface BoatEnvironment {
   currentVx: number;
   currentVz: number;
+  windVx?: number;
+  windVz?: number;
   dragMul?: number;
   moored?: boolean;
 }
@@ -203,11 +205,7 @@ export const BOTTLE_APPROACH_PROXIMITY_DIST = 42;
 export const BOTTLE_APPROACH_PROXIMITY_SPEED = 16;
 const BOTTLE_APPROACH_CLEARANCE = 50;
 
-function worstTargetClearance(
-  x: number,
-  z: number,
-  islands: readonly IslandObstacle[],
-): number {
+function worstTargetClearance(x: number, z: number, islands: readonly IslandObstacle[]): number {
   let worst = Number.POSITIVE_INFINITY;
   for (const isl of islands) {
     const c = Math.hypot(x - isl.x, z - isl.z) - isl.r;
@@ -314,6 +312,9 @@ export class BoatSimulation {
   public activeCraft: CraftType = 'skiff';
   public motorThrottle = 0;
   public rudderAngle = 0;
+  public lastSteeringInputMag = 0;
+  public lastTurnRate = 0;
+  public isActivelyThrusting = false;
 
   public strokeT = 0.24;
   public strokeSide = 1;
@@ -782,6 +783,7 @@ export class BoatSimulation {
 
     const isRowing = mag > 0.08;
     const isQuietLaunch = this.activeCraft === 'quiet_launch';
+    const prevHeading = this.heading;
     let rig: PaddleRig3D;
 
     if (isQuietLaunch) {
@@ -915,14 +917,32 @@ export class BoatSimulation {
       }
     }
 
+    // Update steering and thrust telemetry
+    let dHeading = this.heading - prevHeading;
+    while (dHeading > Math.PI) dHeading -= Math.PI * 2;
+    while (dHeading < -Math.PI) dHeading += Math.PI * 2;
+    const rawTurnRate = dt > 1e-5 ? dHeading / dt : 0;
+    this.lastTurnRate = lerp(this.lastTurnRate, rawTurnRate, Math.min(1, dt * 8));
+    this.lastSteeringInputMag = clamp(mag, 0, 1);
+    this.isActivelyThrusting = isQuietLaunch
+      ? this.motorThrottle > 0.1 && !env?.moored
+      : isRowing && rig.phase === 'drive';
+
     // Keel tracking restores asymmetrical yaw smoothly
     this.yawVel += (-this.yawOffset * 14 - this.yawVel * 5.2) * dt;
     this.yawOffset = clamp(this.yawOffset + this.yawVel * dt, -0.16, 0.16);
 
-    // Apply gentle biome water current when not moored
+    // Apply gentle biome water current & wind drift when not moored
+    // Quiet Launch cuts through opposing currents (0.22x) and wind (0.2x) under motor thrust
     if (env && !env.moored) {
-      this.vx += env.currentVx * dt * 0.45;
-      this.vz += env.currentVz * dt * 0.45;
+      const currentScale = isQuietLaunch && this.motorThrottle > 0.1 ? 0.22 : 1.0;
+      const windScale = isQuietLaunch && this.motorThrottle > 0.1 ? 0.2 : 1.0;
+      this.vx += env.currentVx * dt * 0.45 * currentScale;
+      this.vz += env.currentVz * dt * 0.45 * currentScale;
+      if (env.windVx || env.windVz) {
+        this.vx += (env.windVx ?? 0) * dt * 0.35 * windScale;
+        this.vz += (env.windVz ?? 0) * dt * 0.35 * windScale;
+      }
     }
 
     // Exponential hydrodynamic drag deceleration (lower coasting drag for Quiet Launch)

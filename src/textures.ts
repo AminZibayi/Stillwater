@@ -2,12 +2,42 @@ import { Assets, Texture } from 'pixi.js';
 
 export type BottleVisualVariant = 'sea-glass' | 'amber-glass';
 
+export type PropTextureKey =
+  | 'stone_sundial'
+  | 'shrine_weather_vane'
+  | 'three_flame_plinth'
+  | 'submerged_slate_marker'
+  | 'bow_wish_lantern';
+
+export type WildlifeTextureKey =
+  | 'grey_heron_idle'
+  | 'grey_heron_watch'
+  | 'grey_heron_flight'
+  | 'gunwale_frog';
+
 const BOTTLE_ASSET_URLS: Record<BottleVisualVariant, string> = {
   'sea-glass': '/assets/bottles/bottle_sea_glass.png',
   'amber-glass': '/assets/bottles/bottle_amber_glass.png',
 };
 
+const PROP_ASSET_URLS: Record<PropTextureKey, string> = {
+  stone_sundial: '/assets/props/stone_sundial.png',
+  shrine_weather_vane: '/assets/props/shrine_weather_vane.png',
+  three_flame_plinth: '/assets/props/three_flame_plinth.png',
+  submerged_slate_marker: '/assets/props/submerged_slate_marker.png',
+  bow_wish_lantern: '/assets/props/bow_wish_lantern.png',
+};
+
+const WILDLIFE_ASSET_URLS: Record<WildlifeTextureKey, string> = {
+  grey_heron_idle: '/assets/wildlife/grey_heron_idle.png',
+  grey_heron_watch: '/assets/wildlife/grey_heron_watch.png',
+  grey_heron_flight: '/assets/wildlife/grey_heron_flight.png',
+  gunwale_frog: '/assets/wildlife/gunwale_frog.png',
+};
+
 const bottleTextures: Partial<Record<BottleVisualVariant, Texture>> = {};
+const propTextures: Partial<Record<PropTextureKey, Texture>> = {};
+const wildlifeTextures: Partial<Record<WildlifeTextureKey, Texture>> = {};
 
 /**
  * Bakes a true continuous exponential-falloff radial glow texture via offscreen Canvas2D.
@@ -48,6 +78,36 @@ export async function preloadBottleTextures(): Promise<void> {
 
 export function getBottleTexture(variant: BottleVisualVariant): Texture | null {
   return bottleTextures[variant] ?? null;
+}
+
+/** Preloads overhaul prop and wildlife sprites; failures gracefully fall back to procedural art. */
+export async function preloadOverhaulTextures(): Promise<void> {
+  await Promise.all([
+    ...(Object.keys(PROP_ASSET_URLS) as PropTextureKey[]).map(async (key) => {
+      try {
+        const tex = await Assets.load<Texture>(PROP_ASSET_URLS[key]);
+        if (tex) propTextures[key] = tex;
+      } catch {
+        // Procedural prop fallback handles missing or blocked assets.
+      }
+    }),
+    ...(Object.keys(WILDLIFE_ASSET_URLS) as WildlifeTextureKey[]).map(async (key) => {
+      try {
+        const tex = await Assets.load<Texture>(WILDLIFE_ASSET_URLS[key]);
+        if (tex) wildlifeTextures[key] = tex;
+      } catch {
+        // Procedural wildlife fallback handles missing or blocked assets.
+      }
+    }),
+  ]);
+}
+
+export function getPropTexture(key: PropTextureKey): Texture | null {
+  return propTextures[key] ?? null;
+}
+
+export function getWildlifeTexture(key: WildlifeTextureKey): Texture | null {
+  return wildlifeTextures[key] ?? null;
 }
 
 const goldenLineArtCache = new Map<string, Texture>();

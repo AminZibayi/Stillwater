@@ -181,7 +181,7 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
   });
 
   it('keeps all 4 themes and blends shader/atmosphere floats smoothly', () => {
-    expect(TIME_ORDER).toEqual(['midnight', 'dawn', 'jade', 'dusk']);
+    expect(TIME_ORDER).toEqual(['dawn', 'jade', 'dusk', 'midnight']);
 
     const midnight = getThemeSpec('midnight');
     const dawn = getThemeSpec('dawn');
@@ -437,9 +437,10 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
   it('places a drift-bottle dock point on the nearer gunwale 32px beside the bottle', () => {
     const starboard = computeBottleApproachTarget(0, 0, 1, 300, 80);
     expect(starboard.side).toBe('starboard');
-    expect(
-      Math.hypot(starboard.targetX - 300, starboard.targetZ - 80),
-    ).toBeCloseTo(BOTTLE_APPROACH_SIDE_OFFSET, 4);
+    expect(Math.hypot(starboard.targetX - 300, starboard.targetZ - 80)).toBeCloseTo(
+      BOTTLE_APPROACH_SIDE_OFFSET,
+      4,
+    );
     // Starboard stop point sits north of the bottle so the bottle ends up south (right) of an eastbound boat
     expect(starboard.targetZ).toBeLessThan(80);
 
@@ -455,15 +456,14 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
   it('flips the bottle dock point to the opposite gunwale when an island blocks it', () => {
     const base = computeBottleApproachTarget(0, 0, 1, 300, 60);
     expect(base.side).toBe('starboard');
-    const blockingIsland: IslandObstacle[] = [
-      { x: base.targetX, z: base.targetZ, r: 18 },
-    ];
+    const blockingIsland: IslandObstacle[] = [{ x: base.targetX, z: base.targetZ, r: 18 }];
     const flipped = computeBottleApproachTarget(0, 0, 1, 300, 60, blockingIsland);
     expect(flipped.side).toBe('port');
     expect(flipped.targetZ).toBeGreaterThan(60);
-    expect(
-      Math.hypot(flipped.targetX - 300, flipped.targetZ - 60),
-    ).toBeCloseTo(BOTTLE_APPROACH_SIDE_OFFSET, 4);
+    expect(Math.hypot(flipped.targetX - 300, flipped.targetZ - 60)).toBeCloseTo(
+      BOTTLE_APPROACH_SIDE_OFFSET,
+      4,
+    );
   });
 
   it('rows with real alternating stroke phases, glides and fires arrival once at the side offset', () => {
@@ -503,10 +503,7 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
     expect(arrivals).toBe(1);
     expect(arrivedId).toBe('bottle_test');
     expect(
-      Math.hypot(
-        boat.x - boat.bottleApproach.targetX,
-        boat.z - boat.bottleApproach.targetZ,
-      ),
+      Math.hypot(boat.x - boat.bottleApproach.targetX, boat.z - boat.bottleApproach.targetZ),
     ).toBeLessThanOrEqual(26);
     expect(Math.hypot(boat.vx, boat.vz)).toBeLessThan(18);
 
@@ -561,5 +558,68 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
       onBottleApproachArrived: (id) => arrivals.push(id),
     });
     expect(arrivals).toEqual(['near']);
+  });
+
+  it('scales down current and wind drift under Quiet Launch motor thrust vs Skiff', () => {
+    const skiff = new BoatSimulation();
+    skiff.autoDrift = false;
+    skiff.activeCraft = 'skiff';
+    skiff.vx = 0;
+    skiff.vz = 0;
+
+    const launch = new BoatSimulation();
+    launch.autoDrift = false;
+    launch.activeCraft = 'quiet_launch';
+    launch.motorThrottle = 0.8;
+    launch.vx = 0;
+    launch.vz = 0;
+
+    // Cross-current and cross-wind so we isolate lateral drift independently of forward thrust
+    const env = { currentVx: 0, currentVz: 25, windVx: 0, windVz: 20 };
+    const dt = 0.02;
+    for (let i = 0; i < 20; i++) {
+      skiff.step(dt, i * dt, 1, 0, 1, noopCallbacks, [], env);
+      launch.step(dt, i * dt, 1, 0, 1, noopCallbacks, [], env);
+    }
+
+    expect(launch.vz).toBeGreaterThan(0);
+    expect(skiff.vz).toBeGreaterThan(launch.vz * 3);
+  });
+
+  it('exposes lastSteeringInputMag, smoothed lastTurnRate, and isActivelyThrusting telemetry', () => {
+    const skiff = new BoatSimulation();
+    skiff.autoDrift = false;
+    skiff.activeCraft = 'skiff';
+    skiff.strokeT = 0.25; // drive phase
+
+    skiff.step(0.02, 0, 0, 1, 0.75, noopCallbacks);
+    expect(skiff.lastSteeringInputMag).toBeCloseTo(0.75, 4);
+    expect(skiff.lastTurnRate).toBeGreaterThan(0);
+    expect(skiff.isActivelyThrusting).toBe(true);
+
+    // Recovery phase -> not actively thrusting
+    skiff.strokeT = 0.72;
+    skiff.step(0.02, 0.02, 0, 1, 0.5, noopCallbacks);
+    expect(skiff.isActivelyThrusting).toBe(false);
+    expect(skiff.lastSteeringInputMag).toBeCloseTo(0.5, 4);
+
+    // Quiet Launch under throttle -> actively thrusting
+    const launch = new BoatSimulation();
+    launch.autoDrift = false;
+    launch.activeCraft = 'quiet_launch';
+    for (let i = 0; i < 15; i++) {
+      launch.step(0.02, i * 0.02, 1, 0, 1, noopCallbacks);
+    }
+    expect(launch.isActivelyThrusting).toBe(true);
+    expect(launch.lastSteeringInputMag).toBeCloseTo(1, 4);
+
+    // Moored or idle -> not thrusting
+    launch.step(0.02, 1, 0, 0, 0, noopCallbacks, [], {
+      currentVx: 0,
+      currentVz: 0,
+      moored: true,
+    });
+    expect(launch.lastSteeringInputMag).toBe(0);
+    expect(launch.isActivelyThrusting).toBe(false);
   });
 });
