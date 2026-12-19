@@ -1278,7 +1278,7 @@ async function bootstrap(): Promise<void> {
       const damp = 0.86 ** (Math.min(dt, 0.05) * 60);
       boat.vx *= damp;
       boat.vz *= damp;
-      boat.body?.setLinvel({ x: boat.vx / 48, y: boat.vz / 48 }, true);
+      boat.body?.setLinvel({ x: boat.vx, y: boat.vz }, true);
       bottlePickup.elapsed = Math.min(0.85, bottlePickup.elapsed + dt);
       boatRenderer.setPickupPose({
         active: true,
@@ -1504,7 +1504,7 @@ async function bootstrap(): Promise<void> {
           };
           boat.vx *= 0.55;
           boat.vz *= 0.55;
-          boat.body?.setLinvel({ x: boat.vx / 48, y: boat.vz / 48 }, true);
+          boat.body?.setLinvel({ x: boat.vx, y: boat.vz }, true);
           clickTarget = null;
           boatRenderer.setPickupPose({ active: true, side, progress: 0 });
           audio.playBottlePickupSequence(anchor.x, anchor.z, 'reach');
