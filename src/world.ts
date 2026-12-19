@@ -299,6 +299,7 @@ export interface StoneLantern {
   container: Container;
   gfx: Graphics;
   bulbGfx: Graphics;
+  frameGfx: Graphics;
   glow: GlowFilter;
   lightPool: Sprite;
   weatherVaneGfx?: Graphics;
@@ -1221,12 +1222,8 @@ function drawProceduralStoneShrine(
   // Carved stone corner posts & subtle mullion lattice framing the firebox
   g.rect(-6.6, -29.2, 2.1, 10.4).fill(stoneLight).stroke({ width: 0.95, color: INK });
   g.rect(4.5, -29.2, 2.1, 10.4).fill(stoneDark).stroke({ width: 0.95, color: INK });
-  // Subtle crescent/lattice window bars across firebox face (drawn lightly so glow shines through)
-  g.moveTo(-4.4, -24.0)
-    .lineTo(4.4, -24.0)
-    .moveTo(0, -28.8)
-    .lineTo(0, -19.0)
-    .stroke({ width: 0.75, color: INK, alpha: lit ? 0.38 : 0.65 });
+  // Lattice window bars are drawn on lanFrameGfx in the render loop,
+  // above lanBulbGfx, so they remain crisp while the flame shines behind stone.
 
   // 6. Swept upturned pagoda roof (kasa) with shaded eaves & ridge ribs
   // Underside eave shadow
@@ -3080,10 +3077,12 @@ export class PondWorld {
     const lanContainer = new Container();
     const lanGfx = new Graphics();
     const lanBulbGfx = new Graphics();
+    const lanFrameGfx = new Graphics();
     // Apply glow filter strictly to the lantern bulb — stone/metal frame stays crisp & unlit
     lanBulbGfx.filters = [glow];
     lanContainer.addChild(lanGfx);
     lanContainer.addChild(lanBulbGfx);
+    lanContainer.addChild(lanFrameGfx);
 
     const hasWeatherVane = hasFixedWeatherVane(canonicalCx, canonicalCz);
     let weatherVaneGfx: Graphics | undefined;
@@ -3300,6 +3299,7 @@ export class PondWorld {
         container: lanContainer,
         gfx: lanGfx,
         bulbGfx: lanBulbGfx,
+        frameGfx: lanFrameGfx,
         glow,
         lightPool,
         weatherVaneGfx,
@@ -4011,8 +4011,10 @@ export class PondWorld {
 
         const g = lan.gfx;
         const bg = lan.bulbGfx;
+        const fg = lan.frameGfx;
         g.clear();
         bg.clear();
+        fg.clear();
 
         // Warm golden sun-break surface shimmer around lit Shrines during Dawn / Jade
         if (sunBreakActive) {
@@ -4109,6 +4111,13 @@ export class PondWorld {
           lanHex,
           lanRefHex,
         );
+
+        // Crisp carved lattice sits above the GlowFilter bulb, so lit fire shines behind it.
+        fg.moveTo(-4.4, -24.0)
+          .lineTo(4.4, -24.0)
+          .moveTo(0, -28.8)
+          .lineTo(0, -19.0)
+          .stroke({ width: 0.75, color: INK, alpha: lan.lit ? 0.38 : 0.65 });
 
         // Subtle hanging bronze bell & sparkling golden glint on the unlit Opening Shrine
         if (isOpeningShrine) {

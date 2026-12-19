@@ -1,5 +1,10 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { toroidalDeltaX, toroidalDeltaZ } from './biomes';
+import {
+  WORLD_SIZE_X,
+  WORLD_SIZE_Z,
+  toroidalDeltaX,
+  toroidalDeltaZ,
+} from './biomes';
 import { clamp, lerp } from './rowing';
 import { createRadialGlowTexture, loadGoldenLineArtStampTexture } from './textures';
 import {
@@ -719,7 +724,9 @@ export class PondVfx {
   }
 
   private shrinePoolKey(x: number, z: number): string {
-    return `${Math.round(x / 32)},${Math.round(z / 32)}`;
+    const wx = ((x % WORLD_SIZE_X) + WORLD_SIZE_X) % WORLD_SIZE_X;
+    const wz = ((z % WORLD_SIZE_Z) + WORLD_SIZE_Z) % WORLD_SIZE_Z;
+    return `${Math.round(wx / 32)},${Math.round(wz / 32)}`;
   }
 
   private getShrineCharge(x: number, z: number): number {

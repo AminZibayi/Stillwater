@@ -816,7 +816,6 @@ async function bootstrap(): Promise<void> {
   const dismissOnboardingHints = (): void => {
     hud.dismissFirstHint();
     vfx.dismissWaterHeadphoneCue();
-    playerHasRowed = true;
   };
 
   const handleGlobalUnlock = (e: Event): void => {
@@ -864,6 +863,7 @@ async function bootstrap(): Promise<void> {
       ensureAudioUnlocked();
     }
     if (movementKey) {
+      playerHasRowed = true;
       if (hud.isBottleLetterOpen()) {
         hud.closeBottleLetter();
       }
