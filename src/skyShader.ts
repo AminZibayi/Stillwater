@@ -27,6 +27,8 @@ void main(void) {
 const GL_FRAG = `in vec2 vTextureCoord;
 out vec4 finalColor;
 
+uniform highp vec4 uInputSize;   // pooled input texture size; vTextureCoord is not 0..1
+uniform highp vec4 uOutputFrame; // filtered sky-band bounds (w, h)
 uniform vec4 uResolution;   // x = viewW, y = skyHeightPx, z = camX, w = timeSec
 uniform vec4 uZenithColor;  // rgb = zenith (0..1), a = starIntensity (0..1)
 uniform vec4 uHorizonColor; // rgb = horizonGlow (0..1), a = cloudCoverage (0..1)
@@ -80,17 +82,17 @@ float sampleCloud(vec2 uv, float camX, float t, float windSpeed, float breeze, f
   return smoothstep(edge, edge + 0.30, n) * verticalMask;
 }
 
-float ridgeHeight(float wx, float freq, float seed) {
-  float h1 = sin(wx * freq + seed) * 0.5 + 0.5;
-  float h2 = sin(wx * freq * 2.37 + seed * 1.9) * 0.5 + 0.5;
-  float h3 = valueNoise(vec2(wx * freq * 4.5, seed));
-  return h1 * 0.54 + h2 * 0.28 + h3 * 0.18;
-}
-
 void main(void) {
   vec4 _src = texture(uTexture, vTextureCoord);
-  vec2 fragPx = vTextureCoord * uResolution.xy;
-  vec2 uv = clamp(fragPx / max(uResolution.xy, vec2(1.0)), 0.0, 1.0);
+  // Normalise pooled input UVs to the sky band bounds: vTextureCoord spans the whole
+  // pool texture (outputFrame / inputSize), not 0..1 across the sprite.
+  vec2 bandUv = clamp(
+    (vTextureCoord * uInputSize.xy) / max(uOutputFrame.zw, vec2(1.0)),
+    0.0,
+    1.0
+  );
+  vec2 fragPx = bandUv * uResolution.xy;
+  vec2 uv = bandUv;
   float aspect = uResolution.x / max(uResolution.y, 1.0);
   float camX = uResolution.z;
   float t = uResolution.w;
@@ -168,31 +170,14 @@ void main(void) {
     }
   }
 
-  // 4. Two-depth mist-washed far/mid ridges (the near bank + cream rim are the legacy
-  //    Graphics horizon layer drawn on top of this band by World.renderHorizonEdge)
-  // Far mountain range (70% melted into horizon mist)
-  float farX = fragPx.x + camX * 0.05;
-  float farY = 0.62 - ridgeHeight(farX, 0.0024, 1.1) * 0.18;
-  float farMask = smoothstep(farY - 0.015, farY + 0.012, uv.y);
-  vec3 farCol = mix(nearRidgeCol, horizonCol, 0.70 + mist * 0.16);
-  sky = mix(sky, farCol, farMask * 0.88);
-
-  // Mid wooded hills with soft pine/bamboo treeline micro-undulation (42% melted into horizon)
-  float midX = fragPx.x + camX * 0.11;
-  float midTree = (valueNoise(vec2(midX * 0.09, 2.3)) - 0.5) * 0.028;
-  float midY = 0.72 - ridgeHeight(midX, 0.0042, 4.7) * 0.14 + midTree;
-  float midMask = smoothstep(midY - 0.012, midY + 0.010, uv.y);
-  vec3 midCol = mix(nearRidgeCol, horizonCol, 0.42 + mist * 0.22);
-  sky = mix(sky, midCol, midMask * 0.94);
-
-  // 4b. Curved shoreline alpha edge (matches World.renderHorizonEdge's inked crest):
+  // 4. Curved shoreline alpha edge (matches World.renderHorizonLine's inked crest):
   // opaque sky down to the crest, transparent pond below
   float bankWx = fragPx.x + camX * 0.14;
-  float shorePxY = 60.0
-    + sin(bankWx * 0.0055) * 5.2
-    + sin(bankWx * 0.014 + 1.4) * 2.2
-    + cos(bankWx * 0.0026) * 2.8;
-  float shoreN = shorePxY / 70.0;
+  float shorePxY = 22.0
+    + sin(bankWx * 0.0055) * 6.5
+    + sin(bankWx * 0.014 + 1.4) * 2.8
+    + cos(bankWx * 0.0026) * 3.5;
+  float shoreN = shorePxY / max(uResolution.y, 1.0);
   float pxUv = 1.0 / max(uResolution.y, 1.0);
   float alpha = 1.0 - smoothstep(shoreN - 0.5 * pxUv, shoreN + 0.5 * pxUv, uv.y);
 
@@ -296,19 +281,18 @@ fn sampleCloud(uv: vec2<f32>, camX: f32, t: f32, windSpeed: f32, breeze: f32, co
   return smoothstep(edge, edge + 0.30, n) * verticalMask;
 }
 
-fn ridgeHeight(wx: f32, freq: f32, seed: f32) -> f32 {
-  let h1 = sin(wx * freq + seed) * 0.5 + 0.5;
-  let h2 = sin(wx * freq * 2.37 + seed * 1.9) * 0.5 + 0.5;
-  let h3 = valueNoise(vec2<f32>(wx * freq * 4.5, seed));
-  return h1 * 0.54 + h2 * 0.28 + h3 * 0.18;
-}
-
 @fragment
 fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let _src = textureSample(uTexture, uSampler, uvIn);
   let res = skyUniforms.uResolution;
-  let fragPx = uvIn * res.xy;
-  let uv = clamp(fragPx / max(res.xy, vec2<f32>(1.0, 1.0)), vec2<f32>(0.0), vec2<f32>(1.0));
+  // Normalise pooled input UVs to the sky band bounds (see GLSL counterpart).
+  let bandUv = clamp(
+    (uvIn * gfu.uInputSize.xy) / max(gfu.uOutputFrame.zw, vec2<f32>(1.0, 1.0)),
+    vec2<f32>(0.0),
+    vec2<f32>(1.0)
+  );
+  let fragPx = bandUv * res.xy;
+  let uv = bandUv;
   let aspect = res.x / max(res.y, 1.0);
   let camX = res.z;
   let t = res.w;
@@ -379,27 +363,14 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
     }
   }
 
-  let farX = fragPx.x + camX * 0.05;
-  let farY = 0.62 - ridgeHeight(farX, 0.0024, 1.1) * 0.18;
-  let farMask = smoothstep(farY - 0.015, farY + 0.012, uv.y);
-  let farCol = mix(nearRidgeCol, horizonCol, 0.70 + mist * 0.16);
-  sky = mix(sky, farCol, farMask * 0.88);
-
-  let midX = fragPx.x + camX * 0.11;
-  let midTree = (valueNoise(vec2<f32>(midX * 0.09, 2.3)) - 0.5) * 0.028;
-  let midY = 0.72 - ridgeHeight(midX, 0.0042, 4.7) * 0.14 + midTree;
-  let midMask = smoothstep(midY - 0.012, midY + 0.010, uv.y);
-  let midCol = mix(nearRidgeCol, horizonCol, 0.42 + mist * 0.22);
-  sky = mix(sky, midCol, midMask * 0.94);
-
-  // 4b. Curved shoreline alpha edge (matches World.renderHorizonEdge's inked crest):
+  // 4. Curved shoreline alpha edge (matches World.renderHorizonLine's inked crest):
   // opaque sky down to the crest, transparent pond below
   let bankWx = fragPx.x + camX * 0.14;
-  let shorePxY = 60.0
-    + sin(bankWx * 0.0055) * 5.2
-    + sin(bankWx * 0.014 + 1.4) * 2.2
-    + cos(bankWx * 0.0026) * 2.8;
-  let shoreN = shorePxY / 70.0;
+  let shorePxY = 22.0
+    + sin(bankWx * 0.0055) * 6.5
+    + sin(bankWx * 0.014 + 1.4) * 2.8
+    + cos(bankWx * 0.0026) * 3.5;
+  let shoreN = shorePxY / max(res.y, 1.0);
   let pxUv = 1.0 / max(res.y, 1.0);
   let alpha = 1.0 - smoothstep(shoreN - 0.5 * pxUv, shoreN + 0.5 * pxUv, uv.y);
 
@@ -460,8 +431,8 @@ const SKY_PRESETS: Record<TimeOfDay, SkyMoodPreset> = {
 };
 
 /**
- * Dual WebGPU (WGSL) + WebGL2 (GLSL) painterly sky, cloud, and atmospheric ridge shader.
- * Replaces stepped Graphics rectangles, oval clouds, and solid black horizon cutouts.
+ * Dual WebGPU (WGSL) + WebGL2 (GLSL) painterly sky and cloud shader clipped to the curved
+ * horizon crest. Replaces stepped Graphics rectangles and oval clouds.
  */
 export class SkyCanopyFilter extends Filter {
   private mistBlend = 0;

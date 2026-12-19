@@ -66,7 +66,6 @@ void main(void) {
   // Subtle tonal mood tuning derived smoothly from existing vec4 uniforms:
   float waterLuma = dot(uWaterColor.rgb, vec3(0.299, 0.587, 0.114));
   float jadeClarity = clamp((uWaterColor.g - uWaterColor.r) * 2.4, 0.0, 1.0) * smoothstep(0.14, 0.32, waterLuma);
-  float nightMirror = smoothstep(0.26, 0.12, waterLuma);
   float mistCalm = max(smoothstep(0.28, 0.10, uDeepColor.a), mistBlend * 0.85);
 
   // Luminous jade inner clarity wash (broad wet-on-wet translucency)
@@ -80,20 +79,9 @@ void main(void) {
   vec3 causticCol = mix(uSheenColor.rgb, vec3(0.96, 0.90, 0.72), daylight * awakening * 0.32);
   col += causticCol * dapple * uParams.y * dappleWeight * (1.0 + daylight * awakening * 0.35);
 
-  // Soft horizontal moonlight / dawn / dusk reflection band right below upper shoreline
+  // No horizon/sky reflection band on the water: the curved inked horizon line is the only
+  // boundary between the GPU sky band and the pond, so pond pigment stays pure below it.
   vec2 uv = clamp(fragPx / max(uResolution.xy, vec2(1.0)), 0.0, 1.0);
-  float bandDist = abs(uv.y - uParams.z);
-  float bandTightness = mix(24.0, 32.0, nightMirror) * mix(1.0, 0.62, mistCalm);
-  float band = exp(-bandDist * bandDist * bandTightness);
-  float shimmer = 0.66 + 0.34 * sin(worldPos.x * 0.010 + t * 0.82 + sin(worldPos.y * 0.026 - t * 0.44) * 1.05);
-  float mirrorBoost = 1.0 + nightMirror * 0.24;
-  col += uSheenColor.rgb * band * shimmer * uSheenColor.a * 0.46 * mirrorBoost;
-
-  // Reactive sky horizon reflection across upper water surface
-  float skyFade = exp(-uv.y * 2.9);
-  float skyWave = 0.86 + 0.14 * sin(worldPos.x * 0.0045 + t * 0.32 + swell * 1.8);
-  float skyStrength = skyFade * skyWave * (0.14 + daylight * 0.11 + nightMirror * 0.04);
-  col = mix(col, uSkyColor.rgb, clamp(skyStrength, 0.0, 0.36));
 
   // Breeze: wispy horizontal sunlit cloud bands drifting softly across the water
   if (breezeBlend > 0.01) {
@@ -212,7 +200,6 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   // Subtle tonal mood tuning derived smoothly from existing vec4 uniforms:
   let waterLuma = dot(waterUniforms.uWaterColor.rgb, vec3<f32>(0.299, 0.587, 0.114));
   let jadeClarity = clamp((waterUniforms.uWaterColor.g - waterUniforms.uWaterColor.r) * 2.4, 0.0, 1.0) * smoothstep(0.14, 0.32, waterLuma);
-  let nightMirror = smoothstep(0.26, 0.12, waterLuma);
   let mistCalm = max(smoothstep(0.28, 0.10, waterUniforms.uDeepColor.a), mistBlend * 0.85);
 
   // Luminous jade inner clarity wash (broad wet-on-wet translucency)
@@ -226,20 +213,9 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let causticCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.96, 0.90, 0.72), daylight * awakening * 0.32);
   col += causticCol * dapple * waterUniforms.uParams.y * dappleWeight * (1.0 + daylight * awakening * 0.35);
 
-  // Soft horizontal moonlight / dawn / dusk reflection band right below upper shoreline
+  // No horizon/sky reflection band on the water: the curved inked horizon line is the only
+  // boundary between the GPU sky band and the pond, so pond pigment stays pure below it.
   let uv = clamp(fragPx / max(waterUniforms.uResolution.xy, vec2<f32>(1.0, 1.0)), vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0));
-  let bandDist = abs(uv.y - waterUniforms.uParams.z);
-  let bandTightness = mix(24.0, 32.0, nightMirror) * mix(1.0, 0.62, mistCalm);
-  let band = exp(-bandDist * bandDist * bandTightness);
-  let shimmer = 0.66 + 0.34 * sin(worldPos.x * 0.010 + t * 0.82 + sin(worldPos.y * 0.026 - t * 0.44) * 1.05);
-  let mirrorBoost = 1.0 + nightMirror * 0.24;
-  col += waterUniforms.uSheenColor.rgb * band * shimmer * waterUniforms.uSheenColor.a * 0.46 * mirrorBoost;
-
-  // Reactive sky horizon reflection across upper water surface
-  let skyFade = exp(-uv.y * 2.9);
-  let skyWave = 0.86 + 0.14 * sin(worldPos.x * 0.0045 + t * 0.32 + swell * 1.8);
-  let skyStrength = skyFade * skyWave * (0.14 + daylight * 0.11 + nightMirror * 0.04);
-  col = mix(col, waterUniforms.uSkyColor.rgb, clamp(skyStrength, 0.0, 0.36));
 
   // Breeze: wispy horizontal sunlit cloud bands drifting softly across the water
   if (breezeBlend > 0.01) {
@@ -283,8 +259,9 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
 
 /**
  * Lightweight dual WebGPU (WGSL) + WebGL2 (GLSL) animated water surface filter.
- * Renders scrolling swells, subtle caustic interference, sky reflections, daylight ecology,
- * and theme-tuned horizon sheen strictly on a background sprite behind worldRoot.
+ * Renders scrolling swells, subtle caustic interference, daylight ecology, and theme-tuned
+ * watercolor washes strictly on a background sprite behind worldRoot, with no sky-colored
+ * horizon band so the inked horizon line cleanly separates sky and pond.
  */
 export class WaterSurfaceFilter extends Filter {
   private mistBlend = 0;

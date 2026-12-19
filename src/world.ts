@@ -2484,11 +2484,11 @@ export class PondWorld {
   }
 
   /**
-   * Legacy hand-inked horizon line (dark near bank, cream shoreline stroke, water ripple,
-   * and wind-swayed grass tufts). Drawn screen-space above the GPU sky band so the exact
-   * curved playfield edge is preserved; colors follow the live palette.
+   * Legacy hand-inked curved horizon line: a single cream shoreline stroke plus
+   * wind-swayed grass tufts, drawn screen-space on top of the GPU sky band. No bank fill
+   * and no secondary ripple strokes, so sky and pond read as one clean separation.
    */
-  public renderHorizonEdge(
+  public renderHorizonLine(
     nowSec: number,
     camX: number,
     viewW: number,
@@ -2498,54 +2498,27 @@ export class PondWorld {
     const g = this.horizonGfx;
     g.clear();
     const safeW = Math.max(1, viewW);
-    const bankHex = rgbToHex(palette.horizonBank);
     const rimHex = rgbToHex(palette.horizonRim);
     const parallaxX = camX * 0.14;
-    const shoreBaseY = 60;
+    const shoreBaseY = 22;
 
-    // Shoreline crest (identical curve to SkyCanopyFilter's alpha edge) + organic bank height
+    // Shoreline crest (identical curve to SkyCanopyFilter's alpha edge)
     const sampleY = (sx: number): number => {
       const wx = sx + parallaxX;
       return (
         shoreBaseY +
-        Math.sin(wx * 0.0055) * 5.2 +
-        Math.sin(wx * 0.014 + 1.4) * 2.2 +
-        Math.cos(wx * 0.0026) * 2.8
+        Math.sin(wx * 0.0055) * 6.5 +
+        Math.sin(wx * 0.014 + 1.4) * 2.8 +
+        Math.cos(wx * 0.0026) * 3.5
       );
     };
-    const sampleBankTopY = (sx: number): number => {
-      const wx = sx + parallaxX;
-      const ridge =
-        11.5 +
-        Math.sin(wx * 0.0085 + 0.7) * 4.4 +
-        Math.cos(wx * 0.021 + 2.1) * 2.4 +
-        Math.sin(wx * 0.0034) * 2.6;
-      return sampleY(sx) - Math.max(6, ridge);
-    };
 
-    // Dark near bank silhouette
-    g.moveTo(0, sampleBankTopY(0));
-    for (let sx = 24; sx <= safeW + 24; sx += 24) {
-      g.lineTo(sx, sampleBankTopY(sx));
-    }
-    for (let sx = safeW + 24; sx >= 0; sx -= 24) {
-      g.lineTo(sx, sampleY(sx));
-    }
-    g.closePath().fill(bankHex);
-
-    // Crisp cream-white hand-inked shoreline edge
+    // Single crisp cream-white hand-inked shoreline edge (no bank fill)
     g.moveTo(0, sampleY(0));
     for (let sx = 24; sx <= safeW + 24; sx += 24) {
       g.lineTo(sx, sampleY(sx));
     }
     g.stroke({ width: 1.45, color: rimHex, alpha: 0.78 });
-
-    // Subtle soft water ripple right under the distant bank
-    g.moveTo(0, sampleY(0) + 6);
-    for (let sx = 32; sx <= safeW + 32; sx += 32) {
-      g.lineTo(sx, sampleY(sx) + 6 + Math.sin(nowSec * 0.8 + sx * 0.03) * 0.8);
-    }
-    g.stroke({ width: 0.9, color: rgbToHex(palette.waveStroke), alpha: 0.35 });
 
     // Sparse delicate grass tufts along the upper bank (reacting to wind/weather)
     const swayFreq = weather === 'breeze' ? 3.2 : weather === 'rain' ? 2.6 : 1.4;

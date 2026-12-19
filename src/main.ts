@@ -206,8 +206,8 @@ async function bootstrap(): Promise<void> {
 
   // Screen-space theme mist ribbons, GPU sky canopy band & hand-inked horizon line silhouette
   app.stage.addChild(atmosphere.bgLayer);
-  // GPU painterly sky canopy band (70px, the legacy horizon height) drawn above the world and
-  // clipped to the curved shoreline crest; the inked bank line below seals the playfield edge
+  // GPU painterly sky canopy band (legacy 22px horizon height + crest headroom) drawn above
+  // the world and clipped to the curved shoreline; a single inked horizon line sits on that edge
   const skyBackdrop = new Sprite(Texture.WHITE);
   skyBackdrop.filters = [skyFilter];
   app.stage.addChild(skyBackdrop);
@@ -1313,7 +1313,8 @@ async function bootstrap(): Promise<void> {
     app.renderer.background.color = rgbToHex(palette.water);
     waterBackdrop.width = app.screen.width;
     waterBackdrop.height = app.screen.height;
-    const skyHeightPx = 70;
+    // Legacy horizon sits at y = 22 +-12.8px; +3px headroom keeps the crest clip off the band edge.
+    const skyHeightPx = 38;
     skyBackdrop.width = app.screen.width;
     skyBackdrop.height = skyHeightPx;
     hud.updateVignette(
@@ -1576,7 +1577,7 @@ async function bootstrap(): Promise<void> {
 
     const isSlackTide = isSlackTideNow(elapsed);
     const pulseBeatPhase = audio.getPulseBeatPhase();
-    world.renderHorizonEdge(elapsed, unwrappedCamX, app.screen.width, palette, weather);
+    world.renderHorizonLine(elapsed, unwrappedCamX, app.screen.width, palette, weather);
     world.updateAndRender(
       dt,
       elapsed,
