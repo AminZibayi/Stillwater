@@ -7,18 +7,20 @@ import {
   WORLD_MIN_CHUNK_Z,
   getBiomeAt,
   getBiomeAtWorld,
-  getChunkLanternWorldPos,
+  getChunkSignaturePropWorldPos,
   toroidalDistance,
 } from './biomes';
-import { DRIFT_BOTTLE_CATALOG } from './cosmetics';
+import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from './cosmetics';
 import { getChimeCopy } from './i18n';
 import {
   CHIME_TIMBRES,
   MissionController,
+  computeCompassBearing,
   computeCompassGlint,
   evaluateChimeUnlocks,
   getChimeTimbre,
   getDriftBottleSpawnPlan,
+  isFinaleBottleAvailable,
   isWithinSpatialBeaconRange,
 } from './missions';
 import { createDefaultSave } from './persistence';
@@ -66,8 +68,8 @@ describe('Chime Timbres & Unlocks', () => {
   });
 });
 
-describe('Drift-Bottle Spawn Plan, Compass Glint & Spatial Beacon', () => {
-  it('deterministically assigns all 10 drift bottles to canonical matching biome chunks', () => {
+describe('Drift-Bottle Spawn Plan, Compass Bearing & Spatial Beacon', () => {
+  it('deterministically assigns all 10 drift bottles and targets the Signature Prop', () => {
     const planA = getDriftBottleSpawnPlan();
     const planB = getDriftBottleSpawnPlan();
     expect(planA).toEqual(planB);
@@ -93,9 +95,9 @@ describe('Drift-Bottle Spawn Plan, Compass Glint & Spatial Beacon', () => {
       expect(placement.z).toBeGreaterThanOrEqual(placement.cz * CHUNK_SIZE + 200);
       expect(placement.z).toBeLessThanOrEqual((placement.cz + 1) * CHUNK_SIZE - 200);
 
-      const lantern = getChunkLanternWorldPos(placement.cx, placement.cz);
-      expect(placement.targetX).toBe(lantern.x);
-      expect(placement.targetZ).toBe(lantern.z);
+      const sigProp = getChunkSignaturePropWorldPos(placement.cx, placement.cz);
+      expect(placement.targetX).toBe(sigProp.x);
+      expect(placement.targetZ).toBe(sigProp.z);
 
       if (placement.biomeId === 'lantern_cove') {
         expect(toroidalDistance(placement.x, placement.z, 0, 0)).toBeGreaterThanOrEqual(160);
@@ -106,11 +108,16 @@ describe('Drift-Bottle Spawn Plan, Compass Glint & Spatial Beacon', () => {
     expect(seenIds.size).toBe(10);
   });
 
-  it('computes compass glint alignment within 25 deg and wraps seamlessly across +/-WORLD_HALF', () => {
-    const center = computeCompassGlint(0, 0, 0, 500, 0);
-    expect(center.aligned).toBe(true);
-    expect(center.intensity).toBeCloseTo(1, 5);
-    expect(center.dist).toBeCloseTo(500, 5);
+  it('computes toroidal compass bearing and glint alignment across +/-WORLD_HALF', () => {
+    const east = computeCompassBearing(0, 0, 0, 500, 0);
+    expect(east.bearingRad).toBeCloseTo(0, 5);
+    expect(east.aligned).toBe(true);
+    expect(east.intensity).toBeCloseTo(1, 5);
+    expect(east.dist).toBeCloseTo(500, 5);
+
+    const south = computeCompassBearing(0, 0, 0, 0, 400);
+    expect(south.bearingRad).toBeCloseTo(Math.PI / 2, 5);
+    expect(south.aligned).toBe(false);
 
     const edgeInside = computeCompassGlint(0, 0, (20 * Math.PI) / 180, 500, 0);
     expect(edgeInside.aligned).toBe(true);
@@ -122,7 +129,8 @@ describe('Drift-Bottle Spawn Plan, Compass Glint & Spatial Beacon', () => {
     expect(outside.intensity).toBe(0);
 
     // Boat near +WORLD_HALF_X facing east (heading 0) toward target just across -WORLD_HALF_X
-    const wrapped = computeCompassGlint(WORLD_HALF_X - 40, 100, 0, -WORLD_HALF_X + 60, 100);
+    const wrapped = computeCompassBearing(WORLD_HALF_X - 40, 100, 0, -WORLD_HALF_X + 60, 100);
+    expect(wrapped.bearingRad).toBeCloseTo(0, 5);
     expect(wrapped.aligned).toBe(true);
     expect(wrapped.intensity).toBeCloseTo(1, 5);
     expect(wrapped.dist).toBeCloseTo(100, 5);
@@ -136,338 +144,694 @@ describe('Drift-Bottle Spawn Plan, Compass Glint & Spatial Beacon', () => {
   });
 });
 
-describe('MissionController — Spatial Rituals & Drift-Bottle Stories', () => {
-  it('tracks bottle collection, activeBottleId promotion, and stamp/chime progression', () => {
+describe('Strict Bottle-First Gate, Arc Rewards & Finale Availability', () => {
+  it('refuses to complete a bottle that has not been found yet', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+
+    const blocked = controller.completeBottle(save, 'bottle_01_flute');
+    expect(blocked.completedBottles).toEqual([]);
+    expect(blocked.unlockedChimes).toEqual([]);
+    expect(blocked.unlockedTools).toEqual([]);
+    expect(save.bottlesCompleted).toEqual([]);
+    expect(save.journalStamps).toEqual([]);
+  });
+
+  it('tracks bottle collection, promotion, repeat guards, and unlocks Arc I/II tools', () => {
     const controller = new MissionController();
     const save = createDefaultSave();
 
     const first = controller.collectBottle(save, 'bottle_01_flute');
     expect(first).toEqual({ added: true, activeBottleId: 'bottle_01_flute' });
-    expect(save.bottlesFound).toEqual(['bottle_01_flute']);
 
-    // Second collected bottle does not clobber existing activeBottleId
-    const second = controller.collectBottle(save, 'bottle_02_bells');
+    const second = controller.collectBottle(save, 'bottle_06_downstream');
     expect(second).toEqual({ added: true, activeBottleId: 'bottle_01_flute' });
 
-    // Completing active bottle promotes next uncompleted found bottle
     const comp1 = controller.completeBottle(save, 'bottle_01_flute');
     expect(comp1.completedBottles).toEqual(['bottle_01_flute']);
-    expect(save.bottlesCompleted).toEqual(['bottle_01_flute']);
-    expect(save.journalStamps).toEqual(['bottle_01_flute']);
-    expect(save.activeBottleId).toBe('bottle_02_bells');
+    expect(save.activeBottleId).toBe('bottle_06_downstream');
 
-    // Completing final found bottle sets activeBottleId back to null
-    controller.completeBottle(save, 'bottle_02_bells');
-    expect(save.activeBottleId).toBeNull();
-
-    // Collecting an already-completed bottle records discovery without activating it
-    const lateFind = controller.collectBottle(save, 'bottle_03_stones');
-    expect(lateFind.activeBottleId).toBe('bottle_03_stones');
-    controller.completeBottle(save, 'bottle_03_stones');
-    expect(save.unlockedChimes).toContain('bamboo_chime');
-
-    // Re-completing an already-earned bottle never awards the stamp a second time
+    // Re-completing does not re-emit or duplicate stamp
     const repeat = controller.completeBottle(save, 'bottle_01_flute');
     expect(repeat.completedBottles).toEqual([]);
     expect(save.journalStamps.filter((id) => id === 'bottle_01_flute')).toHaveLength(1);
 
-    // Pre-existing stamp in journalStamps does not re-emit completedBottles on sync
-    save.journalStamps.push('bottle_04_curtain');
-    const preStamped = controller.completeBottle(save, 'bottle_04_curtain');
-    expect(preStamped.completedBottles).toEqual([]);
-    expect(save.bottlesCompleted).toContain('bottle_04_curtain');
-    expect(save.journalStamps.filter((id) => id === 'bottle_04_curtain')).toHaveLength(1);
-  });
+    // Finish Arc I -> unlocks portableClock
+    controller.completeBottle(save, 'bottle_06_downstream');
+    controller.collectBottle(save, 'bottle_09_echo');
+    const arc1Done = controller.completeBottle(save, 'bottle_09_echo');
+    expect(arc1Done.unlockedTools).toEqual(['portableClock']);
+    expect(arc1Done.unlockedChimes).toEqual(['bamboo_chime']);
+    expect(save.tools.portableClock).toBe(true);
 
-  it('completes Harmonic Lantern Chain within 60s grace window and bottle_02_bells in Lantern Cove', () => {
-    const controller = new MissionController();
-    const save = createDefaultSave();
-
-    // Duplicated sanctuary does not advance chain; >60s expires chain
-    controller.onSanctuaryLit(save, 'lan:2,0', 'whispering_reeds');
-    controller.onSanctuaryLit(save, 'lan:2,0', 'whispering_reeds');
-    expect(controller.getHarmonicChainCount()).toBe(1);
-
-    controller.advanceTime(61);
-    expect(controller.getHarmonicChainCount()).toBe(0);
-
-    // 3 distinct sanctuaries outside lantern_cove -> ritual only, no bottle_02_bells
-    controller.onSanctuaryLit(save, 'lan:2,0', 'whispering_reeds');
-    controller.advanceTime(25);
-    controller.onSanctuaryLit(save, 'lan:3,0', 'whispering_reeds');
-    controller.advanceTime(25);
-    const nonCoveRes = controller.onSanctuaryLit(save, 'lan:2,-1', 'dragonfly_reach');
-    expect(nonCoveRes.completedRituals).toEqual(['harmonic_lantern_chain']);
-    expect(nonCoveRes.completedBottles).toEqual([]);
-    expect(save.bottlesCompleted).not.toContain('bottle_02_bells');
-
-    // Chain starting or finishing in lantern_cove completes bottle_02_bells
-    controller.onChime(save, {
-      boatX: 340,
-      boatZ: -210,
-      biomeId: 'lantern_cove',
-      sanctuary: { id: 'lan:0,0', x: 340, z: -210, biomeId: 'lantern_cove' },
-    });
-    controller.advanceTime(20);
-    controller.onChime(save, {
-      boatX: 500,
-      boatZ: 1200,
-      biomeId: 'willow_drift',
-      sanctuary: { id: 'lan:0,1', x: 500, z: 1200, biomeId: 'willow_drift' },
-    });
-    controller.advanceTime(20);
-    const coveRes = controller.onChime(save, {
-      boatX: 1100,
-      boatZ: 500,
-      biomeId: 'whispering_reeds',
-      sanctuary: { id: 'lan:1,0', x: 1100, z: 500, biomeId: 'whispering_reeds' },
-    });
-    expect(coveRes.completedBottles).toEqual(['bottle_02_bells']);
-    expect(save.bottlesCompleted).toContain('bottle_02_bells');
-  });
-
-  it('completes Lantern Escort and bottles 03, 06, and 10 within 65u toroidally', () => {
-    const controller = new MissionController();
-    const save = createDefaultSave();
-
-    const tooFar = controller.checkLanternEscort(
-      save,
-      [{ x: 100, z: 100 }],
-      [{ type: 'offering_rock', x: 170, z: 100, biomeId: 'mossy_shallows' }],
-    );
-    expect(tooFar.completedRituals).toEqual([]);
-
-    // Toroidal wrap across +/-WORLD_HALF_X
-    const res03 = controller.checkLanternEscort(
-      save,
-      [{ x: WORLD_HALF_X - 20, z: 400 }],
-      [{ type: 'offering_rock', x: -WORLD_HALF_X + 30, z: 400, biomeId: 'mossy_shallows' }],
-    );
-    expect(res03.completedRituals).toEqual(['lantern_escort']);
-    expect(res03.completedBottles).toEqual(['bottle_03_stones']);
-
-    const res06 = controller.checkLanternEscort(
-      save,
-      [{ x: 2400, z: 2200 }],
-      [{ type: 'bell_buoy', x: 2440, z: 2230, biomeId: 'silver_bend' }],
-    );
-    expect(res06.completedBottles).toEqual(['bottle_06_downstream']);
-
-    const res10 = controller.step(
-      save,
-      {
-        boatX: -3200,
-        boatZ: -3200,
-        speed: 12,
-        biomeId: 'cattail_hollow',
-        wishLanterns: [{ x: -3150, z: -3150 }],
-        signatureProp: {
-          type: 'hollow_stump',
-          x: -3190,
-          z: -3160,
-          biomeId: 'cattail_hollow',
-        },
-      },
-      0.5,
-    );
-    expect(res10.completedBottles).toEqual(['bottle_10_nest']);
-  });
-
-  it('awakens Lotus Basin buds 0..5 on chime within 155u and completes lotus_awakening + bottle_05_sunrise', () => {
-    const controller = new MissionController();
-    const save = createDefaultSave();
-    const altar = {
-      type: 'giant_lotus_altar' as const,
-      x: 400,
-      z: -1500,
-      biomeId: 'lotus_basin' as const,
-      chunkKey: '0,-2',
-    };
-
-    const outOfRange = controller.onChime(save, {
-      boatX: 400,
-      boatZ: -1300,
-      biomeId: 'lotus_basin',
-      signatureProp: altar,
-    });
-    expect(outOfRange.awakenedBuds).toBe(0);
-    expect(outOfRange.lotusProgressed).toBe(false);
-
-    for (let i = 1; i <= 4; i++) {
-      const stepRes = controller.onChime(save, {
-        boatX: 450,
-        boatZ: -1540,
-        biomeId: 'lotus_basin',
-        signatureProp: altar,
-      });
-      expect(stepRes.awakenedBuds).toBe(i);
-      expect(stepRes.lotusProgressed).toBe(true);
-      expect(stepRes.completedRituals).toEqual([]);
+    // Finish Arc II -> unlocks portableWeatherGlass
+    for (const id of ARC_BOTTLE_IDS.arc_2) {
+      controller.collectBottle(save, id);
     }
-
-    const bloomRes = controller.onChime(save, {
-      boatX: 420,
-      boatZ: -1520,
-      biomeId: 'lotus_basin',
-      signatureProp: altar,
-    });
-    expect(bloomRes.awakenedBuds).toBe(5);
-    expect(bloomRes.completedRituals).toEqual(['lotus_awakening']);
-    expect(bloomRes.completedBottles).toEqual(['bottle_05_sunrise']);
-
-    // Subsequent chimes stay capped at 5
-    const afterRes = controller.onChime(save, {
-      boatX: 420,
-      boatZ: -1520,
-      biomeId: 'lotus_basin',
-      signatureProp: altar,
-    });
-    expect(afterRes.awakenedBuds).toBe(5);
-    expect(afterRes.lotusProgressed).toBe(false);
+    controller.completeBottle(save, 'bottle_03_stones');
+    controller.completeBottle(save, 'bottle_10_nest');
+    const arc2Done = controller.completeBottle(save, 'bottle_04_curtain');
+    expect(arc2Done.unlockedTools).toEqual(['portableWeatherGlass']);
+    expect(arc2Done.unlockedChimes).toEqual(['singing_bowl']);
+    expect(save.tools.portableWeatherGlass).toBe(true);
   });
 
-  it('completes Silent Oar (4.5s) and bottle_07_watcher (3.0s) while resetting on speed, motor, or frog leaps', () => {
+  it('gates Finale bottle availability on all 9 vignette bottles AND boathouseRestored', () => {
+    const save = createDefaultSave();
+    expect(isFinaleBottleAvailable(save)).toBe(false);
+
+    save.bottlesCompleted.push(
+      ...ARC_BOTTLE_IDS.arc_1,
+      ...ARC_BOTTLE_IDS.arc_2,
+      ...ARC_BOTTLE_IDS.arc_3,
+    );
+    expect(isFinaleBottleAvailable(save)).toBe(false);
+
+    save.boathouseRestored = true;
+    expect(isFinaleBottleAvailable(save)).toBe(true);
+
+    // Missing even one vignette bottle blocks finale
+    save.bottlesCompleted.pop();
+    expect(isFinaleBottleAvailable(save)).toBe(false);
+  });
+});
+
+describe('All 10 Multi-Step Stamps', () => {
+  it('Stamp 01 (bottle_01_flute): brushes posts 0->1->2 then chimes within 6s window', () => {
     const controller = new MissionController();
     const save = createDefaultSave();
-    const boardwalk = {
-      type: 'ruined_boardwalk' as const,
-      x: -2200,
-      z: 2200,
-      biomeId: 'quiet_marsh' as const,
-    };
+    controller.collectBottle(save, 'bottle_01_flute');
 
-    // Build up 2.5s then startle a frog -> resets timers
-    controller.step(
-      save,
-      {
-        boatX: -2150,
-        boatZ: 2200,
-        speed: 12,
-        motorActive: false,
-        biomeId: 'quiet_marsh',
-        signatureProp: boardwalk,
-      },
-      2.5,
-    );
-    controller.step(
-      save,
-      {
-        boatX: -2150,
-        boatZ: 2200,
-        speed: 12,
-        motorActive: false,
-        biomeId: 'quiet_marsh',
-        frogLeaped: true,
-        signatureProp: boardwalk,
-      },
-      0.5,
-    );
-    expect(save.bottlesCompleted).not.toContain('bottle_07_watcher');
+    // Out-of-order brush resets gently
+    controller.onReedPostBrushed(save, 1);
+    expect(controller.getReedPostStage()).toBe(0);
 
-    // Motor on resets and does not accumulate
-    controller.step(
-      save,
-      {
-        boatX: -2150,
-        boatZ: 2200,
-        speed: 12,
-        motorActive: true,
-        biomeId: 'quiet_marsh',
-        signatureProp: boardwalk,
-      },
-      5.0,
-    );
-    expect(save.completedRituals).not.toContain('silent_oar');
+    // Ascending order opens 6s harmonic tail window
+    expect(controller.onReedPostBrushed(save, 0).progressEvent?.count).toBe(1);
+    expect(controller.onReedPostBrushed(save, 1).progressEvent?.count).toBe(2);
+    expect(controller.onReedPostBrushed(save, 2).progressEvent?.count).toBe(3);
+    expect(controller.getReedHarmonicWindowSec()).toBeCloseTo(6.0, 5);
 
-    // Calm glide for 3.0s near boardwalk completes bottle_07_watcher
-    const watchRes = controller.step(
-      save,
-      {
-        boatX: -2150,
-        boatZ: 2200,
-        speed: 14,
-        motorActive: false,
-        biomeId: 'quiet_marsh',
-        signatureProp: boardwalk,
-      },
-      3.0,
-    );
-    expect(watchRes.completedBottles).toEqual(['bottle_07_watcher']);
-    expect(save.completedRituals).not.toContain('silent_oar');
+    // Letting window expire resets gently
+    controller.advanceTime(6.1);
+    expect(controller.getReedHarmonicWindowSec()).toBe(0);
+    const lateChime = controller.onChime(save, {
+      boatX: 100,
+      boatZ: 100,
+      biomeId: 'whispering_reeds',
+    });
+    expect(lateChime.completedBottles).toEqual([]);
 
-    // Another 1.5s completes silent_oar (4.5s total)
-    const oarRes = controller.step(
-      save,
-      {
-        boatX: -2150,
-        boatZ: 2200,
-        speed: 14,
-        motorActive: false,
-        biomeId: 'quiet_marsh',
-        signatureProp: boardwalk,
-      },
-      1.5,
-    );
-    expect(oarRes.completedRituals).toEqual(['silent_oar']);
+    // Re-brush and chime inside window seals bottle_01_flute
+    controller.onReedPostBrushed(save, 0);
+    controller.onReedPostBrushed(save, 1);
+    controller.onReedPostBrushed(save, 2);
+    controller.advanceTime(2.5);
+    const res = controller.onChime(save, {
+      boatX: 100,
+      boatZ: 100,
+      biomeId: 'whispering_reeds',
+    });
+    expect(res.completedBottles).toEqual(['bottle_01_flute']);
   });
 
-  it('completes Stillness Encounters, bottle_04_curtain, bottle_08_cairn, bottle_01_flute, and bottle_09_echo', () => {
+  it('Stamp 02 (bottle_06_downstream): chimes 2 distinct Silver Bend bell buoys on open 4th beat while drifting', () => {
     const controller = new MissionController();
     const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_06_downstream');
 
-    // Stillness without matching prop completes only the ritual
-    const plainStill = controller.onStillnessEncounter(save, 'willow_drift', null);
-    expect(plainStill.completedRituals).toEqual(['stillness_encounter']);
-    expect(plainStill.completedBottles).toEqual([]);
-
-    const willowStill = controller.onStillnessEncounter(save, 'willow_drift', 'willow_canopy');
-    expect(willowStill.completedBottles).toEqual(['bottle_04_curtain']);
-
-    const cairnStill = controller.onStillnessEncounter(save, 'dragonfly_reach', 'sun_cairn');
-    expect(cairnStill.completedBottles).toEqual(['bottle_08_cairn']);
-
-    // Whispering Reeds Flute (speed < 40, <= 150u of wind_chime_post for 2.5s)
-    const chimePost = {
-      type: 'wind_chime_post' as const,
-      x: 2200,
-      z: 200,
-      biomeId: 'whispering_reeds' as const,
+    const buoyA = {
+      type: 'bell_buoy' as const,
+      x: 2000,
+      z: 2000,
+      biomeId: 'silver_bend' as const,
+      chunkKey: '2,2',
     };
-    controller.step(
-      save,
-      { boatX: 2250, boatZ: 200, speed: 45, biomeId: 'whispering_reeds', signatureProp: chimePost },
-      3.0,
-    );
-    expect(save.bottlesCompleted).not.toContain('bottle_01_flute');
+    const buoyB = {
+      type: 'bell_buoy' as const,
+      x: 2940,
+      z: 2000,
+      biomeId: 'silver_bend' as const,
+      chunkKey: '3,2',
+    };
 
-    const fluteRes = controller.step(
-      save,
-      { boatX: 2280, boatZ: 200, speed: 22, biomeId: 'whispering_reeds', signatureProp: chimePost },
-      2.5,
-    );
-    expect(fluteRes.completedBottles).toEqual(['bottle_01_flute']);
+    // Wrong beat phase ignored
+    controller.onChime(save, {
+      boatX: 2050,
+      boatZ: 2000,
+      biomeId: 'silver_bend',
+      driftingWithCurrent: true,
+      pulseBeatPhase: 1.2,
+      signatureProp: buoyA,
+    });
+    expect(controller.getAnsweredBuoyCount()).toBe(0);
 
-    // Moonlit Inlet Echo (chime <= 130u of mirror_torii)
+    // Not drifting ignored
+    controller.onChime(save, {
+      boatX: 2050,
+      boatZ: 2000,
+      biomeId: 'silver_bend',
+      driftingWithCurrent: false,
+      pulseBeatPhase: 3.1,
+      signatureProp: buoyA,
+    });
+    expect(controller.getAnsweredBuoyCount()).toBe(0);
+
+    // Buoy A answered on open 4th beat (deduped on repeat)
+    const r1 = controller.onChime(save, {
+      boatX: 2050,
+      boatZ: 2000,
+      biomeId: 'silver_bend',
+      driftingWithCurrent: true,
+      pulseBeatPhase: 3.1,
+      signatureProp: buoyA,
+    });
+    expect(r1.progressEvent).toEqual({ kind: 'bell_buoy', count: 1, total: 2 });
+    controller.onChime(save, {
+      boatX: 2050,
+      boatZ: 2000,
+      biomeId: 'silver_bend',
+      driftingWithCurrent: true,
+      pulseBeatPhase: 0.2,
+      signatureProp: buoyA,
+    });
+    expect(controller.getAnsweredBuoyCount()).toBe(1);
+
+    // Buoy B seals bottle_06_downstream
+    const r2 = controller.onChime(save, {
+      boatX: 2990,
+      boatZ: 2000,
+      biomeId: 'silver_bend',
+      driftingWithCurrent: true,
+      pulseBeatPhase: 0.1,
+      signatureProp: buoyB,
+    });
+    expect(r2.completedBottles).toEqual(['bottle_06_downstream']);
+  });
+
+  it('Stamp 03 (bottle_09_echo): mirror_torii requires midnight+still+slack tide and bamboo_chime', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_09_echo');
+
     const torii = {
       type: 'mirror_torii' as const,
       x: -2200,
       z: -2200,
       biomeId: 'moonlit_inlet' as const,
     };
-    const farEcho = controller.onChime(save, {
-      boatX: -2050,
-      boatZ: -2200,
-      biomeId: 'moonlit_inlet',
-      signatureProp: torii,
-    });
-    expect(farEcho.completedBottles).toEqual([]);
 
-    const echoRes = controller.onChime(save, {
+    // Wrong chime gives hintKey
+    const hintRes = controller.onChime(save, {
       boatX: -2110,
       boatZ: -2200,
       biomeId: 'moonlit_inlet',
+      time: 'midnight',
+      weather: 'still',
+      isSlackTide: true,
       signatureProp: torii,
     });
-    expect(echoRes.completedBottles).toEqual(['bottle_09_echo']);
+    expect(hintRes.completedBottles).toEqual([]);
+    expect(hintRes.hintKey).toBe('hud_torii_needs_bamboo');
+
+    // Wrong time/weather does not complete
+    save.equippedChime = 'bamboo_chime';
+    const dawnRes = controller.onChime(save, {
+      boatX: -2110,
+      boatZ: -2200,
+      biomeId: 'moonlit_inlet',
+      time: 'dawn',
+      weather: 'still',
+      isSlackTide: true,
+      signatureProp: torii,
+    });
+    expect(dawnRes.completedBottles).toEqual([]);
+
+    // Correct conditions seal bottle_09_echo
+    const okRes = controller.onChime(save, {
+      boatX: -2110,
+      boatZ: -2200,
+      biomeId: 'moonlit_inlet',
+      time: 'midnight',
+      weather: 'still',
+      isSlackTide: true,
+      signatureProp: torii,
+    });
+    expect(okRes.completedBottles).toEqual(['bottle_09_echo']);
+  });
+
+  it('Stamp 04 (bottle_03_stones): upstream lantern drifts <=72u to offering_rock while boat >=80u away', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_03_stones');
+
+    const rock = {
+      type: 'offering_rock' as const,
+      x: -WORLD_HALF_X + 30,
+      z: 400,
+      biomeId: 'mossy_shallows' as const,
+    };
+
+    // Boat too close blocks completion
+    const closeBoat = controller.checkLanternEscort(
+      save,
+      [{ x: -WORLD_HALF_X + 40, z: 400, releasedDistFromRock: 120 }],
+      [rock],
+      { boatX: -WORLD_HALF_X + 80, boatZ: 400 },
+    );
+    expect(closeBoat.completedBottles).toEqual([]);
+
+    // Lantern not upstream-qualified blocks completion
+    const notUpstream = controller.checkLanternEscort(
+      save,
+      [{ x: -WORLD_HALF_X + 40, z: 400, releasedDistFromRock: 60 }],
+      [rock],
+      { boatX: -WORLD_HALF_X + 150, boatZ: 400 },
+    );
+    expect(notUpstream.completedBottles).toEqual([]);
+
+    // Toroidal wrap across +/-WORLD_HALF_X succeeds
+    const ok = controller.checkLanternEscort(
+      save,
+      [{ x: WORLD_HALF_X - 20, z: 400, releasedDistFromRock: 110 }],
+      [rock],
+      { boatX: -WORLD_HALF_X + 160, boatZ: 400 },
+    );
+    expect(ok.completedBottles).toEqual(['bottle_03_stones']);
+  });
+
+  it('Stamp 05 (bottle_10_nest): delivers 2 distinct untouched wish lanterns to hollow_stump in breeze', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_10_nest');
+
+    const stump = {
+      type: 'hollow_stump' as const,
+      x: -3190,
+      z: -3160,
+      biomeId: 'cattail_hollow' as const,
+    };
+
+    // Still weather does not count
+    controller.checkLanternEscort(save, [{ id: 'l1', x: -3160, z: -3160 }], [stump], {
+      weather: 'still',
+    });
+    expect(controller.getDeliveredStumpLanternCount()).toBe(0);
+
+    // Hull-touched lantern ignored
+    controller.checkLanternEscort(
+      save,
+      [{ id: 'l1', x: -3160, z: -3160, hullTouched: true }],
+      [stump],
+      { weather: 'breeze' },
+    );
+    expect(controller.getDeliveredStumpLanternCount()).toBe(0);
+
+    // 1st valid lantern (repeated id dedupes)
+    const r1 = controller.checkLanternEscort(save, [{ id: 'l1', x: -3160, z: -3160 }], [stump], {
+      weather: 'breeze',
+    });
+    expect(r1.progressEvent).toEqual({ kind: 'hollow_stump', count: 1, total: 2 });
+    controller.checkLanternEscort(save, [{ id: 'l1', x: -3155, z: -3160 }], [stump], {
+      weather: 'breeze',
+    });
+    expect(controller.getDeliveredStumpLanternCount()).toBe(1);
+
+    // 2nd distinct lantern seals bottle_10_nest
+    const r2 = controller.checkLanternEscort(save, [{ id: 'l2', x: -3160, z: -3140 }], [stump], {
+      weather: 'breeze',
+    });
+    expect(r2.completedBottles).toEqual(['bottle_10_nest']);
+  });
+
+  it('Stamp 06 (bottle_04_curtain): orbits willow_canopy in rain beside lantern with shipped oars', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_04_curtain');
+
+    const canopy = {
+      type: 'willow_canopy' as const,
+      x: 500,
+      z: 1200,
+      biomeId: 'willow_drift' as const,
+    };
+    const lantern = { x: 560, z: 1200 };
+
+    // Orbit around canopy in 12 steps totaling ~1.9 * PI
+    let completed: string[] = [];
+    for (let i = 0; i <= 12; i++) {
+      const angle = (i / 12) * Math.PI * 1.95;
+      const res = controller.step(
+        save,
+        {
+          boatX: canopy.x + Math.cos(angle) * 100,
+          boatZ: canopy.z + Math.sin(angle) * 100,
+          speed: 12,
+          motorActive: false,
+          steeringActive: false,
+          biomeId: 'willow_drift',
+          weather: 'rain',
+          signatureProp: canopy,
+          wishLanterns: [lantern],
+        },
+        0.2,
+      );
+      if (res.completedBottles.length > 0) completed = res.completedBottles;
+    }
+
+    expect(completed).toEqual(['bottle_04_curtain']);
+  });
+
+  it('Stamp 07 (bottle_07_watcher): passes 3 boardwalk spans in skiff without flushing heron', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_07_watcher');
+
+    // Wrong craft resets
+    controller.onBoardwalkSpanPassed(save, 0, { activeCraft: 'quiet_launch', speed: 10 });
+    expect(controller.getBoardwalkSpanStage()).toBe(0);
+
+    // Progress 0 -> 1 then flush resets gently
+    controller.onBoardwalkSpanPassed(save, 0, { activeCraft: 'skiff', speed: 10 });
+    expect(controller.getBoardwalkSpanStage()).toBe(1);
+    controller.onBoardwalkSpanPassed(save, 1, {
+      activeCraft: 'skiff',
+      speed: 10,
+      heronWatching: true,
+    });
+    expect(controller.getBoardwalkSpanStage()).toBe(0);
+
+    // Clear all 3 spans gently
+    controller.onBoardwalkSpanPassed(save, 0, { activeCraft: 'skiff', speed: 10 });
+    controller.onBoardwalkSpanPassed(save, 1, { activeCraft: 'skiff', speed: 12 });
+    const done = controller.onBoardwalkSpanPassed(save, 2, { activeCraft: 'skiff', speed: 11 });
+    expect(done.completedBottles).toEqual(['bottle_07_watcher']);
+  });
+
+  it('Stamp 08 (bottle_08_cairn): perches dragonfly in jade stillness and ferries smoothly to cluster', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_08_cairn');
+
+    const cairn = {
+      type: 'sun_cairn' as const,
+      x: 1000,
+      z: -1000,
+      biomeId: 'dragonfly_reach' as const,
+    };
+    const targetCluster = { x: 1400, z: -1000 };
+
+    // Rest 2.2s in jade near cairn -> perches dragonfly
+    controller.step(
+      save,
+      {
+        boatX: 1080,
+        boatZ: -1000,
+        speed: 4,
+        biomeId: 'dragonfly_reach',
+        time: 'jade',
+        signatureProp: cairn,
+        targetLilyCluster: targetCluster,
+      },
+      2.2,
+    );
+    expect(controller.isBowDragonflyPerched()).toBe(true);
+
+    // Sharp turn gently releases dragonfly
+    controller.step(
+      save,
+      {
+        boatX: 1200,
+        boatZ: -1000,
+        speed: 20,
+        turnRate: 2.0,
+        biomeId: 'dragonfly_reach',
+        time: 'jade',
+        signatureProp: cairn,
+        targetLilyCluster: targetCluster,
+      },
+      0.2,
+    );
+    expect(controller.isBowDragonflyPerched()).toBe(false);
+
+    // Re-perch and ferry smoothly to target cluster
+    controller.step(
+      save,
+      {
+        boatX: 1080,
+        boatZ: -1000,
+        speed: 2,
+        biomeId: 'dragonfly_reach',
+        time: 'jade',
+        signatureProp: cairn,
+        targetLilyCluster: targetCluster,
+      },
+      2.2,
+    );
+    expect(controller.isBowDragonflyPerched()).toBe(true);
+
+    const delivered = controller.step(
+      save,
+      {
+        boatX: 1360,
+        boatZ: -1000,
+        speed: 35,
+        turnRate: 0.4,
+        motorActive: false,
+        biomeId: 'dragonfly_reach',
+        time: 'jade',
+        signatureProp: cairn,
+        targetLilyCluster: targetCluster,
+      },
+      0.5,
+    );
+    expect(delivered.completedBottles).toEqual(['bottle_08_cairn']);
+    expect(controller.isBowDragonflyPerched()).toBe(false);
+  });
+
+  it('Stamp 09 (bottle_05_sunrise): chimes 3 equilateral corners at dawn+(still|mist) then glides into center', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_05_sunrise');
+
+    const altar = {
+      type: 'giant_lotus_altar' as const,
+      x: 400,
+      z: -1500,
+      biomeId: 'lotus_basin' as const,
+    };
+
+    controller.onChime(save, {
+      boatX: 500,
+      boatZ: -1500,
+      biomeId: 'lotus_basin',
+      time: 'dawn',
+      weather: 'mist',
+      chimeCornerIndex: 0,
+      signatureProp: altar,
+    });
+    controller.onChime(save, {
+      boatX: 350,
+      boatZ: -1400,
+      biomeId: 'lotus_basin',
+      time: 'dawn',
+      weather: 'still',
+      chimeCornerIndex: 1,
+      signatureProp: altar,
+    });
+    controller.onChime(save, {
+      boatX: 350,
+      boatZ: -1600,
+      biomeId: 'lotus_basin',
+      time: 'dawn',
+      weather: 'still',
+      chimeCornerIndex: 2,
+      signatureProp: altar,
+    });
+    expect(controller.getLotusTriangleLit()).toEqual([true, true, true]);
+
+    const res = controller.step(
+      save,
+      {
+        boatX: 430,
+        boatZ: -1500,
+        speed: 12,
+        biomeId: 'lotus_basin',
+        time: 'dawn',
+        weather: 'still',
+        signatureProp: altar,
+      },
+      0.5,
+    );
+    expect(res.completedBottles).toEqual(['bottle_05_sunrise']);
+  });
+
+  it('Stamp 10 Finale (bottle_02_bells): 3 lit plinths + midnight+still chime within 95u of center', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_02_bells');
+
+    controller.onFinalePlinthLit(0);
+    controller.onFinalePlinthLit(1);
+    const notYet = controller.onChime(save, {
+      boatX: 0,
+      boatZ: 0,
+      biomeId: 'lantern_cove',
+      time: 'midnight',
+      weather: 'still',
+      finaleCenter: { x: 0, z: 0 },
+    });
+    expect(notYet.completedBottles).toEqual([]);
+
+    controller.onFinalePlinthLit(2);
+    expect(controller.getLitFinalePlinthCount()).toBe(3);
+
+    const tooFar = controller.onChime(save, {
+      boatX: 120,
+      boatZ: 0,
+      biomeId: 'lantern_cove',
+      time: 'midnight',
+      weather: 'still',
+      finaleCenter: { x: 0, z: 0 },
+    });
+    expect(tooFar.completedBottles).toEqual([]);
+
+    const ok = controller.onChime(save, {
+      boatX: 40,
+      boatZ: 0,
+      biomeId: 'lantern_cove',
+      time: 'midnight',
+      weather: 'still',
+      finaleCenter: { x: 0, z: 0 },
+    });
+    expect(ok.completedBottles).toEqual(['bottle_02_bells']);
+  });
+});
+
+describe('All 5 Non-Overlapping Pond Arts', () => {
+  it('completes silent_oar after >=4.5s hands-free momentum glide (6 <= speed < 35)', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+
+    // Steering breaks silent_oar
+    controller.step(
+      save,
+      { boatX: 0, boatZ: 0, speed: 15, steeringActive: true, biomeId: 'lantern_cove' },
+      5.0,
+    );
+    expect(save.completedRituals).toEqual([]);
+
+    // Hands-free momentum glide completes it
+    const res = controller.step(
+      save,
+      {
+        boatX: 0,
+        boatZ: 0,
+        speed: 15,
+        steeringActive: false,
+        motorActive: false,
+        biomeId: 'lantern_cove',
+      },
+      4.5,
+    );
+    expect(res.completedRituals).toEqual(['silent_oar']);
+  });
+
+  it('completes stillness_encounter without completing any Stamp', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_04_curtain');
+
+    const res = controller.onStillnessEncounter(save);
+    expect(res.completedRituals).toEqual(['stillness_encounter']);
+    expect(res.completedBottles).toEqual([]);
+    expect(save.bottlesCompleted).toEqual([]);
+  });
+
+  it('completes lotus_awakening on wild closed lotus bloom and persists altarId', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+
+    const res = controller.onWildLotusBloomed(save, 'altar:1,-2');
+    expect(res.completedRituals).toEqual(['lotus_awakening']);
+    expect(save.bloomedLotusAltars).toEqual(['altar:1,-2']);
+    expect(res.completedBottles).toEqual([]);
+  });
+
+  it('completes harmonic_lantern_chain for 3 spaced wish lanterns (60..240u) in current >= 5', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+
+    // Too calm current does not trigger
+    controller.step(
+      save,
+      {
+        boatX: 0,
+        boatZ: 0,
+        speed: 10,
+        currentSpeed: 2,
+        biomeId: 'silver_bend',
+        wishLanterns: [
+          { id: 'a', x: 0, z: 0 },
+          { id: 'b', x: 100, z: 0 },
+          { id: 'c', x: 220, z: 0 },
+        ],
+      },
+      0.5,
+    );
+    expect(save.completedRituals).toEqual([]);
+
+    const res = controller.step(
+      save,
+      {
+        boatX: 0,
+        boatZ: 0,
+        speed: 10,
+        currentSpeed: 6,
+        biomeId: 'silver_bend',
+        wishLanterns: [
+          { id: 'a', x: 0, z: 0 },
+          { id: 'b', x: 100, z: 0 },
+          { id: 'c', x: 220, z: 0 },
+        ],
+      },
+      0.5,
+    );
+    expect(res.completedRituals).toEqual(['harmonic_lantern_chain']);
+  });
+
+  it('completes current_dance after >=5.0s hands-free in current >= 8', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+
+    controller.step(
+      save,
+      {
+        boatX: 0,
+        boatZ: 0,
+        speed: 12,
+        currentSpeed: 9,
+        steeringActive: false,
+        motorActive: false,
+        biomeId: 'silver_bend',
+      },
+      4.9,
+    );
+    expect(save.completedRituals).not.toContain('current_dance');
+
+    const res = controller.step(
+      save,
+      {
+        boatX: 0,
+        boatZ: 0,
+        speed: 12,
+        currentSpeed: 9,
+        steeringActive: false,
+        motorActive: false,
+        biomeId: 'silver_bend',
+      },
+      0.1,
+    );
+    expect(res.completedRituals).toEqual(['current_dance']);
   });
 });

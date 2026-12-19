@@ -2,10 +2,11 @@ export const ISO_SQUASH = 0.58;
 export const CHUNK_SIZE = 940;
 
 export type TimeOfDay = 'midnight' | 'dawn' | 'jade' | 'dusk';
-export type WeatherMode = 'calm' | 'rain' | 'fireflies';
+export type WeatherMode = 'still' | 'breeze' | 'mist' | 'rain';
 export type RGB = [number, number, number];
 
-export const TIME_ORDER: TimeOfDay[] = ['midnight', 'dawn', 'jade', 'dusk'];
+export const TIME_ORDER: TimeOfDay[] = ['dawn', 'jade', 'dusk', 'midnight'];
+export const WEATHER_ORDER: WeatherMode[] = ['still', 'breeze', 'mist', 'rain'];
 
 export interface PondPalette {
   name: string;
@@ -36,6 +37,9 @@ export interface PondPalette {
   bank: RGB;
   bankMoss: RGB;
   bankRim: RGB;
+  skyTop: RGB;
+  skyHorizon: RGB;
+  cloudTint: RGB;
 }
 
 export interface WaterShaderParams {
@@ -98,6 +102,9 @@ export const THEMES: Record<TimeOfDay, PondPalette> = {
     bank: [20, 28, 32],
     bankMoss: [50, 70, 56],
     bankRim: [220, 216, 204],
+    skyTop: [10, 15, 26],
+    skyHorizon: [28, 44, 66],
+    cloudTint: [110, 132, 158],
   },
   dawn: {
     name: 'Misty Dawn',
@@ -128,17 +135,20 @@ export const THEMES: Record<TimeOfDay, PondPalette> = {
     bank: [32, 42, 48],
     bankMoss: [68, 92, 74],
     bankRim: [234, 230, 220],
+    skyTop: [54, 64, 86],
+    skyHorizon: [224, 156, 134],
+    cloudTint: [244, 198, 178],
   },
   jade: {
     name: 'Jade Shallows',
-    water: [20, 39, 41],
-    horizonBank: [10, 21, 22],
-    horizonRim: [222, 228, 216],
-    patchLight: [27, 51, 53],
-    patchDark: [14, 29, 31],
-    waveStroke: [64, 106, 104],
-    ripple: [82, 128, 124],
-    wake: [114, 166, 160],
+    water: [34, 72, 74],
+    horizonBank: [22, 46, 44],
+    horizonRim: [224, 240, 230],
+    patchLight: [44, 90, 92],
+    patchDark: [22, 52, 56],
+    waveStroke: [92, 146, 142],
+    ripple: [112, 166, 160],
+    wake: [152, 204, 198],
     lily: [98, 136, 90],
     lilyHi: [128, 166, 114],
     lilyDark: [62, 92, 60],
@@ -158,6 +168,9 @@ export const THEMES: Record<TimeOfDay, PondPalette> = {
     bank: [18, 34, 33],
     bankMoss: [50, 82, 62],
     bankRim: [220, 226, 214],
+    skyTop: [78, 146, 178],
+    skyHorizon: [166, 214, 206],
+    cloudTint: [236, 246, 242],
   },
   dusk: {
     name: 'Amber Dusk',
@@ -188,6 +201,9 @@ export const THEMES: Record<TimeOfDay, PondPalette> = {
     bank: [28, 26, 34],
     bankMoss: [60, 68, 52],
     bankRim: [228, 214, 200],
+    skyTop: [36, 30, 54],
+    skyHorizon: [216, 126, 82],
+    cloudTint: [232, 162, 124],
   },
 };
 
@@ -211,9 +227,9 @@ const BASE_WATER_PARAMS: Record<TimeOfDay, WaterShaderParams> = {
   jade: {
     waveSpeed: 0.34,
     waveScale: 1.42,
-    causticStrength: 0.17,
-    sheenIntensity: 0.16,
-    sheenColor: [148, 226, 214],
+    causticStrength: 0.24,
+    sheenIntensity: 0.28,
+    sheenColor: [188, 240, 224],
     horizonBandY: 0.1,
   },
   dusk: {
@@ -349,6 +365,19 @@ export function lerpRgb(a: RGB, b: RGB, t: number): RGB {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
+export function getDaylightFactor(time: TimeOfDay): number {
+  switch (time) {
+    case 'jade':
+      return 1.0;
+    case 'dawn':
+      return 0.55;
+    case 'dusk':
+      return 0.2;
+    case 'midnight':
+      return 0.0;
+  }
+}
+
 export function clonePalette(p: PondPalette): PondPalette {
   return {
     name: p.name,
@@ -379,6 +408,9 @@ export function clonePalette(p: PondPalette): PondPalette {
     bank: [...p.bank],
     bankMoss: [...p.bankMoss],
     bankRim: [...p.bankRim],
+    skyTop: [...p.skyTop],
+    skyHorizon: [...p.skyHorizon],
+    cloudTint: [...p.cloudTint],
   };
 }
 
@@ -411,6 +443,9 @@ export function blendPalette(cur: PondPalette, target: PondPalette, t: number): 
   cur.bank = lerpRgb(cur.bank, target.bank, t);
   cur.bankMoss = lerpRgb(cur.bankMoss, target.bankMoss, t);
   cur.bankRim = lerpRgb(cur.bankRim, target.bankRim, t);
+  cur.skyTop = lerpRgb(cur.skyTop, target.skyTop, t);
+  cur.skyHorizon = lerpRgb(cur.skyHorizon, target.skyHorizon, t);
+  cur.cloudTint = lerpRgb(cur.cloudTint, target.cloudTint, t);
 }
 
 export function worldToIso(wx: number, wz: number): { x: number; y: number } {

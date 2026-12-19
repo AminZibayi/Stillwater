@@ -7,20 +7,25 @@ import {
   WORLD_MIN_CHUNK_X,
   WORLD_MIN_CHUNK_Z,
   getBiomeAt,
-  getChunkLanternWorldPos,
+  getChunkSignaturePropWorldPos,
   toroidalDeltaX,
   toroidalDeltaZ,
   toroidalDistance,
   wrapChunkX,
   wrapChunkZ,
 } from './biomes';
-import { DRIFT_BOTTLE_CATALOG } from './cosmetics';
-import { type StillwaterSaveV1, addUnique } from './persistence';
-import { CHUNK_SIZE } from './theme';
+import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from './cosmetics';
+import {
+  type CraftType,
+  type StillwaterSaveV1,
+  type UnlockedTools,
+  addUnique,
+} from './persistence';
+import { CHUNK_SIZE, type TimeOfDay, type WeatherMode } from './theme';
 
 export type RitualId =
   | 'harmonic_lantern_chain'
-  | 'lantern_escort'
+  | 'current_dance'
   | 'lotus_awakening'
   | 'silent_oar'
   | 'stillness_encounter';
@@ -70,6 +75,20 @@ export function evaluateChimeUnlocks(save: StillwaterSaveV1): ChimeTimbreId[] {
   }
 
   return newlyUnlocked;
+}
+
+/**
+ * Returns true iff all 9 vignette bottles (Arcs I, II, and III) are completed
+ * AND the Boathouse has been restored.
+ */
+export function isFinaleBottleAvailable(save: StillwaterSaveV1): boolean {
+  if (!save.boathouseRestored) return false;
+  const vignetteBottles = [
+    ...ARC_BOTTLE_IDS.arc_1,
+    ...ARC_BOTTLE_IDS.arc_2,
+    ...ARC_BOTTLE_IDS.arc_3,
+  ];
+  return vignetteBottles.every((id) => save.bottlesCompleted.includes(id));
 }
 
 export interface DriftBottlePlacement {
@@ -144,10 +163,10 @@ function isBottleClear(
 }
 
 /**
- * Deterministically scans the 12x6 torus (`WORLD_MIN_CHUNK_X..WORLD_MAX_CHUNK_X` x
+ * Deterministically scans the torus (`WORLD_MIN_CHUNK_X..WORLD_MAX_CHUNK_X` x
  * `WORLD_MIN_CHUNK_Z..WORLD_MAX_CHUNK_Z`) and assigns each of the 10 Drift Bottles
  * to a canonical chunk of its matching biome, placing the bottle cleanly in open water
- * and setting `(targetX, targetZ)` to the chunk's sanctuary focal point.
+ * and setting `(targetX, targetZ)` to the chunk's Signature Prop coordinate.
  */
 export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
   const chunksByBiomeId = new Map<BiomeId, { cx: number; cz: number; biomeId: BiomeId }[]>();
@@ -174,7 +193,7 @@ export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
 
     const canonical = selectCanonicalChunk(candidates, bottle.biomeId);
     const { cx, cz, biomeId } = canonical;
-    const focal = getChunkLanternWorldPos(cx, cz);
+    const focal = getChunkSignaturePropWorldPos(cx, cz);
     const ox = cx * CHUNK_SIZE;
     const oz = cz * CHUNK_SIZE;
     const span = CHUNK_SIZE - BOTTLE_MARGIN * 2;
@@ -194,7 +213,6 @@ export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
       }
     }
 
-    // Fallback deterministic placement in the lower-right safe quadrant if random draws collided
     if (!isBottleClear(bx, bz, focal.x, focal.z, isLanternCove)) {
       bx = ox + CHUNK_SIZE - BOTTLE_MARGIN - 40;
       bz = oz + CHUNK_SIZE - BOTTLE_MARGIN - 40;
@@ -224,6 +242,45 @@ export interface CompassGlintResult {
   dist: number;
 }
 
+export interface CompassBearingResult extends CompassGlintResult {
+  bearingRad: number;
+}
+
+/**
+ * Computes the exact toroidal world bearing (`bearingRad = Math.atan2(dz, dx)`)
+ * and alignment glint intensity between the boat and a target coordinate.
+ */
+export function computeCompassBearing(
+  boatX: number,
+  boatZ: number,
+  boatHeading: number,
+  targetX: number,
+  targetZ: number,
+): CompassBearingResult {
+  const dx = toroidalDeltaX(boatX, targetX);
+  const dz = toroidalDeltaZ(boatZ, targetZ);
+  const dist = Math.hypot(dx, dz);
+
+  if (dist < 1e-6) {
+    return { bearingRad: 0, aligned: true, intensity: 1, dist: 0 };
+  }
+
+  const bearingRad = Math.atan2(dz, dx);
+  let diff = (bearingRad - boatHeading) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+
+  const absAngle = Math.abs(diff);
+  const aligned = absAngle <= COMPASS_GLINT_ANGLE_RAD;
+  if (!aligned) {
+    return { bearingRad, aligned: false, intensity: 0, dist };
+  }
+
+  const linear = Math.max(0, 1 - absAngle / COMPASS_GLINT_ANGLE_RAD);
+  const intensity = linear * linear * (3 - 2 * linear);
+  return { bearingRad, aligned: true, intensity, dist };
+}
+
 /**
  * Evaluates toroidal alignment between the skiff's heading and an active target coordinate.
  * Alignment is true within 25 degrees, with `intensity` smoothly scaling `0..1` near center.
@@ -235,28 +292,14 @@ export function computeCompassGlint(
   targetX: number,
   targetZ: number,
 ): CompassGlintResult {
-  const dx = toroidalDeltaX(boatX, targetX);
-  const dz = toroidalDeltaZ(boatZ, targetZ);
-  const dist = Math.hypot(dx, dz);
-
-  if (dist < 1e-6) {
-    return { aligned: true, intensity: 1, dist: 0 };
-  }
-
-  const targetAngle = Math.atan2(dz, dx);
-  let diff = (targetAngle - boatHeading) % (Math.PI * 2);
-  if (diff > Math.PI) diff -= Math.PI * 2;
-  if (diff < -Math.PI) diff += Math.PI * 2;
-
-  const absAngle = Math.abs(diff);
-  const aligned = absAngle <= COMPASS_GLINT_ANGLE_RAD;
-  if (!aligned) {
-    return { aligned: false, intensity: 0, dist };
-  }
-
-  const linear = Math.max(0, 1 - absAngle / COMPASS_GLINT_ANGLE_RAD);
-  const intensity = linear * linear * (3 - 2 * linear);
-  return { aligned: true, intensity, dist };
+  const { aligned, intensity, dist } = computeCompassBearing(
+    boatX,
+    boatZ,
+    boatHeading,
+    targetX,
+    targetZ,
+  );
+  return { aligned, intensity, dist };
 }
 
 /**
@@ -271,10 +314,19 @@ export function isWithinSpatialBeaconRange(
   return toroidalDistance(boatX, boatZ, targetX, targetZ) <= SPATIAL_BEACON_RANGE;
 }
 
+export interface MissionProgressEvent {
+  kind: string;
+  count?: number;
+  total?: number;
+}
+
 export interface MissionEventResult {
   completedRituals: RitualId[];
   completedBottles: string[];
   unlockedChimes: ChimeTimbreId[];
+  unlockedTools: (keyof UnlockedTools)[];
+  hintKey?: string;
+  progressEvent?: MissionProgressEvent;
 }
 
 export interface BottleCollectionResult {
@@ -297,11 +349,28 @@ export interface NearbySignaturePropInfo {
   chunkKey?: string;
 }
 
+export interface WishLanternInfo {
+  id?: string;
+  x: number;
+  z: number;
+  releasedDistFromRock?: number;
+  upstreamQualified?: boolean;
+  hullTouched?: boolean;
+}
+
 export interface ChimeContext {
   boatX: number;
   boatZ: number;
   biomeId: BiomeId;
   chunkKey?: string;
+  time?: TimeOfDay;
+  weather?: WeatherMode;
+  driftingWithCurrent?: boolean;
+  pulseBeatPhase?: number;
+  isSlackTide?: boolean;
+  chimeCornerIndex?: 0 | 1 | 2;
+  litFinalePlinths?: number;
+  finaleCenter?: { x: number; z: number } | null;
   sanctuary?: NearbySanctuaryInfo | null;
   sanctuaryRange?: number;
   signatureProp?: NearbySignaturePropInfo | null;
@@ -310,56 +379,78 @@ export interface ChimeContext {
 export interface ChimeResult extends MissionEventResult {
   awakenedBuds: number;
   lotusProgressed: boolean;
-  chainCount: number;
 }
 
 export interface MissionStepInput {
   boatX: number;
   boatZ: number;
   speed: number;
+  turnRate?: number;
+  currentSpeed?: number;
   motorActive?: boolean;
+  steeringActive?: boolean;
   biomeId: BiomeId;
+  time?: TimeOfDay;
+  weather?: WeatherMode;
   frogLeaped?: boolean;
   totalFrogsLeaped?: number;
   nearbyProps?: readonly NearbySignaturePropInfo[];
   signatureProp?: NearbySignaturePropInfo | null;
-  wishLanterns?: readonly { x: number; z: number }[];
+  wishLanterns?: readonly WishLanternInfo[];
+  targetLilyCluster?: { x: number; z: number } | null;
 }
 
-interface ChainEntry {
-  id: string;
-  biomeId: BiomeId;
-  timeSec: number;
+export interface BoardwalkSpanOptions {
+  activeCraft: CraftType;
+  speed: number;
+  heronWatching?: boolean;
+}
+
+export interface LanternEscortOptions {
+  boatX?: number;
+  boatZ?: number;
+  weather?: WeatherMode;
 }
 
 const VALID_BOTTLE_IDS = new Set<string>(DRIFT_BOTTLE_CATALOG.map((b) => b.id));
 
-const HARMONIC_CHAIN_WINDOW_SEC = 60;
-const HARMONIC_CHAIN_TARGET = 3;
-const ESCORT_RADIUS = 65;
-const LOTUS_ALTAR_RADIUS = 155;
-const LOTUS_BUD_TARGET = 5;
-const SILENT_OAR_DURATION_SEC = 4.5;
-const BOARDWALK_WATCHER_DURATION_SEC = 3.0;
-const BOARDWALK_WATCHER_RADIUS = 165;
-const WIND_CHIME_DURATION_SEC = 2.5;
-const WIND_CHIME_RADIUS = 150;
-const MIRROR_TORII_RADIUS = 130;
-const DEFAULT_SANCTUARY_CHIME_RANGE = 480;
+// Multi-step Stamp constants
+const REED_HARMONIC_WINDOW_SEC = 6.0;
+const BELL_BUOY_RANGE = 160;
+const BELL_BUOY_TARGET = 2;
+const MIRROR_TORII_RADIUS = 140;
+const OFFERING_ROCK_LANTERN_RADIUS = 72;
+const OFFERING_ROCK_UPSTREAM_MIN = 95;
+const OFFERING_ROCK_BOAT_MIN = 80;
+const HOLLOW_STUMP_RADIUS = 74;
+const HOLLOW_STUMP_TARGET = 2;
+const WILLOW_CANOPY_RADIUS = 155;
+const WILLOW_LANTERN_RADIUS = 165;
+const WILLOW_ORBIT_TARGET_RAD = Math.PI * 1.85;
+const BOARDWALK_FLUSH_SPEED = 40;
+const CAIRN_RADIUS = 180;
+const CAIRN_PERCH_SPEED = 10;
+const CAIRN_PERCH_HOLD_SEC = 2.2;
+const DRAGONFLY_MAX_SPEED = 52;
+const DRAGONFLY_MAX_TURN_RATE = 1.8;
+const DRAGONFLY_DELIVER_RADIUS = 75;
+const LOTUS_ALTAR_CENTER_RADIUS = 78;
+const FINALE_CENTER_RADIUS = 95;
 
-const ESCORT_PROP_BOTTLE_MAP: Partial<
-  Record<SignaturePropType, { biomeId: BiomeId; bottleId: string }>
-> = {
-  offering_rock: { biomeId: 'mossy_shallows', bottleId: 'bottle_03_stones' },
-  bell_buoy: { biomeId: 'silver_bend', bottleId: 'bottle_06_downstream' },
-  hollow_stump: { biomeId: 'cattail_hollow', bottleId: 'bottle_10_nest' },
-};
+// Pond Arts constants
+const SILENT_OAR_DURATION_SEC = 4.5;
+const CURRENT_DANCE_DURATION_SEC = 5.0;
+const HARMONIC_LANTERN_MIN_SPACING = 60;
+const HARMONIC_LANTERN_MAX_SPACING = 240;
+const HARMONIC_LANTERN_MIN_CURRENT = 5;
+const CURRENT_DANCE_MIN_CURRENT = 8;
 
 function createEmptyResult(): MissionEventResult {
   return {
     completedRituals: [],
     completedBottles: [],
     unlockedChimes: [],
+    unlockedTools: [],
   };
 }
 
@@ -373,6 +464,15 @@ function mergeResults(target: MissionEventResult, addition: MissionEventResult):
   for (const c of addition.unlockedChimes) {
     addUnique(target.unlockedChimes, c);
   }
+  for (const t of addition.unlockedTools) {
+    addUnique(target.unlockedTools, t);
+  }
+  if (addition.hintKey && !target.hintKey) {
+    target.hintKey = addition.hintKey;
+  }
+  if (addition.progressEvent) {
+    target.progressEvent = addition.progressEvent;
+  }
 }
 
 function resolvePropChunkKey(prop: NearbySignaturePropInfo, fallbackChunkKey?: string): string {
@@ -383,29 +483,88 @@ function resolvePropChunkKey(prop: NearbySignaturePropInfo, fallbackChunkKey?: s
   return `${cx},${cz}`;
 }
 
+function normalizeAngleDelta(prev: number, next: number): number {
+  let d = next - prev;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function hasSpacedLanternChain(lanterns: readonly WishLanternInfo[]): boolean {
+  if (lanterns.length < 3) return false;
+
+  // Check if any 3 distinct lanterns form a path A -> B -> C with both hops in [60, 240]
+  for (let i = 0; i < lanterns.length; i++) {
+    for (let j = 0; j < lanterns.length; j++) {
+      if (j === i) continue;
+      const d1 = toroidalDistance(lanterns[i].x, lanterns[i].z, lanterns[j].x, lanterns[j].z);
+      if (d1 < HARMONIC_LANTERN_MIN_SPACING || d1 > HARMONIC_LANTERN_MAX_SPACING) continue;
+      for (let k = 0; k < lanterns.length; k++) {
+        if (k === i || k === j) continue;
+        const d2 = toroidalDistance(lanterns[j].x, lanterns[j].z, lanterns[k].x, lanterns[k].z);
+        if (d2 >= HARMONIC_LANTERN_MIN_SPACING && d2 <= HARMONIC_LANTERN_MAX_SPACING) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
 /**
- * Coordinates all 5 Phase 3 Spatial Rituals, 10 Drift-Bottle Mini-Stories,
- * Keepsake Stamps, and Chime Timbre unlocks with zero fail states and zero time/weather gates.
+ * Coordinates all 10 multi-step Drift-Bottle Stamps, strict bottle-first gating,
+ * Arc tool rewards, Finale availability, and all 5 non-overlapping Pond Arts.
  */
 export class MissionController {
   private elapsedSec = 0;
-  private chainEntries: ChainEntry[] = [];
-  private lotusBudsByChunk = new Map<string, number>();
+
+  // Stamp 01: Whispering Reeds (ascending posts 0 -> 1 -> 2, then chime within 6s)
+  private reedPostStage = 0;
+  private reedHarmonicWindowSec = 0;
+
+  // Stamp 02: Silver Bend (2 distinct bell buoys chimed on open 4th beat while drifting)
+  private answeredBuoyKeys = new Set<string>();
+
+  // Stamp 05: Cattail Hollow (2 distinct wish lanterns into hollow_stump in breeze without hull touch)
+  private deliveredStumpLanternIds = new Set<string>();
+
+  // Stamp 06: Willow Drift (orbit willow_canopy in rain beside lantern with oars shipped)
+  private willowOrbitPrevAngle: number | null = null;
+  private willowOrbitAccumRad = 0;
+
+  // Stamp 07: Quiet Marsh (3 ruined_boardwalk spans in skiff without flushing heron)
+  private boardwalkSpanStage = 0;
+
+  // Stamp 08: Dragonfly Reach (jade rest near sun_cairn 2.2s -> perch -> smooth ferry to lily cluster)
+  private cairnStillTimer = 0;
+  private bowDragonflyPerched = false;
+
+  // Stamp 09: Lotus Basin (dawn + still/mist, chime 3 equilateral corners -> glide to center)
+  private lotusTriangleLit: [boolean, boolean, boolean] = [false, false, false];
+
+  // Stamp 10: Lantern Cove Finale (3 lit three_flame_plinth basins -> midnight+still chime at center)
+  private finalePlinthsLit: [boolean, boolean, boolean] = [false, false, false];
+
+  // Pond Arts continuous timers
   private silentOarTimer = 0;
-  private boardwalkWatcherTimer = 0;
-  private windChimeTimer = 0;
-  private lastTotalFrogsLeaped: number | null = null;
-  private pendingFrogLeap = false;
+  private currentDanceTimer = 0;
 
   public resetTransientState(): void {
     this.elapsedSec = 0;
-    this.chainEntries = [];
-    this.lotusBudsByChunk.clear();
+    this.reedPostStage = 0;
+    this.reedHarmonicWindowSec = 0;
+    this.answeredBuoyKeys.clear();
+    this.deliveredStumpLanternIds.clear();
+    this.willowOrbitPrevAngle = null;
+    this.willowOrbitAccumRad = 0;
+    this.boardwalkSpanStage = 0;
+    this.cairnStillTimer = 0;
+    this.bowDragonflyPerched = false;
+    this.lotusTriangleLit = [false, false, false];
+    this.finalePlinthsLit = [false, false, false];
     this.silentOarTimer = 0;
-    this.boardwalkWatcherTimer = 0;
-    this.windChimeTimer = 0;
-    this.lastTotalFrogsLeaped = null;
-    this.pendingFrogLeap = false;
+    this.currentDanceTimer = 0;
   }
 
   public getElapsedSec(): number {
@@ -415,22 +574,48 @@ export class MissionController {
   public advanceTime(dt: number): void {
     if (!Number.isFinite(dt) || dt <= 0) return;
     this.elapsedSec += dt;
-    this.pruneExpiredChain();
+    if (this.reedHarmonicWindowSec > 0) {
+      this.reedHarmonicWindowSec = Math.max(0, this.reedHarmonicWindowSec - dt);
+      if (this.reedHarmonicWindowSec === 0 && this.reedPostStage >= 3) {
+        this.reedPostStage = 0;
+      }
+    }
   }
 
-  public getHarmonicChainCount(): number {
-    this.pruneExpiredChain();
-    return this.chainEntries.length;
+  public getReedPostStage(): number {
+    return this.reedPostStage;
   }
 
-  public getLotusAwakenedCount(chunkKey: string): number {
-    return this.lotusBudsByChunk.get(chunkKey) ?? 0;
+  public getReedHarmonicWindowSec(): number {
+    return this.reedHarmonicWindowSec;
   }
 
-  public notifyFrogLeap(): void {
-    this.pendingFrogLeap = true;
-    this.silentOarTimer = 0;
-    this.boardwalkWatcherTimer = 0;
+  public getAnsweredBuoyCount(): number {
+    return this.answeredBuoyKeys.size;
+  }
+
+  public getDeliveredStumpLanternCount(): number {
+    return this.deliveredStumpLanternIds.size;
+  }
+
+  public getWillowOrbitAccumRad(): number {
+    return this.willowOrbitAccumRad;
+  }
+
+  public getBoardwalkSpanStage(): number {
+    return this.boardwalkSpanStage;
+  }
+
+  public isBowDragonflyPerched(): boolean {
+    return this.bowDragonflyPerched;
+  }
+
+  public getLotusTriangleLit(): readonly [boolean, boolean, boolean] {
+    return [this.lotusTriangleLit[0], this.lotusTriangleLit[1], this.lotusTriangleLit[2]];
+  }
+
+  public getLitFinalePlinthCount(): number {
+    return this.finalePlinthsLit.filter(Boolean).length;
   }
 
   /**
@@ -450,12 +635,17 @@ export class MissionController {
   }
 
   /**
-   * Marks a Drift-Bottle mini-story complete, awards its Keepsake Stamp, promotes
-   * `activeBottleId` to the next uncompleted found bottle, and evaluates Chime unlocks.
+   * Strict Bottle-First Gate: completes a Drift-Bottle mini-story ONLY if the player has
+   * already found it (`save.bottlesFound.includes(bottleId)`).
+   * Awards its Keepsake Stamp, promotes `activeBottleId`, evaluates Chime unlocks, and
+   * grants Arc I (`portableClock`) and Arc II (`portableWeatherGlass`) tool rewards.
    */
   public completeBottle(save: StillwaterSaveV1, bottleId: string): MissionEventResult {
     const result = createEmptyResult();
     if (!VALID_BOTTLE_IDS.has(bottleId)) {
+      return result;
+    }
+    if (!save.bottlesFound.includes(bottleId)) {
       return result;
     }
 
@@ -473,7 +663,27 @@ export class MissionController {
     if (addedComplete && addedStamp) {
       result.completedBottles.push(bottleId);
     }
+
     result.unlockedChimes.push(...evaluateChimeUnlocks(save));
+
+    // Arc I completion -> Portable Clock
+    if (
+      !save.tools.portableClock &&
+      ARC_BOTTLE_IDS.arc_1.every((id) => save.bottlesCompleted.includes(id))
+    ) {
+      save.tools.portableClock = true;
+      result.unlockedTools.push('portableClock');
+    }
+
+    // Arc II completion -> Portable Weather Glass
+    if (
+      !save.tools.portableWeatherGlass &&
+      ARC_BOTTLE_IDS.arc_2.every((id) => save.bottlesCompleted.includes(id))
+    ) {
+      save.tools.portableWeatherGlass = true;
+      result.unlockedTools.push('portableWeatherGlass');
+    }
+
     return result;
   }
 
@@ -494,123 +704,278 @@ export class MissionController {
   }
 
   /**
-   * Records a sanctuary ignition/chime for the Harmonic Lantern Chain ritual (60s grace window).
-   * Reaching 3 distinct sanctuaries completes `harmonic_lantern_chain`, and also completes
-   * `bottle_02_bells` if the chain started or finished inside `lantern_cove`.
+   * Stamp 01 (`bottle_01_flute`): tracks ascending brushing of reed posts `0 -> 1 -> 2`.
+   * Completing post `2` opens a 6s harmonic tail window during which chiming seals the bottle.
    */
-  public onSanctuaryLit(
-    save: StillwaterSaveV1,
-    sanctuaryId: string,
-    biomeId: BiomeId,
-  ): MissionEventResult {
+  public onReedPostBrushed(save: StillwaterSaveV1, postIndex: 0 | 1 | 2): MissionEventResult {
     const result = createEmptyResult();
-    this.pruneExpiredChain();
-
-    const existing = this.chainEntries.find((entry) => entry.id === sanctuaryId);
-    if (existing) {
-      existing.timeSec = this.elapsedSec;
+    if (save.bottlesCompleted.includes('bottle_01_flute')) {
       return result;
     }
 
-    this.chainEntries.push({
-      id: sanctuaryId,
-      biomeId,
-      timeSec: this.elapsedSec,
-    });
-
-    if (this.chainEntries.length >= HARMONIC_CHAIN_TARGET) {
-      const startedInLanternCove = this.chainEntries[0].biomeId === 'lantern_cove';
-      const finishedInLanternCove =
-        this.chainEntries[this.chainEntries.length - 1].biomeId === 'lantern_cove';
-
-      this.completeRitual(save, 'harmonic_lantern_chain', result);
-      if (startedInLanternCove || finishedInLanternCove) {
-        mergeResults(result, this.completeBottle(save, 'bottle_02_bells'));
+    if (postIndex === this.reedPostStage) {
+      this.reedPostStage += 1;
+      if (this.reedPostStage === 3) {
+        this.reedHarmonicWindowSec = REED_HARMONIC_WINDOW_SEC;
       }
-      this.chainEntries = [];
+      result.progressEvent = { kind: 'reed_post', count: this.reedPostStage, total: 3 };
+    } else if (postIndex === 0) {
+      this.reedPostStage = 1;
+      this.reedHarmonicWindowSec = 0;
+      result.progressEvent = { kind: 'reed_post', count: 1, total: 3 };
+    } else {
+      // Gentle reset with zero punishment
+      this.reedPostStage = 0;
+      this.reedHarmonicWindowSec = 0;
     }
 
     return result;
   }
 
   /**
-   * Handles a boat chime event for Harmonic Lantern Chain, Lotus Awakening (`0..5` buds),
-   * and Moonlit Inlet Echo (`bottle_09_echo`).
+   * Stamp 07 (`bottle_07_watcher`): tracks crossing 3 ruined boardwalk spans gently in the skiff.
+   */
+  public onBoardwalkSpanPassed(
+    save: StillwaterSaveV1,
+    spanIndex: 0 | 1 | 2,
+    opts: BoardwalkSpanOptions,
+  ): MissionEventResult {
+    const result = createEmptyResult();
+    if (save.bottlesCompleted.includes('bottle_07_watcher')) {
+      return result;
+    }
+
+    if (opts.activeCraft !== 'skiff') {
+      this.boardwalkSpanStage = 0;
+      return result;
+    }
+
+    if (opts.heronWatching || opts.speed >= BOARDWALK_FLUSH_SPEED) {
+      // Gently flushed heron — reset progress without punishment
+      this.boardwalkSpanStage = 0;
+      return result;
+    }
+
+    if (spanIndex === this.boardwalkSpanStage) {
+      this.boardwalkSpanStage += 1;
+      result.progressEvent = { kind: 'boardwalk_span', count: this.boardwalkSpanStage, total: 3 };
+      if (this.boardwalkSpanStage >= 3) {
+        mergeResults(result, this.completeBottle(save, 'bottle_07_watcher'));
+      }
+    } else if (spanIndex === 0) {
+      this.boardwalkSpanStage = 1;
+      result.progressEvent = { kind: 'boardwalk_span', count: 1, total: 3 };
+    } else {
+      this.boardwalkSpanStage = 0;
+    }
+
+    return result;
+  }
+
+  /**
+   * Stamp 10 Finale (`bottle_02_bells`): records lighting of one of the 3 plinth basins.
+   */
+  public onFinalePlinthLit(plinthIdx: 0 | 1 | 2): MissionProgressEvent {
+    this.finalePlinthsLit[plinthIdx] = true;
+    return {
+      kind: 'finale_plinth',
+      count: this.getLitFinalePlinthCount(),
+      total: 3,
+    };
+  }
+
+  /**
+   * Pond Art (`lotus_awakening`): blooms a wild closed lotus bud and persists it in `save.bloomedLotusAltars`.
+   */
+  public onWildLotusBloomed(save: StillwaterSaveV1, altarId: string): MissionEventResult {
+    const result = createEmptyResult();
+    addUnique(save.bloomedLotusAltars, altarId);
+    this.completeRitual(save, 'lotus_awakening', result);
+    return result;
+  }
+
+  /**
+   * Records a Stillness Encounter, completing ONLY the `stillness_encounter` Pond Art.
+   */
+  public onStillnessEncounter(save: StillwaterSaveV1): MissionEventResult {
+    const result = createEmptyResult();
+    this.completeRitual(save, 'stillness_encounter', result);
+    return result;
+  }
+
+  /**
+   * Legacy no-op preserved for API compatibility while Wave 3 migrates callers.
+   */
+  public onSanctuaryLit(
+    _save: StillwaterSaveV1,
+    _sanctuaryId: string,
+    _biomeId: BiomeId,
+  ): MissionEventResult {
+    return createEmptyResult();
+  }
+
+  /**
+   * Handles a boat chime event for Stamps 01, 02, 03, 09 (corners), and 10 (Finale).
    */
   public onChime(save: StillwaterSaveV1, ctx: ChimeContext): ChimeResult {
     const result: ChimeResult = {
       ...createEmptyResult(),
       awakenedBuds: 0,
       lotusProgressed: false,
-      chainCount: this.getHarmonicChainCount(),
     };
 
-    if (ctx.sanctuary) {
-      const range = ctx.sanctuaryRange ?? DEFAULT_SANCTUARY_CHIME_RANGE;
-      const dist = toroidalDistance(ctx.boatX, ctx.boatZ, ctx.sanctuary.x, ctx.sanctuary.z);
-      if (dist <= range) {
-        mergeResults(result, this.onSanctuaryLit(save, ctx.sanctuary.id, ctx.sanctuary.biomeId));
-      }
-    }
-
     const prop = ctx.signatureProp;
-    if (prop) {
+
+    // Stamp 01: Whispering Reeds — chime during 6s harmonic tail window after posts 0 -> 1 -> 2
+    if (
+      this.reedHarmonicWindowSec > 0 &&
+      (ctx.biomeId === 'whispering_reeds' || prop?.type === 'wind_chime_post')
+    ) {
+      mergeResults(result, this.completeBottle(save, 'bottle_01_flute'));
+      this.reedHarmonicWindowSec = 0;
+      this.reedPostStage = 0;
+    }
+
+    // Stamp 02: Silver Bend — chime near bell_buoy on open 4th beat while drifting with current
+    if (
+      prop?.type === 'bell_buoy' &&
+      (prop.biomeId === 'silver_bend' || ctx.biomeId === 'silver_bend')
+    ) {
       const dist = toroidalDistance(ctx.boatX, ctx.boatZ, prop.x, prop.z);
-
-      if (
-        prop.type === 'giant_lotus_altar' &&
-        (prop.biomeId === 'lotus_basin' || ctx.biomeId === 'lotus_basin')
-      ) {
+      const beatPhase = ctx.pulseBeatPhase ?? -1;
+      const isOpenFourthBeat = beatPhase >= 2.75 || (beatPhase >= 0 && beatPhase <= 0.45);
+      if (dist <= BELL_BUOY_RANGE && ctx.driftingWithCurrent === true && isOpenFourthBeat) {
         const key = resolvePropChunkKey(prop, ctx.chunkKey);
-        let count = this.lotusBudsByChunk.get(key) ?? 0;
-
-        if (dist <= LOTUS_ALTAR_RADIUS && count < LOTUS_BUD_TARGET) {
-          count += 1;
-          this.lotusBudsByChunk.set(key, count);
-          result.lotusProgressed = true;
-
-          if (count >= LOTUS_BUD_TARGET) {
-            this.completeRitual(save, 'lotus_awakening', result);
-            mergeResults(result, this.completeBottle(save, 'bottle_05_sunrise'));
-          }
+        if (!this.answeredBuoyKeys.has(key)) {
+          this.answeredBuoyKeys.add(key);
+          result.progressEvent = {
+            kind: 'bell_buoy',
+            count: this.answeredBuoyKeys.size,
+            total: BELL_BUOY_TARGET,
+          };
         }
-        result.awakenedBuds = count;
-      }
-
-      if (
-        prop.type === 'mirror_torii' &&
-        (prop.biomeId === 'moonlit_inlet' || ctx.biomeId === 'moonlit_inlet') &&
-        dist <= MIRROR_TORII_RADIUS
-      ) {
-        mergeResults(result, this.completeBottle(save, 'bottle_09_echo'));
+        if (this.answeredBuoyKeys.size >= BELL_BUOY_TARGET) {
+          mergeResults(result, this.completeBottle(save, 'bottle_06_downstream'));
+        }
       }
     }
 
-    result.chainCount = this.getHarmonicChainCount();
+    // Stamp 03: Moonlit Inlet — mirror_torii at midnight + still + slack tide with bamboo_chime
+    if (
+      prop?.type === 'mirror_torii' &&
+      (prop.biomeId === 'moonlit_inlet' || ctx.biomeId === 'moonlit_inlet')
+    ) {
+      const dist = toroidalDistance(ctx.boatX, ctx.boatZ, prop.x, prop.z);
+      if (
+        dist <= MIRROR_TORII_RADIUS &&
+        ctx.time === 'midnight' &&
+        ctx.weather === 'still' &&
+        ctx.isSlackTide === true
+      ) {
+        if (save.equippedChime === 'bamboo_chime') {
+          mergeResults(result, this.completeBottle(save, 'bottle_09_echo'));
+        } else {
+          result.hintKey = 'hud_torii_needs_bamboo';
+        }
+      }
+    }
+
+    // Stamp 09: Lotus Basin — chime inside 3 equilateral corner rings at dawn + (still|mist)
+    if (
+      ctx.biomeId === 'lotus_basin' &&
+      ctx.time === 'dawn' &&
+      (ctx.weather === 'still' || ctx.weather === 'mist') &&
+      (ctx.chimeCornerIndex === 0 || ctx.chimeCornerIndex === 1 || ctx.chimeCornerIndex === 2)
+    ) {
+      this.lotusTriangleLit[ctx.chimeCornerIndex] = true;
+      const litCount = this.lotusTriangleLit.filter(Boolean).length;
+      result.lotusProgressed = true;
+      result.awakenedBuds = litCount;
+      result.progressEvent = { kind: 'lotus_triangle', count: litCount, total: 3 };
+    } else {
+      result.awakenedBuds = this.lotusTriangleLit.filter(Boolean).length;
+    }
+
+    // Stamp 10 Finale: Lantern Cove — 3 lit plinths, midnight + still, within 95u of triangle center
+    const litFinaleCount = Math.max(this.getLitFinalePlinthCount(), ctx.litFinalePlinths ?? 0);
+    if (
+      ctx.biomeId === 'lantern_cove' &&
+      litFinaleCount >= 3 &&
+      ctx.time === 'midnight' &&
+      ctx.weather === 'still'
+    ) {
+      const center = ctx.finaleCenter ?? prop ?? ctx.sanctuary ?? null;
+      if (
+        center &&
+        toroidalDistance(ctx.boatX, ctx.boatZ, center.x, center.z) <= FINALE_CENTER_RADIUS
+      ) {
+        mergeResults(result, this.completeBottle(save, 'bottle_02_bells'));
+      }
+    }
+
     return result;
   }
 
   /**
-   * Checks whether any floating wish lantern has drifted within `65u` of an escort landmark
-   * (`offering_rock`, `bell_buoy`, or `hollow_stump`), completing `lantern_escort` and its bottle.
+   * Checks wish-lantern deliveries for Stamp 04 (`offering_rock` in `mossy_shallows`)
+   * and Stamp 05 (`hollow_stump` in `cattail_hollow` during `breeze`).
    */
   public checkLanternEscort(
     save: StillwaterSaveV1,
-    wishLanterns: readonly { x: number; z: number }[],
+    wishLanterns: readonly WishLanternInfo[],
     props: readonly NearbySignaturePropInfo[],
+    opts: LanternEscortOptions = {},
   ): MissionEventResult {
     const result = createEmptyResult();
 
     for (const prop of props) {
-      const spec = ESCORT_PROP_BOTTLE_MAP[prop.type];
-      if (!spec || prop.biomeId !== spec.biomeId) continue;
+      // Stamp 04: Mossy Shallows — lantern released upstream (>= 95u), drifts within 72u while boat >= 80u away
+      if (prop.type === 'offering_rock' && prop.biomeId === 'mossy_shallows') {
+        const boatDist =
+          opts.boatX !== undefined && opts.boatZ !== undefined
+            ? toroidalDistance(opts.boatX, opts.boatZ, prop.x, prop.z)
+            : Number.POSITIVE_INFINITY;
 
-      const delivered = wishLanterns.some(
-        (lantern) => toroidalDistance(lantern.x, lantern.z, prop.x, prop.z) <= ESCORT_RADIUS,
-      );
-      if (delivered) {
-        this.completeRitual(save, 'lantern_escort', result);
-        mergeResults(result, this.completeBottle(save, spec.bottleId));
+        if (boatDist >= OFFERING_ROCK_BOAT_MIN) {
+          const delivered = wishLanterns.some((lantern) => {
+            const upstream =
+              lantern.upstreamQualified === true ||
+              (lantern.releasedDistFromRock ?? 0) >= OFFERING_ROCK_UPSTREAM_MIN;
+            return (
+              upstream &&
+              toroidalDistance(lantern.x, lantern.z, prop.x, prop.z) <= OFFERING_ROCK_LANTERN_RADIUS
+            );
+          });
+          if (delivered) {
+            mergeResults(result, this.completeBottle(save, 'bottle_03_stones'));
+          }
+        }
+      }
+
+      // Stamp 05: Cattail Hollow — in breeze, 2 distinct wish lanterns into hollow_stump (<= 74u) with no hull touch
+      if (
+        prop.type === 'hollow_stump' &&
+        prop.biomeId === 'cattail_hollow' &&
+        opts.weather === 'breeze'
+      ) {
+        for (const lantern of wishLanterns) {
+          if (lantern.hullTouched === true) continue;
+          if (toroidalDistance(lantern.x, lantern.z, prop.x, prop.z) > HOLLOW_STUMP_RADIUS) {
+            continue;
+          }
+          const key = lantern.id ?? `${Math.round(lantern.x)},${Math.round(lantern.z)}`;
+          if (!this.deliveredStumpLanternIds.has(key)) {
+            this.deliveredStumpLanternIds.add(key);
+            result.progressEvent = {
+              kind: 'hollow_stump',
+              count: this.deliveredStumpLanternIds.size,
+              total: HOLLOW_STUMP_TARGET,
+            };
+          }
+          if (this.deliveredStumpLanternIds.size >= HOLLOW_STUMP_TARGET) {
+            mergeResults(result, this.completeBottle(save, 'bottle_10_nest'));
+          }
+        }
       }
     }
 
@@ -618,132 +983,153 @@ export class MissionController {
   }
 
   /**
-   * Records a Stillness Encounter, completing `stillness_encounter` and biome-linked
-   * stillness bottle stories (`bottle_04_curtain` in `willow_drift`, `bottle_08_cairn` in `dragonfly_reach`).
-   */
-  public onStillnessEncounter(
-    save: StillwaterSaveV1,
-    biomeId: BiomeId,
-    nearPropType?: SignaturePropType | null,
-  ): MissionEventResult {
-    const result = createEmptyResult();
-    this.completeRitual(save, 'stillness_encounter', result);
-
-    if (
-      biomeId === 'willow_drift' &&
-      (nearPropType === 'willow_canopy' || nearPropType === undefined)
-    ) {
-      mergeResults(result, this.completeBottle(save, 'bottle_04_curtain'));
-    }
-
-    if (
-      biomeId === 'dragonfly_reach' &&
-      (nearPropType === 'sun_cairn' || nearPropType === undefined)
-    ) {
-      mergeResults(result, this.completeBottle(save, 'bottle_08_cairn'));
-    }
-
-    return result;
-  }
-
-  /**
-   * Advances continuous spatial mission checks (Silent Oar, Quiet Marsh Watcher,
-   * Whispering Reeds Flute, and optional wish-lantern escort proximity).
+   * Advances continuous spatial checks for Stamps 04, 05, 06, 08, 09 (glide-in),
+   * and Pond Arts (`silent_oar`, `harmonic_lantern_chain`, `current_dance`).
    */
   public step(save: StillwaterSaveV1, input: MissionStepInput, dt: number): MissionEventResult {
     const result = createEmptyResult();
     const stepDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
 
-    this.elapsedSec += stepDt;
-    this.pruneExpiredChain();
-
-    let frogStartled = Boolean(input.frogLeaped);
-    if (typeof input.totalFrogsLeaped === 'number') {
-      if (
-        this.lastTotalFrogsLeaped !== null &&
-        input.totalFrogsLeaped > this.lastTotalFrogsLeaped
-      ) {
-        frogStartled = true;
-      }
-      this.lastTotalFrogsLeaped = input.totalFrogsLeaped;
-    }
-    if (this.pendingFrogLeap) {
-      frogStartled = true;
-      this.pendingFrogLeap = false;
-    }
+    this.advanceTime(stepDt);
 
     const props: NearbySignaturePropInfo[] = [];
     if (input.nearbyProps) props.push(...input.nearbyProps);
     if (input.signatureProp) props.push(input.signatureProp);
 
-    // 1. Silent Oar (`silent_oar`) and Quiet Marsh Watcher (`bottle_07_watcher`)
-    const calmGliding = input.speed >= 3 && input.speed < 25 && !input.motorActive;
-    const silentOarBiome =
-      input.biomeId === 'mossy_shallows' ||
-      input.biomeId === 'quiet_marsh' ||
-      input.biomeId === 'cattail_hollow';
+    const handsFree = !(input.steeringActive ?? false) && !(input.motorActive ?? false);
 
-    if (frogStartled || !calmGliding || !silentOarBiome) {
-      this.silentOarTimer = 0;
-    } else {
+    // 1. Pond Art: silent_oar — glide >= 4.5s on pure momentum
+    if (input.speed >= 6 && input.speed < 35 && handsFree) {
       this.silentOarTimer += stepDt;
       if (this.silentOarTimer >= SILENT_OAR_DURATION_SEC) {
         this.completeRitual(save, 'silent_oar', result);
       }
-    }
-
-    const nearBoardwalk =
-      input.biomeId === 'quiet_marsh' &&
-      props.some(
-        (p) =>
-          p.type === 'ruined_boardwalk' &&
-          p.biomeId === 'quiet_marsh' &&
-          toroidalDistance(input.boatX, input.boatZ, p.x, p.z) <= BOARDWALK_WATCHER_RADIUS,
-      );
-
-    if (frogStartled || !calmGliding || !nearBoardwalk) {
-      this.boardwalkWatcherTimer = 0;
     } else {
-      this.boardwalkWatcherTimer += stepDt;
-      if (this.boardwalkWatcherTimer >= BOARDWALK_WATCHER_DURATION_SEC) {
-        mergeResults(result, this.completeBottle(save, 'bottle_07_watcher'));
-      }
+      this.silentOarTimer = 0;
     }
 
-    // 2. Whispering Reeds Flute (`bottle_01_flute`)
-    const gentlePassage = input.speed >= 0 && input.speed < 40;
-    const nearWindPost =
-      input.biomeId === 'whispering_reeds' &&
-      props.some(
-        (p) =>
-          p.type === 'wind_chime_post' &&
-          p.biomeId === 'whispering_reeds' &&
-          toroidalDistance(input.boatX, input.boatZ, p.x, p.z) <= WIND_CHIME_RADIUS,
-      );
-
-    if (!gentlePassage || !nearWindPost) {
-      this.windChimeTimer = 0;
+    // 2. Pond Art: current_dance — ride a natural eddy/current hands-free >= 5.0s
+    if (handsFree && (input.currentSpeed ?? 0) >= CURRENT_DANCE_MIN_CURRENT) {
+      this.currentDanceTimer += stepDt;
+      if (this.currentDanceTimer >= CURRENT_DANCE_DURATION_SEC) {
+        this.completeRitual(save, 'current_dance', result);
+      }
     } else {
-      this.windChimeTimer += stepDt;
-      if (this.windChimeTimer >= WIND_CHIME_DURATION_SEC) {
-        mergeResults(result, this.completeBottle(save, 'bottle_01_flute'));
-      }
+      this.currentDanceTimer = 0;
     }
 
-    // 3. Wish-lantern escort checks when lanterns & props are supplied
+    // 3. Pond Art: harmonic_lantern_chain — 3 spaced wish lanterns (60..240u) in current >= 5
+    if (
+      (input.currentSpeed ?? 0) >= HARMONIC_LANTERN_MIN_CURRENT &&
+      input.wishLanterns &&
+      hasSpacedLanternChain(input.wishLanterns)
+    ) {
+      this.completeRitual(save, 'harmonic_lantern_chain', result);
+    }
+
+    // 4. Stamp 04 & 05: Wish lantern deliveries
     if (input.wishLanterns && input.wishLanterns.length > 0 && props.length > 0) {
-      mergeResults(result, this.checkLanternEscort(save, input.wishLanterns, props));
+      mergeResults(
+        result,
+        this.checkLanternEscort(save, input.wishLanterns, props, {
+          boatX: input.boatX,
+          boatZ: input.boatZ,
+          weather: input.weather,
+        }),
+      );
+    }
+
+    // 5. Stamp 06: Willow Drift — rain, near willow_canopy (<= 155u), lantern <= 165u, oars shipped, orbit >= 1.85*PI
+    const canopy = props.find((p) => p.type === 'willow_canopy' && p.biomeId === 'willow_drift');
+    const hasNearbyLantern =
+      canopy !== undefined &&
+      (input.wishLanterns ?? []).some(
+        (l) => toroidalDistance(l.x, l.z, canopy.x, canopy.z) <= WILLOW_LANTERN_RADIUS,
+      );
+    if (
+      canopy &&
+      input.biomeId === 'willow_drift' &&
+      input.weather === 'rain' &&
+      handsFree &&
+      hasNearbyLantern &&
+      toroidalDistance(input.boatX, input.boatZ, canopy.x, canopy.z) <= WILLOW_CANOPY_RADIUS
+    ) {
+      const dx = toroidalDeltaX(canopy.x, input.boatX);
+      const dz = toroidalDeltaZ(canopy.z, input.boatZ);
+      const angle = Math.atan2(dz, dx);
+      if (this.willowOrbitPrevAngle !== null) {
+        this.willowOrbitAccumRad += Math.abs(normalizeAngleDelta(this.willowOrbitPrevAngle, angle));
+      }
+      this.willowOrbitPrevAngle = angle;
+      if (this.willowOrbitAccumRad >= WILLOW_ORBIT_TARGET_RAD) {
+        mergeResults(result, this.completeBottle(save, 'bottle_04_curtain'));
+      }
+    } else {
+      this.willowOrbitPrevAngle = null;
+    }
+
+    // 6. Stamp 08: Dragonfly Reach — jade stillness near sun_cairn -> perch -> smooth ferry to target lily cluster
+    const cairn = props.find((p) => p.type === 'sun_cairn' && p.biomeId === 'dragonfly_reach');
+    if (this.bowDragonflyPerched) {
+      const turnRate = input.turnRate ?? 0;
+      if (
+        input.speed >= DRAGONFLY_MAX_SPEED ||
+        turnRate >= DRAGONFLY_MAX_TURN_RATE ||
+        input.motorActive === true
+      ) {
+        // Gentle release without punishment
+        this.bowDragonflyPerched = false;
+        this.cairnStillTimer = 0;
+      } else if (
+        input.targetLilyCluster &&
+        toroidalDistance(
+          input.boatX,
+          input.boatZ,
+          input.targetLilyCluster.x,
+          input.targetLilyCluster.z,
+        ) <= DRAGONFLY_DELIVER_RADIUS
+      ) {
+        mergeResults(result, this.completeBottle(save, 'bottle_08_cairn'));
+        this.bowDragonflyPerched = false;
+        this.cairnStillTimer = 0;
+      }
+    } else if (
+      cairn &&
+      input.biomeId === 'dragonfly_reach' &&
+      input.time === 'jade' &&
+      input.speed < CAIRN_PERCH_SPEED &&
+      toroidalDistance(input.boatX, input.boatZ, cairn.x, cairn.z) <= CAIRN_RADIUS
+    ) {
+      this.cairnStillTimer += stepDt;
+      if (this.cairnStillTimer >= CAIRN_PERCH_HOLD_SEC) {
+        this.bowDragonflyPerched = true;
+        result.progressEvent = { kind: 'dragonfly_perch', count: 1, total: 1 };
+      }
+    } else {
+      this.cairnStillTimer = 0;
+    }
+
+    // 7. Stamp 09: Lotus Basin — once all 3 corners are lit, glide into altar center (<= 78u)
+    if (
+      this.lotusTriangleLit[0] &&
+      this.lotusTriangleLit[1] &&
+      this.lotusTriangleLit[2] &&
+      input.biomeId === 'lotus_basin' &&
+      input.time === 'dawn' &&
+      (input.weather === 'still' || input.weather === 'mist')
+    ) {
+      const altar = props.find(
+        (p) => p.type === 'giant_lotus_altar' && p.biomeId === 'lotus_basin',
+      );
+      if (
+        altar &&
+        toroidalDistance(input.boatX, input.boatZ, altar.x, altar.z) <= LOTUS_ALTAR_CENTER_RADIUS
+      ) {
+        mergeResults(result, this.completeBottle(save, 'bottle_05_sunrise'));
+      }
     }
 
     return result;
-  }
-
-  private pruneExpiredChain(): void {
-    if (this.chainEntries.length === 0) return;
-    const lastTime = this.chainEntries[this.chainEntries.length - 1].timeSec;
-    if (this.elapsedSec - lastTime > HARMONIC_CHAIN_WINDOW_SEC) {
-      this.chainEntries = [];
-    }
   }
 
   private completeRitual(

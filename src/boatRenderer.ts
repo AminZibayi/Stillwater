@@ -12,6 +12,7 @@ import {
   solveTwoBoneIK,
 } from './rowing';
 import { type PondPalette, rgbToHex, worldToIso } from './theme';
+import { drawWishLanternGeometry } from './wishLanternArt';
 
 const INK = 0x10161b;
 const CREAM = 0xeeece2;
@@ -32,6 +33,8 @@ export interface PickupPoseState {
   side: 'port' | 'starboard';
   progress: number;
 }
+
+export type GunwaleFrogState = 'hidden' | 'leaping_in' | 'perched' | 'leaping_out';
 
 type LaunchBoatState = BoatSimulation & {
   motorThrottle?: number;
@@ -56,6 +59,10 @@ export class BoatRenderer {
   private readonly headGroup = new Container();
   private readonly headGfx = new Graphics();
   private readonly gOver = new Graphics();
+  private readonly bowOverlay = new Container();
+  private readonly frogGroup = new Container();
+  private readonly frogFallbackGfx = new Graphics();
+  private readonly bowDragonflyGfx = new Graphics();
 
   private equippedCostumeId = 'classic_rower';
   private equippedSkinId = 'terracotta_skiff';
@@ -67,15 +74,24 @@ export class BoatRenderer {
   private propAngle = 0.45;
   private lastRenderSec = -1;
   private pickupPose: PickupPoseState = { active: false, side: 'starboard', progress: 0 };
+  private bowDragonflyActive = false;
+  private gunwaleFrogState: GunwaleFrogState = 'hidden';
+  private gunwaleFrogT = 0;
 
   constructor() {
     this.torsoGroup.addChild(this.torsoGfx);
     this.torsoGroup.addChild(this.headGroup);
     this.headGroup.addChild(this.headGfx);
 
+    this.frogGroup.visible = false;
+    this.frogGroup.addChild(this.frogFallbackGfx);
+    this.bowOverlay.addChild(this.frogGroup);
+    this.bowOverlay.addChild(this.bowDragonflyGfx);
+
     this.container.addChild(this.gUnder);
     this.container.addChild(this.torsoGroup);
     this.container.addChild(this.gOver);
+    this.container.addChild(this.bowOverlay);
   }
 
   public setCosmetics(costumeId: string, skinId: string): void {
@@ -104,6 +120,37 @@ export class BoatRenderer {
 
   public setPickupPose(pose: PickupPoseState): void {
     this.pickupPose = { ...pose, progress: clamp(pose.progress, 0, 1) };
+  }
+
+  /** Triggers the stillness encounter: a mossy frog leaps in an arc onto the bow gunwale. */
+  public triggerGunwaleFrog(): void {
+    if (this.gunwaleFrogState === 'hidden') {
+      this.gunwaleFrogState = 'leaping_in';
+      this.gunwaleFrogT = 0;
+    } else if (this.gunwaleFrogState === 'leaping_out') {
+      this.gunwaleFrogState = 'leaping_in';
+      this.gunwaleFrogT = clamp(1 - this.gunwaleFrogT, 0, 1);
+    }
+  }
+
+  /** Dismisses the perched gunwale frog, leaping gracefully back into the pond. */
+  public dismissGunwaleFrog(): void {
+    if (this.gunwaleFrogState === 'perched') {
+      this.gunwaleFrogState = 'leaping_out';
+      this.gunwaleFrogT = 0;
+    } else if (this.gunwaleFrogState === 'leaping_in') {
+      this.gunwaleFrogState = 'leaping_out';
+      this.gunwaleFrogT = clamp(1 - this.gunwaleFrogT, 0, 1);
+    }
+  }
+
+  public getGunwaleFrogState(): GunwaleFrogState {
+    return this.gunwaleFrogState;
+  }
+
+  /** Toggles the shimmering azure dragonfly perched on the bow (Stamp 08 reward). */
+  public setBowDragonfly(active: boolean): void {
+    this.bowDragonflyActive = active;
   }
 
   /**
@@ -218,10 +265,10 @@ export class BoatRenderer {
 
     if (this.getActiveCraft() === 'quiet_launch') {
       this.renderQuietLaunch(boat as LaunchBoatState, costume, palette, nowSec, dt, lanternWarmth);
-      return;
+    } else {
+      this.renderSkiff(boat, costume, palette, nowSec, lanternWarmth);
     }
-
-    this.renderSkiff(boat, costume, palette, nowSec, lanternWarmth);
+    this.renderBowOverlays(boat, nowSec, dt);
   }
 
   private renderSkiff(
@@ -412,8 +459,7 @@ export class BoatRenderer {
 
     // Head & costume headwear
     this.headGroup.position.set(1.4 + boat.headGaze * 3.4, -32.2 + dropOffset + boat.headBob * 0.4);
-    this.headGroup.rotation =
-      -lean * 0.28 + boat.headGaze * 0.36 + pickupKin.headBias;
+    this.headGroup.rotation = -lean * 0.28 + boat.headGaze * 0.36 + pickupKin.headBias;
     this.drawCostumeHead(gHead, costume, nowSec);
 
     // [Z=3] Outer skiff hull + skin geometry details
@@ -676,8 +722,7 @@ export class BoatRenderer {
 
     // Head & costume headwear
     this.headGroup.position.set(1.4 + boat.headGaze * 3.4, -32.2 + dropOffset + boat.headBob * 0.4);
-    this.headGroup.rotation =
-      -lean * 0.28 + boat.headGaze * 0.36 + pickupKin.headBias;
+    this.headGroup.rotation = -lean * 0.28 + boat.headGaze * 0.36 + pickupKin.headBias;
     this.drawCostumeHead(gHead, costume, nowSec);
 
     // [Z=3] Outer mahogany hull, squared transom, varnished foredeck & brass trim
@@ -861,26 +906,16 @@ export class BoatRenderer {
     lanHex: number,
     nowSec: number,
   ): void {
-    const flicker = 0.92 + Math.sin(nowSec * 8) * 0.08;
-    if (warmth > 0.05) {
-      gOver.circle(pLantern.x, pLantern.y - 4, 16 * warmth).fill({
-        color: lanHex,
-        alpha: warmth * 0.22 * flicker,
-      });
-    }
-    gOver
-      .ellipse(pLantern.x, pLantern.y + 1.5, 6.8, 3.0)
-      .fill(0x8a5b3b)
-      .stroke({ width: 1.1, color: INK });
-    gOver
-      .roundRect(pLantern.x - 4.8, pLantern.y - 9.5, 9.6, 10.5, 2.2)
-      .fill({ color: lanHex, alpha: 0.45 + warmth * 0.55 })
-      .stroke({ width: 1.2, color: INK });
-    if (warmth > 0.15) {
-      gOver
-        .circle(pLantern.x, pLantern.y - 4.2, 2.5 * warmth * flicker)
-        .fill({ color: 0xfff8df, alpha: warmth * 0.95 });
-    }
+    drawWishLanternGeometry(gOver, {
+      mode: 'held',
+      x: pLantern.x,
+      y: pLantern.y,
+      scale: 0.84,
+      warmth,
+      nowSec,
+      phase: 0.6,
+      lanHex,
+    });
   }
 
   private drawCostumeTorso(
@@ -1199,5 +1234,229 @@ export class BoatRenderer {
     g.circle(hand.x, hand.y, isNear ? 2.5 : 2.1)
       .fill(cuffColor)
       .stroke({ width: 1.15, color: INK });
+  }
+
+  private renderBowOverlays(boat: BoatSimulation, nowSec: number, dt: number): void {
+    const isLaunch = this.getActiveCraft() === 'quiet_launch';
+    const skin = this.getActiveBoatSkin();
+    const isBirch = !isLaunch && skin.hullStyle === 'birchbark';
+    const isBarge = !isLaunch && skin.hullStyle === 'lotus_barge';
+    const rollShift = boat.roll * 14;
+
+    const bowX = isLaunch ? 46 : isBirch ? 46 : 43;
+    const bowY = (isLaunch ? -10.2 : isBirch ? -14.2 : isBarge ? -11.2 : -10.2) + rollShift * 0.35;
+
+    // 1. Gunwale frog stillness encounter (leaping arc in/out + breathing/blinking perch)
+    if (this.gunwaleFrogState === 'leaping_in') {
+      this.gunwaleFrogT = Math.min(1, this.gunwaleFrogT + dt / 0.55);
+      if (this.gunwaleFrogT >= 1) {
+        this.gunwaleFrogState = 'perched';
+        this.gunwaleFrogT = 0;
+      }
+    } else if (this.gunwaleFrogState === 'leaping_out') {
+      this.gunwaleFrogT = Math.min(1, this.gunwaleFrogT + dt / 0.55);
+      if (this.gunwaleFrogT >= 1) {
+        this.gunwaleFrogState = 'hidden';
+        this.gunwaleFrogT = 0;
+      }
+    }
+
+    const gFrog = this.frogFallbackGfx;
+    gFrog.clear();
+    if (this.gunwaleFrogState === 'hidden') {
+      this.frogGroup.visible = false;
+    } else {
+      this.frogGroup.visible = true;
+      const perchX = bowX - 2.5;
+      const perchY = bowY - 2.0;
+      const waterX = bowX + 18;
+      const waterY = bowY + 17;
+
+      let fx = perchX;
+      let fy = perchY;
+      let rot = 0;
+      let stretchX = 1;
+      let stretchY = 1;
+      let frogAlpha = 1;
+      let leapExtend = 0;
+
+      if (this.gunwaleFrogState === 'leaping_in') {
+        const p = easeInOutCubic(this.gunwaleFrogT);
+        const air = Math.sin(p * Math.PI);
+        fx = lerp(waterX, perchX, p);
+        fy = lerp(waterY, perchY, p) - air * 24;
+        rot = -0.35 * Math.cos(p * Math.PI);
+        stretchX = 1 + air * 0.16;
+        stretchY = 1 - air * 0.12;
+        frogAlpha = clamp(p * 3, 0, 1);
+        leapExtend = air;
+      } else if (this.gunwaleFrogState === 'leaping_out') {
+        const p = easeInOutCubic(this.gunwaleFrogT);
+        const air = Math.sin(p * Math.PI);
+        fx = lerp(perchX, waterX, p);
+        fy = lerp(perchY, waterY, p) - air * 20;
+        rot = 0.45 * Math.cos(p * Math.PI);
+        stretchX = 1 + air * 0.16;
+        stretchY = 1 - air * 0.12;
+        frogAlpha = clamp((1 - p) * 2.5, 0, 1);
+        leapExtend = air;
+      } else {
+        // Gentle breathing swell while perched
+        const breath = Math.sin(nowSec * 3.1) * 0.04;
+        stretchX = 1 + breath;
+        stretchY = 1 - breath * 0.55;
+      }
+
+      this.frogGroup.position.set(fx, fy);
+      this.frogGroup.rotation = rot;
+      this.frogGroup.scale.set(stretchX, stretchY);
+      this.frogGroup.alpha = frogAlpha;
+
+      const isPerched = this.gunwaleFrogState === 'perched';
+      const blink = isPerched && nowSec % 4.6 > 4.44;
+      const throatPulse = isPerched ? 0.5 + Math.sin(nowSec * 3.1) * 0.5 : 0;
+
+      // Subtle contact shadow on the gunwale when perched
+      if (leapExtend < 0.35) {
+        gFrog
+          .ellipse(-0.5, 2.2, 6.2, 1.8)
+          .fill({ color: 0x070c11, alpha: 0.28 * (1 - leapExtend / 0.35) });
+      }
+
+      // Far hind leg (tucked when perched, trailing back during leap arc)
+      const farHipX = -3.4 - leapExtend * 1.4;
+      const farKneeX = -6.2 - leapExtend * 3.8;
+      const farKneeY = 0.4 + leapExtend * 2.6;
+      const farFootX = -4.2 - leapExtend * 6.8;
+      const farFootY = 2.0 + leapExtend * 4.2;
+      gFrog
+        .moveTo(farHipX, -0.8)
+        .lineTo(farKneeX, farKneeY)
+        .lineTo(farFootX, farFootY)
+        .stroke({ width: 2.8, color: INK, cap: 'round', join: 'round' });
+      gFrog
+        .moveTo(farHipX, -0.8)
+        .lineTo(farKneeX, farKneeY)
+        .lineTo(farFootX, farFootY)
+        .stroke({ width: 1.5, color: 0x455f37, cap: 'round', join: 'round' });
+
+      // Cream throat sac (pulses gently while perched)
+      gFrog
+        .ellipse(
+          3.3 + throatPulse * 0.25,
+          -0.9 + throatPulse * 0.45,
+          2.2 + throatPulse * 0.7,
+          1.4 + throatPulse * 0.65,
+        )
+        .fill(0xe9e4c9)
+        .stroke({ width: 0.8, color: INK, alpha: 0.9 });
+
+      // Layered sage-olive body with cream belly wash
+      gFrog.ellipse(-0.4, -1.6, 5.8, 3.8).fill(0x64804a).stroke({ width: 1.05, color: INK });
+      // Cream lower belly band
+      gFrog.ellipse(0.4, 0.3, 4.1, 1.7).fill({ color: 0xe6e0c2, alpha: 0.92 });
+      // Dorsal sage-olive highlight ridge
+      gFrog.ellipse(-0.8, -2.9, 4.2, 1.5).fill({ color: 0x7e995f, alpha: 0.85 });
+      // Hand-inked moss markings along back
+      gFrog.circle(-2.6, -2.8, 0.95).fill({ color: 0x476136, alpha: 0.82 });
+      gFrog.circle(-0.2, -3.3, 0.78).fill({ color: 0x476136, alpha: 0.78 });
+      gFrog.circle(-1.8, -1.1, 0.65).fill({ color: 0x476136, alpha: 0.72 });
+
+      // Near front leg resting on gunwale
+      const frontFootX = 3.2 + leapExtend * 1.1;
+      const frontFootY = 2.0 + leapExtend * 0.9;
+      gFrog
+        .moveTo(2.4, -0.2)
+        .lineTo(frontFootX, frontFootY)
+        .stroke({ width: 2.3, color: INK, cap: 'round' });
+      gFrog
+        .moveTo(2.4, -0.2)
+        .lineTo(frontFootX, frontFootY)
+        .stroke({ width: 1.2, color: 0x6f8b52, cap: 'round' });
+
+      // Near folded/extending hind leg with thigh & webbed foot
+      const hipX = -2.2 - leapExtend * 0.8;
+      const kneeX = -5.6 - leapExtend * 4.2;
+      const kneeY = -0.2 + leapExtend * 2.4;
+      const footX = -3.4 - leapExtend * 7.6;
+      const footY = 2.2 + leapExtend * 4.4;
+      gFrog
+        .ellipse(lerp(hipX, -3.6, 0.7) - leapExtend * 1.2, 0.4 + leapExtend * 0.8, 2.9, 1.65)
+        .fill(0x55703f)
+        .stroke({ width: 0.95, color: INK });
+      gFrog
+        .moveTo(kneeX, kneeY)
+        .lineTo(footX, footY)
+        .stroke({ width: 2.8, color: INK, cap: 'round' });
+      gFrog
+        .moveTo(kneeX, kneeY)
+        .lineTo(footX, footY)
+        .stroke({ width: 1.5, color: 0x64804a, cap: 'round' });
+      // Delicate toe splay
+      gFrog
+        .moveTo(footX, footY)
+        .lineTo(footX + 1.8 - leapExtend * 1.2, footY + 0.35 + leapExtend * 0.8)
+        .moveTo(footX, footY)
+        .lineTo(footX + 1.2 - leapExtend * 2.0, footY + 0.85 + leapExtend * 1.1)
+        .stroke({ width: 0.85, color: INK, cap: 'round' });
+
+      // Far eye bump peeking over snout
+      gFrog.circle(4.2, -4.1, 1.55).fill(0x55703f).stroke({ width: 0.8, color: INK });
+
+      // Near eye bump with golden eye glint & periodic blink
+      gFrog.circle(2.6, -4.4, 2.05).fill(0x64804a).stroke({ width: 0.9, color: INK });
+      if (blink) {
+        gFrog
+          .moveTo(1.5, -4.4)
+          .quadraticCurveTo(2.6, -3.9, 3.7, -4.4)
+          .stroke({ width: 0.95, color: INK, cap: 'round' });
+      } else {
+        gFrog.circle(2.9, -4.45, 1.05).fill(0xf2d16b);
+        gFrog.ellipse(3.1, -4.45, 0.52, 0.34).fill(INK);
+        gFrog.circle(2.55, -4.85, 0.34).fill(0xfffbe8);
+      }
+
+      // Crisp nostril & soft smile contour
+      gFrog.circle(5.1, -2.5, 0.32).fill(INK);
+      gFrog
+        .moveTo(1.8, -1.6)
+        .quadraticCurveTo(3.8, -1.0, 5.4, -1.8)
+        .stroke({ width: 0.75, color: INK, alpha: 0.78, cap: 'round' });
+    }
+
+    // 2. Perched azure dragonfly on bow stem (Stamp 08 reward)
+    const gFly = this.bowDragonflyGfx;
+    gFly.clear();
+    if (this.bowDragonflyActive) {
+      const dx = bowX + 2.5;
+      const dy = bowY - 7.5 + Math.sin(nowSec * 2.2) * 0.55;
+      const wingBuzz = Math.sin(nowSec * 14) > 0.72 ? Math.sin(nowSec * 45) * 0.18 : 0;
+
+      // Translucent iridescent wings
+      const wingAlpha = 0.42 + Math.sin(nowSec * 6.4) * 0.08;
+      gFly
+        .ellipse(dx - 3.6, dy - 2.6 + wingBuzz * 4, 4.6, 1.35)
+        .fill({ color: 0xbde8ff, alpha: wingAlpha })
+        .stroke({ width: 0.6, color: 0x3b6c88, alpha: 0.55 });
+      gFly
+        .ellipse(dx - 1.2, dy - 3.4 - wingBuzz * 4, 3.8, 1.15)
+        .fill({ color: 0xdff4ff, alpha: wingAlpha })
+        .stroke({ width: 0.6, color: 0x3b6c88, alpha: 0.5 });
+
+      // Slender shimmering azure abdomen & thorax
+      gFly
+        .moveTo(dx - 7.5, dy + 0.8)
+        .lineTo(dx + 1.5, dy - 0.6)
+        .stroke({ width: 1.8, color: 0x1e6087, cap: 'round' });
+      gFly
+        .moveTo(dx - 7.2, dy + 0.7)
+        .lineTo(dx + 1.2, dy - 0.5)
+        .stroke({ width: 1.1, color: 0x4fc3f7, cap: 'round' });
+      gFly
+        .circle(dx + 2.2, dy - 0.8, 1.35)
+        .fill(0x2892c9)
+        .stroke({ width: 0.6, color: INK });
+      gFly.circle(dx + 2.7, dy - 1.1, 0.42).fill(0xd6f6ff);
+    }
   }
 }

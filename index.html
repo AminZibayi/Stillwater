@@ -160,7 +160,6 @@
         <span class="meta-sep" aria-hidden="true"></span>
         <span class="sources-badge" id="activeSourcesBadge" title="Nearby living sounds and lanterns" data-i18n-title="hud_sources_badge_title">0 nearby</span>
       </div>
-      <button type="button" class="mooring-pill hidden" id="mooringPill" aria-live="polite" aria-expanded="false"></button>
     </div>
 
     <div class="top-controls" role="toolbar" aria-label="Pond controls" data-i18n-aria="hud_toolbar_aria">
@@ -193,13 +192,14 @@
         <span class="motif-tip" data-i18n="hud_journal_tip">Field Journal (J)</span>
       </button>
 
-      <button type="button" class="motif-btn" id="settingsBtn" aria-label="Sky &amp; Water" aria-expanded="false" data-i18n-aria="atmosphere_aria">
+      <button type="button" class="motif-btn" id="settingsBtn" aria-label="Settings" aria-expanded="false" data-i18n-aria="atmosphere_aria">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path class="moon-body" d="M15.8 5.2 A6.2 6.2 0 1 0 19.4 14.2 A5.2 5.2 0 0 1 15.8 5.2 Z"/>
-          <path d="M4.5 18.2 Q8.5 16.8 12.5 18.2 T19.5 18.2" stroke-width="1.35"/>
-          <path d="M7.5 21 Q11 19.9 15.5 21" stroke-width="1.2" opacity="0.7"/>
+          <path d="M5 7 H19 M5 12 H19 M5 17 H19" stroke-width="1.35" stroke-linecap="round"/>
+          <circle cx="9" cy="7" r="2.1" fill="#18222a" stroke="currentColor" stroke-width="1.35"/>
+          <circle cx="15" cy="12" r="2.1" fill="#18222a" stroke="currentColor" stroke-width="1.35"/>
+          <circle cx="10.5" cy="17" r="2.1" fill="#18222a" stroke="currentColor" stroke-width="1.35"/>
         </svg>
-        <span class="motif-tip" data-i18n="atmosphere_title">Sky &amp; Water</span>
+        <span class="motif-tip" data-i18n="atmosphere_title">Settings</span>
       </button>
 
       <button type="button" class="motif-btn tip-right" id="helpBtn" aria-label="Field Guide" aria-expanded="false" data-i18n-aria="guide_title">
@@ -220,63 +220,14 @@
     </div>
   </header>
 
-  <!-- Diegetic Ink & Paper Water-Wash Scrim: Sky & Water -->
-  <aside class="ink-sheet" id="settingsDrawer" aria-label="Sky and Water" data-i18n-aria="atmosphere_aria">
+  <!-- Diegetic Ink & Paper Water-Wash Scrim: Settings -->
+  <aside class="ink-sheet" id="settingsDrawer" aria-label="Settings" data-i18n-aria="atmosphere_aria">
     <div class="sheet-header">
-      <span class="sheet-title" data-i18n="atmosphere_title">Sky &amp; Water</span>
+      <span class="sheet-title" data-i18n="atmosphere_title">Settings</span>
       <button type="button" class="sheet-close" id="closeSettingsBtn" aria-label="Close" data-i18n-aria="hud_close_aria">&times;</button>
     </div>
 
-    <div class="sheet-group">
-      <div class="sheet-label" data-i18n="atmosphere_hour_label">Hour</div>
-      <div class="glyph-row" id="timeGroup">
-        <button type="button" class="glyph-choice active" data-time="midnight" title="Midnight" data-i18n-title="atmosphere_hour_midnight">
-          <svg viewBox="0 0 24 24"><path d="M15.5 5.5 A6 6 0 1 0 19 14 A5 5 0 0 1 15.5 5.5 Z"/></svg>
-          <span data-i18n="atmosphere_hour_midnight">Midnight</span>
-        </button>
-        <button type="button" class="glyph-choice" data-time="dawn" title="Dawn" data-i18n-title="atmosphere_hour_dawn">
-          <svg viewBox="0 0 24 24"><path d="M4 16 H20 M8 16 A4 4 0 0 1 16 16 M12 7 V9.5 M6.5 10.5 L8 12 M17.5 10.5 L16 12"/></svg>
-          <span data-i18n="atmosphere_hour_dawn">Dawn</span>
-        </button>
-        <button type="button" class="glyph-choice" data-time="jade" title="Jade" data-i18n-title="atmosphere_hour_jade">
-          <svg viewBox="0 0 24 24"><path d="M12 19 C12 13 15 9 18 6 C12 6 8 9 7 15 C9 15 10.5 16.5 12 19 Z"/></svg>
-          <span data-i18n="atmosphere_hour_jade">Jade</span>
-        </button>
-        <button type="button" class="glyph-choice" data-time="dusk" title="Dusk" data-i18n-title="atmosphere_hour_dusk">
-          <svg viewBox="0 0 24 24"><path d="M4 16 H20 M7.5 16 A4.5 4.5 0 0 1 16.5 16 M5 19.5 Q12 18 19 19.5"/></svg>
-          <span data-i18n="atmosphere_hour_dusk">Dusk</span>
-        </button>
-      </div>
-      <button type="button" class="ink-toggle" id="dayCycleToggle" aria-pressed="false">
-        <span class="ink-dot"></span>
-        <span data-i18n="atmosphere_day_cycle_toggle">Gentle passing of hours</span>
-      </button>
-      <div class="pace-row" id="diurnalPaceGroup" role="group" aria-label="Day cycle speed" data-i18n-aria="atmosphere_pace_group_aria">
-        <button type="button" class="pace-btn" data-pace="swift" data-i18n="atmosphere_pace_swift">45s · Swift</button>
-        <button type="button" class="pace-btn active" data-pace="standard" data-i18n="atmosphere_pace_standard">90s · Calm</button>
-        <button type="button" class="pace-btn" data-pace="deep" data-i18n="atmosphere_pace_deep">180s · Deep</button>
-      </div>
-    </div>
-
-    <div class="sheet-group">
-      <div class="sheet-label" data-i18n="atmosphere_weather_label">Weather</div>
-      <div class="glyph-row glyph-row-3" id="weatherGroup">
-        <button type="button" class="glyph-choice active" data-weather="calm" title="Still" data-i18n-title="atmosphere_weather_calm">
-          <svg viewBox="0 0 24 24"><path d="M4 13 Q8 11 12 13 T20 13 M6 17 Q10 15.5 14 17 T20 17"/></svg>
-          <span data-i18n="atmosphere_weather_calm">Still</span>
-        </button>
-        <button type="button" class="glyph-choice" data-weather="rain" title="Rain" data-i18n-title="atmosphere_weather_rain">
-          <svg viewBox="0 0 24 24"><path d="M8 7 L6.5 13 M13 6 L11.5 14 M17.5 8 L16 14 M6 18 Q12 16.5 18 18"/></svg>
-          <span data-i18n="atmosphere_weather_rain">Rain</span>
-        </button>
-        <button type="button" class="glyph-choice" data-weather="fireflies" title="Fireflies" data-i18n-title="atmosphere_weather_fireflies">
-          <svg viewBox="0 0 24 24"><circle cx="8" cy="14" r="1.4" fill="currentColor"/><circle cx="15" cy="9" r="1.8" fill="currentColor"/><circle cx="17" cy="16" r="1.1" fill="currentColor"/><circle cx="11" cy="11" r="1" fill="currentColor"/></svg>
-          <span data-i18n="atmosphere_weather_fireflies">Fireflies</span>
-        </button>
-      </div>
-    </div>
-
-    <div class="sheet-group">
+    <div class="sheet-group" id="chimeSettingGroup">
       <div class="sheet-label" data-i18n="atmosphere_chime_title">Water Chime</div>
       <div class="chime-row" id="chimeGroup" role="group" aria-label="Water chime timbre" data-i18n-aria="atmosphere_chime_group_aria"></div>
     </div>
@@ -386,7 +337,7 @@
     </div>
   </aside>
 
-  <!-- Read-Only 3-Tab Field Journal -->
+  <!-- Read-Only 4-Tab Field Journal -->
   <div class="journal-backdrop" id="journalBackdrop" aria-hidden="true"></div>
   <section class="journal-modal" id="journalDrawer" role="dialog" aria-modal="true" aria-label="Field Journal" data-i18n-aria="journal_title">
     <div class="journal-header">
@@ -399,7 +350,8 @@
     <div class="journal-tabs" role="tablist">
       <button type="button" class="journal-tab active" data-tab="notes" role="tab" aria-selected="true" data-i18n="journal_tab_notes">Field Notes</button>
       <button type="button" class="journal-tab" data-tab="postcards" role="tab" aria-selected="false" data-i18n="journal_tab_postcards">Postcards</button>
-      <button type="button" class="journal-tab" data-tab="chart" role="tab" aria-selected="false" data-i18n="journal_tab_chart">Sanctuary</button>
+      <button type="button" class="journal-tab" data-tab="arts" role="tab" aria-selected="false" data-i18n="journal_tab_pond_arts">Pond Arts</button>
+      <button type="button" class="journal-tab" data-tab="chart" role="tab" aria-selected="false" data-i18n="journal_tab_chart">Chart</button>
     </div>
 
     <div class="journal-body">
@@ -411,6 +363,10 @@
       <div class="journal-pane" id="tabPostcards">
         <div class="stamps-grid" id="journalStampsGrid"></div>
         <div class="postcard-stage" id="postcardDetail"></div>
+      </div>
+
+      <div class="journal-pane" id="tabPondArts">
+        <div class="pond-arts-grid" id="journalPondArtsGrid"></div>
       </div>
 
       <div class="journal-pane" id="tabSanctuary">
@@ -438,28 +394,84 @@
   </div>
 
   <div class="zoom-whisper" id="zoomWhisper" aria-live="polite"></div>
+  <div class="gentle-whisper" id="gentleWhisper" aria-live="polite"></div>
+  <div class="pier-unlock-whisper" id="pierUnlockWhisper" aria-live="polite">
+    <img src="/assets/ui/pier_lantern_glyph.png" class="pier-glyph-icon" alt="" aria-hidden="true" />
+    <span id="pierUnlockWhisperText"></span>
+  </div>
+  <button type="button" class="mooring-whisper hidden" id="mooringWhisper" aria-live="polite" aria-expanded="false">
+    <img src="/assets/ui/pier_lantern_glyph.png" class="pier-glyph-icon" alt="" aria-hidden="true" />
+    <span id="mooringWhisperText"></span>
+  </button>
+  <button type="button" class="world-instrument-whisper hidden" id="worldInstrumentWhisper" aria-live="polite" aria-expanded="false">
+    <img src="/assets/ui/pier_lantern_glyph.png" class="pier-glyph-icon" alt="" aria-hidden="true" />
+    <span id="worldInstrumentWhisperText"></span>
+  </button>
   <div class="first-hint" id="firstHint" data-i18n="hud_first_hint_desktop">Click, drag, or use WASD to row</div>
 
-  <footer class="hud-bottom" id="hudBottom">
-    <div class="compass-wrap" id="compassWrap">
-      <button type="button" class="compass-instrument" id="compassBtn" aria-label="Toggle coordinates and speed" aria-expanded="false" data-i18n-aria="hud_compass_aria">
-        <svg class="compass-dial-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
-          <circle cx="24" cy="24" r="21" fill="rgba(12,19,26,0.52)" stroke="rgba(214,223,230,0.32)" stroke-width="1.2"/>
-          <circle cx="24" cy="24" r="17.5" stroke="rgba(214,223,230,0.14)" stroke-width="0.85" stroke-dasharray="2 3.2"/>
-          <path d="M24 3.5 V7.2 M24 40.8 V44.5 M3.5 24 H7.2 M40.8 24 H44.5" stroke="rgba(235,232,223,0.48)" stroke-width="1.2" stroke-linecap="round"/>
-          <text x="24" y="13.5" text-anchor="middle" fill="rgba(242,190,122,0.82)" font-family="Newsreader, Georgia, serif" font-size="6.8" data-i18n="compass_north_short">N</text>
-          <circle cx="24" cy="24" r="1.9" fill="#f0ece2" stroke="#0b1116" stroke-width="0.9"/>
-        </svg>
-        <div class="compass-needle" id="compassNeedle" aria-hidden="true">
-          <svg viewBox="0 0 8 24" width="8" height="24" fill="none">
-            <polygon points="4,1 6.5,12 4,10.5 1.5,12" fill="#c97250"/>
-            <polygon points="4,23 6.5,12 4,13.5 1.5,12" fill="rgba(235,232,223,0.4)"/>
-          </svg>
-        </div>
+  <!-- Painted Diegetic Dial Popovers (also used by fixed Stone Sundials & Shrine Weather-Vanes) -->
+  <div class="dial-popover" id="inkClockPopover" role="dialog" aria-label="Water-Ink Clock" aria-hidden="true" data-i18n-aria="instrument_clock_aria">
+    <div class="dial-popover-face" id="inkClockDialFace">
+      <img src="/assets/ui/ink_clock_dial.png" class="dial-face-img" alt="" aria-hidden="true" draggable="false" />
+      <img src="/assets/ui/ink_clock_hand.png" class="dial-hand-img" id="inkClockPopoverHand" alt="" aria-hidden="true" draggable="false" />
+      <button type="button" class="dial-quadrant dial-q-ne" data-time="jade" aria-label="Jade" data-i18n-aria="atmosphere_hour_jade"></button>
+      <button type="button" class="dial-quadrant dial-q-se" data-time="dusk" aria-label="Dusk" data-i18n-aria="atmosphere_hour_dusk"></button>
+      <button type="button" class="dial-quadrant dial-q-sw" data-time="midnight" aria-label="Midnight" data-i18n-aria="atmosphere_hour_midnight"></button>
+      <button type="button" class="dial-quadrant dial-q-nw" data-time="dawn" aria-label="Dawn" data-i18n-aria="atmosphere_hour_dawn"></button>
+    </div>
+    <div class="dial-popover-caption" id="inkClockCaption">Dusk</div>
+    <div class="dial-popover-controls">
+      <button type="button" class="ink-toggle" id="dayCycleToggle" aria-pressed="false">
+        <span class="ink-dot"></span>
+        <span data-i18n="atmosphere_day_cycle_toggle">Gentle passing of hours</span>
       </button>
-      <div class="compass-details" id="compassDetails">
-        <div class="coords-text" id="coordsText">0m N &middot; 0m E</div>
-        <div class="coords-sub" id="speedText">Gliding &middot; 1.2 kt</div>
+      <div class="pace-row" id="diurnalPaceGroup" role="group" aria-label="Day cycle speed" data-i18n-aria="atmosphere_pace_group_aria">
+        <button type="button" class="pace-btn" data-pace="swift" data-i18n="atmosphere_pace_swift">45s · Swift</button>
+        <button type="button" class="pace-btn active" data-pace="standard" data-i18n="atmosphere_pace_standard">90s · Calm</button>
+        <button type="button" class="pace-btn" data-pace="deep" data-i18n="atmosphere_pace_deep">180s · Deep</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dial-popover" id="weatherGlassPopover" role="dialog" aria-label="Weather Glass" aria-hidden="true" data-i18n-aria="instrument_weather_aria">
+    <div class="dial-popover-face" id="weatherGlassDialFace">
+      <img src="/assets/ui/weather_glass_dial.png" class="dial-face-img" alt="" aria-hidden="true" draggable="false" />
+      <img src="/assets/ui/weather_glass_hand.png" class="dial-hand-img" id="weatherGlassPopoverHand" alt="" aria-hidden="true" draggable="false" />
+      <button type="button" class="dial-quadrant dial-q-ne" data-weather="breeze" aria-label="Breeze" data-i18n-aria="atmosphere_weather_breeze"></button>
+      <button type="button" class="dial-quadrant dial-q-se" data-weather="mist" aria-label="Mist" data-i18n-aria="atmosphere_weather_mist"></button>
+      <button type="button" class="dial-quadrant dial-q-sw" data-weather="rain" aria-label="Rain" data-i18n-aria="atmosphere_weather_rain"></button>
+      <button type="button" class="dial-quadrant dial-q-nw" data-weather="still" aria-label="Still" data-i18n-aria="atmosphere_weather_still"></button>
+    </div>
+    <div class="dial-popover-caption" id="weatherGlassCaption">Still</div>
+  </div>
+
+  <footer class="hud-bottom" id="hudBottom">
+    <div class="hud-bottom-left">
+      <div class="diegetic-instruments" id="diegeticInstruments">
+        <div class="instrument-wrap hidden" id="inkClockWrap">
+          <button type="button" class="instrument-medallion" id="inkClockBtn" aria-label="Water-Ink Clock" aria-expanded="false" data-i18n-aria="instrument_clock_aria">
+            <img src="/assets/ui/ink_clock_dial.png" class="dial-face-img" alt="" aria-hidden="true" draggable="false" />
+            <img src="/assets/ui/ink_clock_hand.png" class="dial-hand-img" id="inkClockHand" alt="" aria-hidden="true" draggable="false" />
+          </button>
+        </div>
+        <div class="instrument-wrap hidden" id="weatherGlassWrap">
+          <button type="button" class="instrument-medallion" id="weatherGlassBtn" aria-label="Weather Glass" aria-expanded="false" data-i18n-aria="instrument_weather_aria">
+            <img src="/assets/ui/weather_glass_dial.png" class="dial-face-img" alt="" aria-hidden="true" draggable="false" />
+            <img src="/assets/ui/weather_glass_hand.png" class="dial-hand-img" id="weatherGlassHand" alt="" aria-hidden="true" draggable="false" />
+          </button>
+        </div>
+      </div>
+
+      <div class="compass-wrap" id="compassWrap">
+        <button type="button" class="compass-instrument" id="compassBtn" aria-label="Toggle coordinates and speed" aria-expanded="false" data-i18n-aria="hud_compass_aria">
+          <img src="/assets/ui/compass_rose.png" class="compass-rose-img" alt="" aria-hidden="true" draggable="false" />
+          <img src="/assets/ui/compass_bow_pointer.png" class="compass-pointer-img" id="compassNeedle" alt="" aria-hidden="true" draggable="false" />
+          <img src="/assets/ui/compass_clue_star.png" class="compass-clue-star hidden" id="compassClueStar" alt="" aria-hidden="true" draggable="false" />
+        </button>
+        <div class="compass-details" id="compassDetails">
+          <div class="coords-text" id="coordsText">0m N &middot; 0m E</div>
+          <div class="coords-sub" id="speedText">Gliding &middot; 1.2 kt</div>
+        </div>
       </div>
     </div>
 
@@ -470,6 +482,7 @@
           <path d="M12 10.2 C10.8 11.8 11.2 13.4 12 13.8 C12.8 13.4 13.2 11.8 12 10.2 Z" fill="currentColor"/>
           <path d="M5.5 19 Q12 17.2 18.5 19" stroke-width="1.35"/>
         </svg>
+        <span class="lantern-count-badge" id="wishLanternBadge" aria-hidden="true">3</span>
         <span class="motif-tip" data-i18n="hud_wish_lantern_tip">Release Lantern (L)</span>
       </button>
 

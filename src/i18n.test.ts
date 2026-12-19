@@ -12,6 +12,7 @@ import {
   getChimeCopy,
   getCostumeCopy,
   getJournalNoteCopy,
+  getPondArtCopy,
   getRitualTitle,
   getScenarioName,
   getSplashStrings,
@@ -70,13 +71,63 @@ describe('i18n facade', () => {
 
     const ritualIds: RitualId[] = [
       'harmonic_lantern_chain',
-      'lantern_escort',
       'lotus_awakening',
       'silent_oar',
       'stillness_encounter',
     ];
     for (const id of ritualIds) {
       expect(getRitualTitle(id).trim().length).toBeGreaterThan(0);
+      const art = getPondArtCopy(id);
+      expect(art.title.trim().length).toBeGreaterThan(0);
+      expect(art.note.trim().length).toBeGreaterThan(0);
+    }
+
+    // Overhaul Wave 1/2 forward-compatible keys
+    expect(getJournalNoteCopy('breeze_reeds').title).toBe('Breeze Through the Reeds');
+    expect(getScenarioName('breeze_reeds')).toBe('Breeze Through the Reeds');
+    expect(getRitualTitle('current_dance')).toBe('Current Dance');
+    expect(getPondArtCopy('current_dance').note.trim().length).toBeGreaterThan(0);
+  });
+
+  it('enforces unified canonical Stamp names (U-01) across all 10 Drift Bottles', () => {
+    const expected: Record<string, string> = {
+      bottle_01_flute: 'The Tied Reed Flute',
+      bottle_06_downstream: 'The Brass River Buoy',
+      bottle_09_echo: 'The Crescent Torii',
+      bottle_03_stones: 'The Moss Stone Candle',
+      bottle_10_nest: 'The Woven Reed Nest',
+      bottle_04_curtain: 'The Weeping Willow Frond',
+      bottle_07_watcher: 'The Wading Heron',
+      bottle_08_cairn: 'The Azure Dragonfly',
+      bottle_05_sunrise: 'The Open White Lotus',
+      bottle_02_bells: 'The Three-Flame Crest',
+    };
+
+    for (const bottle of DRIFT_BOTTLE_CATALOG) {
+      const copy = getBottleCopy(bottle.id);
+      expect(copy.title, `unified name mismatch for ${bottle.id}`).toBe(copy.stampName);
+      expect(copy.title, `unexpected canonical name for ${bottle.id}`).toBe(expected[bottle.id]);
+    }
+  });
+
+  it('enforces strict Glossary terminology (U-05) across messages/en.json', () => {
+    const messages = JSON.parse(rawMessages) as Record<string, unknown>;
+    const forbidden: Array<{ pattern: RegExp; reason: string }> = [
+      { pattern: /\bbiomes?\b/i, reason: 'use Waters instead of biome/biomes' },
+      { pattern: /\bzones?\b/i, reason: 'use Waters instead of zone/zones' },
+      { pattern: /\bstone lanterns?\b/i, reason: 'use Shrines instead of stone lanterns' },
+      { pattern: /\blit lanterns\b/i, reason: 'use lit Shrines instead of lit lanterns' },
+      { pattern: /\bmooring pill\b/i, reason: 'retired yellow mooring pill; use dock whisper' },
+      { pattern: /\bbottle stor(y|ies)\b/i, reason: 'use Stamps instead of bottle stories' },
+      { pattern: /\bArc (I|II|III)\b/, reason: 'remove internal Arc I/II/III jargon' },
+      { pattern: /\bAct (I|II)\b/, reason: 'remove internal Act I/II jargon' },
+    ];
+
+    for (const [key, value] of Object.entries(messages)) {
+      if (key === '$schema' || typeof value !== 'string') continue;
+      for (const rule of forbidden) {
+        expect(rule.pattern.test(value), `${key}: "${value}" (${rule.reason})`).toBe(false);
+      }
     }
   });
 

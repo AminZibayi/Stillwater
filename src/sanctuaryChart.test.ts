@@ -36,16 +36,23 @@ describe('Sanctuary Cartography Chart Projection', () => {
     expect(chart.borders).toHaveLength(4);
     expect(chart.borders.every((edge) => edge.kind === 'frontier')).toBe(true);
 
+    // Run-1 starts with zero lit sanctuaries (strict organic onboarding)
+    expect(chart.sanctuaries).toHaveLength(0);
+
     // Origin Boathouse (-195, -180) and lan:0,0 (340, -210)
     expect(getChunkPierWorldPos(0, 0)).toEqual({ x: -195, z: -180 });
     expect(getChunkLanternWorldPos(0, 0)).toEqual({ x: 340, z: -210 });
 
-    expect(chart.sanctuaries).toHaveLength(1);
-    const lantern = chart.sanctuaries[0];
-    const dist = Math.hypot(lantern.x - chart.boathousePos.x, lantern.y - chart.boathousePos.y);
+    const litChart = buildSanctuaryChartData(makeSave({ litSanctuaries: ['lan:0,0'] }));
+    expect(litChart.sanctuaries).toHaveLength(1);
+    const lantern = litChart.sanctuaries[0];
+    const dist = Math.hypot(
+      lantern.x - litChart.boathousePos.x,
+      lantern.y - litChart.boathousePos.y,
+    );
     expect(dist).toBeGreaterThan(12);
-    expect(lantern.x).toBeGreaterThan(chart.boathousePos.x);
-    expect(lantern.y).toBeLessThan(chart.boathousePos.y);
+    expect(lantern.x).toBeGreaterThan(litChart.boathousePos.x);
+    expect(lantern.y).toBeLessThan(litChart.boathousePos.y);
   });
 
   it('projects N/NE travel sanctuaries and N/NE labels strictly into N/NE quadrant', () => {
@@ -125,26 +132,26 @@ describe('Sanctuary Cartography Chart Projection', () => {
     }
   });
 
-  it('fills the rectangular chart cleanly when all 72 chunks are discovered and wraps legacy keys', () => {
+  it('fills the rectangular chart cleanly when all 128 chunks are discovered and wraps legacy keys', () => {
     const legacySave = makeSave({
-      discoveredChunks: ['0,0', '12,-5', '-11,4'],
-      litSanctuaries: ['lan:0,0', 'lan:12,-5', 'lan:-11,4'],
+      discoveredChunks: ['0,0', '16,-7', '-15,5'],
+      litSanctuaries: ['lan:0,0', 'lan:16,-7', 'lan:-15,5'],
     });
     const chart = buildSanctuaryChartData(legacySave);
     const baseChart = buildSanctuaryChartData(createDefaultSave());
 
     expect(chart.boathousePos).toEqual(baseChart.boathousePos);
     expect(chart.cells.some((c) => c.key === '0,1')).toBe(true);
-    expect(chart.cells.some((c) => c.key === '1,-2')).toBe(true);
+    expect(chart.cells.some((c) => c.key === '1,-3')).toBe(true);
 
-    const all72: string[] = [];
+    const all128: string[] = [];
     for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
       for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
-        all72.push(`${cx},${cz}`);
+        all128.push(`${cx},${cz}`);
       }
     }
-    const fullChart = buildSanctuaryChartData(makeSave({ discoveredChunks: all72 }));
-    expect(fullChart.cells).toHaveLength(72);
+    const fullChart = buildSanctuaryChartData(makeSave({ discoveredChunks: all128 }));
+    expect(fullChart.cells).toHaveLength(128);
 
     const minX = Math.min(...fullChart.cells.map((c) => c.x));
     const maxX = Math.max(...fullChart.cells.map((c) => c.x + c.width));

@@ -1,12 +1,12 @@
 import alea from 'alea';
 import { CHUNK_SIZE } from './theme';
 
-export const WORLD_CHUNKS_X = 12;
-export const WORLD_CHUNKS_Z = 6;
-export const WORLD_MIN_CHUNK_X = -6;
-export const WORLD_MAX_CHUNK_X = 5;
-export const WORLD_MIN_CHUNK_Z = -3;
-export const WORLD_MAX_CHUNK_Z = 2;
+export const WORLD_CHUNKS_X = 16;
+export const WORLD_CHUNKS_Z = 8;
+export const WORLD_MIN_CHUNK_X = -8;
+export const WORLD_MAX_CHUNK_X = 7;
+export const WORLD_MIN_CHUNK_Z = -4;
+export const WORLD_MAX_CHUNK_Z = 3;
 export const WORLD_SIZE_X = WORLD_CHUNKS_X * CHUNK_SIZE;
 export const WORLD_SIZE_Z = WORLD_CHUNKS_Z * CHUNK_SIZE;
 export const WORLD_HALF_X = WORLD_SIZE_X / 2;
@@ -18,15 +18,15 @@ const TORUS_WORLD_FREQ_Z = TORUS_TAU / WORLD_SIZE_Z;
 const TORUS_CHUNK_FREQ_X = TORUS_TAU / WORLD_CHUNKS_X;
 const TORUS_CHUNK_FREQ_Z = TORUS_TAU / WORLD_CHUNKS_Z;
 
-/** Maps any chunk X index into the canonical 12x6 closed-loop range [-6..5]. */
+/** Maps any chunk X index into the canonical 16x8 closed-loop range [-8..7]. */
 export function wrapChunkX(c: number): number {
-  const wrapped = ((((Math.floor(c) + 6) % WORLD_CHUNKS_X) + WORLD_CHUNKS_X) % WORLD_CHUNKS_X) - 6;
+  const wrapped = ((((Math.floor(c) + 8) % WORLD_CHUNKS_X) + WORLD_CHUNKS_X) % WORLD_CHUNKS_X) - 8;
   return wrapped === 0 ? 0 : wrapped;
 }
 
-/** Maps any chunk Z index into the canonical 12x6 closed-loop range [-3..2]. */
+/** Maps any chunk Z index into the canonical 16x8 closed-loop range [-4..3]. */
 export function wrapChunkZ(c: number): number {
-  const wrapped = ((((Math.floor(c) + 3) % WORLD_CHUNKS_Z) + WORLD_CHUNKS_Z) % WORLD_CHUNKS_Z) - 3;
+  const wrapped = ((((Math.floor(c) + 4) % WORLD_CHUNKS_Z) + WORLD_CHUNKS_Z) % WORLD_CHUNKS_Z) - 4;
   return wrapped === 0 ? 0 : wrapped;
 }
 
@@ -60,7 +60,7 @@ export function toroidalDeltaZ(from: number, to: number): number {
   return d === 0 ? 0 : d;
 }
 
-/** Shortest Euclidean distance between two world points on the 12x6 closed-loop torus. */
+/** Shortest Euclidean distance between two world points on the 16x8 closed-loop torus. */
 export function toroidalDistance(x1: number, z1: number, x2: number, z2: number): number {
   return Math.hypot(toroidalDeltaX(x1, x2), toroidalDeltaZ(z1, z2));
 }
@@ -375,20 +375,20 @@ interface ToroidalBiomeSeed {
 }
 
 /**
- * 10 well-spaced toroidal seeds partitioning the 12x6 landscape pond [-6..5] x [-3..2].
- * Every biome forms a cohesive 5..9 chunk territory wrapping seamlessly across +/-WORLD_HALF_X/Z.
+ * 10 well-spaced toroidal seeds partitioning the 16x8 landscape pond [-8..7] x [-4..3].
+ * Every biome forms a cohesive territory (>=8 chunks) wrapping seamlessly across +/-WORLD_HALF_X/Z.
  */
 const TOROIDAL_BIOME_SEEDS: readonly ToroidalBiomeSeed[] = [
-  { biome: BIOMES.lantern_cove, x: 0.2, z: 0.1 },
-  { biome: BIOMES.whispering_reeds, x: 3.1, z: 0.2 },
-  { biome: BIOMES.mossy_shallows, x: -2.9, z: -0.1 },
-  { biome: BIOMES.cattail_hollow, x: -5.8, z: 0.1 },
-  { biome: BIOMES.lotus_basin, x: 0.0, z: -2.1 },
-  { biome: BIOMES.dragonfly_reach, x: 4.1, z: -2.0 },
-  { biome: BIOMES.moonlit_inlet, x: -4.0, z: -2.0 },
-  { biome: BIOMES.willow_drift, x: -0.2, z: 2.0 },
-  { biome: BIOMES.silver_bend, x: 3.9, z: 2.0 },
-  { biome: BIOMES.quiet_marsh, x: -4.1, z: 1.9 },
+  { biome: BIOMES.lantern_cove, x: 0.27, z: 0.13 },
+  { biome: BIOMES.whispering_reeds, x: 4.13, z: 0.27 },
+  { biome: BIOMES.mossy_shallows, x: -3.87, z: -0.13 },
+  { biome: BIOMES.cattail_hollow, x: -7.73, z: 0.13 },
+  { biome: BIOMES.lotus_basin, x: 0.0, z: -2.8 },
+  { biome: BIOMES.dragonfly_reach, x: 5.47, z: -2.67 },
+  { biome: BIOMES.moonlit_inlet, x: -5.33, z: -2.67 },
+  { biome: BIOMES.willow_drift, x: -0.27, z: 2.67 },
+  { biome: BIOMES.silver_bend, x: 5.2, z: 2.67 },
+  { biome: BIOMES.quiet_marsh, x: -5.47, z: 2.53 },
 ];
 
 const biomeCache = new Map<string, BiomeDefinition>();
@@ -402,7 +402,7 @@ function periodicChunkDelta(a: number, b: number, period: number): number {
 }
 
 /**
- * Deterministic periodic macro-biome layout over a 12x6 toroidal pond [-6..5] x [-3..2].
+ * Deterministic periodic macro-biome layout over a 16x8 toroidal pond [-8..7] x [-4..3].
  * Chunk (0, 0) is permanently anchored to Lantern Cove; surrounding chunks form
  * contiguous multi-chunk biome territories wrapping seamlessly across all pond edges.
  */
@@ -512,30 +512,30 @@ export function getBiomeDragAt(wx: number, wz: number): number {
 }
 
 /**
- * Deterministic Outpost Pier placement: 1 per 4x3 block across the 12x6 pond (6 piers), never on (0, 0).
+ * Deterministic Outpost Pier placement: 1 per 4x4 block across the 16x8 pond (8 piers), never on (0, 0).
  */
 export function hasOutpostPier(cx: number, cz: number): boolean {
   const icx = wrapChunkX(cx);
   const icz = wrapChunkZ(cz);
   if (icx === 0 && icz === 0) return false;
 
-  const gx = Math.floor((icx + 6) / 4);
-  const gz = Math.floor((icz + 3) / 3);
-  const lx = icx + 6 - gx * 4;
-  const lz = icz + 3 - gz * 3;
+  const gx = Math.floor((icx + 8) / 4);
+  const gz = Math.floor((icz + 4) / 4);
+  const lx = icx + 8 - gx * 4;
+  const lz = icz + 4 - gz * 4;
 
   const rng = alea(`outpost-rect:${gx},${gz}`);
-  let targetIdx = Math.floor(rng() * 12);
-  // Block (1, 1) contains canonical chunk (0, 0) at lx=2, lz=0 -> idx = 2
-  const originIdx = 2;
-  if (gx === 1 && gz === 1 && targetIdx === originIdx) {
-    targetIdx = (originIdx + 1) % 12;
+  let targetIdx = Math.floor(rng() * 16);
+  // Block (2, 1) contains canonical chunk (0, 0) at lx=0, lz=0 -> idx = 0
+  const originIdx = 0;
+  if (gx === 2 && gz === 1 && targetIdx === originIdx) {
+    targetIdx = (originIdx + 1) % 16;
   }
   return lz * 4 + lx === targetIdx;
 }
 
 /**
- * Deterministic world position for a chunk's sanctuary lantern (periodic across the 12x6 torus).
+ * Deterministic world position for a chunk's sanctuary lantern (periodic across the 16x8 torus).
  */
 export function getChunkLanternWorldPos(cx: number, cz: number): { x: number; z: number } {
   const icx = Math.floor(cx) || 0;
@@ -568,4 +568,172 @@ export function getChunkPierWorldPos(cx: number, cz: number): { x: number; z: nu
     x: icx * CHUNK_SIZE + 220 + rng() * (CHUNK_SIZE - 440),
     z: icz * CHUNK_SIZE + 220 + rng() * (CHUNK_SIZE - 440),
   };
+}
+
+/**
+ * Deterministic world position for a chunk's signature prop, kept well clear of its
+ * sanctuary lantern (>=160u) and outpost pier (>=200u when present).
+ */
+export function getChunkSignaturePropWorldPos(cx: number, cz: number): { x: number; z: number } {
+  const icx = Math.floor(cx) || 0;
+  const icz = Math.floor(cz) || 0;
+  const ccx = wrapChunkX(icx);
+  const ccz = wrapChunkZ(icz);
+  if (ccx === 0 && ccz === 0) {
+    return { x: icx * CHUNK_SIZE + 195, z: icz * CHUNK_SIZE + 165 };
+  }
+
+  const baseX = icx * CHUNK_SIZE;
+  const baseZ = icz * CHUNK_SIZE;
+  const lantern = getChunkLanternWorldPos(icx, icz);
+  const checkPier = hasOutpostPier(ccx, ccz);
+  const pier = checkPier ? getChunkPierWorldPos(icx, icz) : null;
+
+  const minBound = 220;
+  const maxBound = CHUNK_SIZE - 220;
+  const span = maxBound - minBound;
+  const isClear = (x: number, z: number): boolean => {
+    if (Math.hypot(x - lantern.x, z - lantern.z) < 160) return false;
+    if (pier && Math.hypot(x - pier.x, z - pier.z) < 200) return false;
+    return true;
+  };
+
+  const rng = alea(`sigprop-pos:${ccx},${ccz}`);
+  for (let i = 0; i < 24; i++) {
+    const x = baseX + minBound + rng() * span;
+    const z = baseZ + minBound + rng() * span;
+    if (isClear(x, z)) {
+      return { x, z };
+    }
+  }
+
+  // Deterministic fallback picking the candidate with maximum clearance from lantern and pier.
+  let bestX = baseX + minBound;
+  let bestZ = baseZ + minBound;
+  let bestClearance = -1;
+  const steps = 6;
+  for (let zi = 0; zi <= steps; zi++) {
+    for (let xi = 0; xi <= steps; xi++) {
+      const x = baseX + minBound + (xi / steps) * span;
+      const z = baseZ + minBound + (zi / steps) * span;
+      const dLantern = Math.hypot(x - lantern.x, z - lantern.z);
+      const dPier = pier ? Math.hypot(x - pier.x, z - pier.z) - 40 : Number.POSITIVE_INFINITY;
+      const clearance = Math.min(dLantern, dPier);
+      if (clearance > bestClearance) {
+        bestClearance = clearance;
+        bestX = x;
+        bestZ = z;
+      }
+    }
+  }
+  return { x: bestX, z: bestZ };
+}
+
+export type ShrineActType = 'acoustic' | 'offering' | 'stillness';
+
+const BIOME_SHRINE_ACT: Readonly<Record<BiomeId, ShrineActType>> = {
+  lantern_cove: 'acoustic',
+  whispering_reeds: 'acoustic',
+  silver_bend: 'acoustic',
+  moonlit_inlet: 'acoustic',
+  mossy_shallows: 'offering',
+  cattail_hollow: 'offering',
+  willow_drift: 'offering',
+  quiet_marsh: 'stillness',
+  dragonfly_reach: 'stillness',
+  lotus_basin: 'stillness',
+};
+
+export function getBiomeShrineAct(biomeId: BiomeId): ShrineActType {
+  return BIOME_SHRINE_ACT[biomeId];
+}
+
+export function getWaterAwakeningThreshold(biomeId: BiomeId): number {
+  return biomeId === 'lantern_cove' ? 2 : 3;
+}
+
+export function getWaterChunks(biomeId: BiomeId): { cx: number; cz: number }[] {
+  const result: { cx: number; cz: number }[] = [];
+  for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+    for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+      if (getBiomeAt(cx, cz).id === biomeId) {
+        result.push({ cx, cz });
+      }
+    }
+  }
+  return result;
+}
+
+const WEATHER_VANE_BIOMES: readonly BiomeId[] = [
+  'whispering_reeds',
+  'mossy_shallows',
+  'dragonfly_reach',
+];
+
+let weatherVaneChunkKeysCache: Set<string> | null = null;
+
+function getWeatherVaneChunkKeys(): Set<string> {
+  if (weatherVaneChunkKeysCache) return weatherVaneChunkKeysCache;
+  const keys = new Set<string>();
+  for (const biomeId of WEATHER_VANE_BIOMES) {
+    const seed = TOROIDAL_BIOME_SEEDS.find((s) => s.biome.id === biomeId);
+    const chunks = getWaterChunks(biomeId);
+    let bestKey: string | null = null;
+    let bestNeighborCount = -1;
+    let bestDistSq = Number.POSITIVE_INFINITY;
+    for (const c of chunks) {
+      let sameNeighbors = 0;
+      for (const [dx, dz] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [-1, 1],
+        [1, -1],
+        [-1, -1],
+      ] as const) {
+        if (getBiomeAt(c.cx + dx, c.cz + dz).id === biomeId) {
+          sameNeighbors++;
+        }
+      }
+      const ddx = seed ? periodicChunkDelta(c.cx, seed.x, WORLD_CHUNKS_X) : 0;
+      const ddz = seed ? periodicChunkDelta(c.cz, seed.z, WORLD_CHUNKS_Z) : 0;
+      const distSq = ddx * ddx + ddz * ddz;
+      if (
+        sameNeighbors > bestNeighborCount ||
+        (sameNeighbors === bestNeighborCount && distSq < bestDistSq)
+      ) {
+        bestNeighborCount = sameNeighbors;
+        bestDistSq = distSq;
+        bestKey = `${c.cx},${c.cz}`;
+      }
+    }
+    if (bestKey) keys.add(bestKey);
+  }
+  weatherVaneChunkKeysCache = keys;
+  return keys;
+}
+
+/**
+ * Curated scarcity: returns true for exactly 3 landmark Shrines across the 16x8 pond
+ * (the canonical most-interior chunk of whispering_reeds, mossy_shallows, and dragonfly_reach).
+ */
+export function hasFixedWeatherVane(cx: number, cz: number): boolean {
+  const icx = wrapChunkX(cx);
+  const icz = wrapChunkZ(cz);
+  return getWeatherVaneChunkKeys().has(`${icx},${icz}`);
+}
+
+/**
+ * Curated scarcity: returns true for exactly 3 well-spaced Outpost Piers out of the 8
+ * (in 4x4 grid blocks (0, 0), (2, 1), and (3, 0)).
+ */
+export function hasPierSundial(cx: number, cz: number): boolean {
+  const icx = wrapChunkX(cx);
+  const icz = wrapChunkZ(cz);
+  if (!hasOutpostPier(icx, icz)) return false;
+  const gx = Math.floor((icx + 8) / 4);
+  const gz = Math.floor((icz + 4) / 4);
+  return (gx === 0 && gz === 0) || (gx === 2 && gz === 1) || (gx === 3 && gz === 0);
 }

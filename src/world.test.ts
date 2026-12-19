@@ -1,8 +1,36 @@
-import { describe, expect, it } from 'vitest';
-import { WORLD_SIZE_X, WORLD_SIZE_Z } from './biomes';
-import { CHUNK_SIZE, ISO_SQUASH } from './theme';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('pixi-filters', () => ({
+  GlowFilter: class MockGlowFilter {
+    public distance: number;
+    public outerStrength: number;
+    public color: number;
+    constructor(opts?: { distance?: number; outerStrength?: number; color?: number }) {
+      this.distance = opts?.distance ?? 10;
+      this.outerStrength = opts?.outerStrength ?? 0;
+      this.color = opts?.color ?? 0xffffff;
+    }
+  },
+}));
+
+import {
+  WORLD_MAX_CHUNK_X,
+  WORLD_MAX_CHUNK_Z,
+  WORLD_MIN_CHUNK_X,
+  WORLD_MIN_CHUNK_Z,
+  WORLD_SIZE_X,
+  WORLD_SIZE_Z,
+  getBiomeAt,
+  getBiomeShrineAct,
+  getChunkSignaturePropWorldPos,
+  hasFixedWeatherVane,
+  hasOutpostPier,
+  hasPierSundial,
+} from './biomes';
+import { CHUNK_SIZE, ISO_SQUASH, THEMES } from './theme';
 import {
   BOATHOUSE_LAYOUT,
+  PondWorld,
   SIGNATURE_PROP_PHYSICS,
   computeBottleHeave,
   computeChunkCoverage,
@@ -63,11 +91,11 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
   });
 
   it('wraps chunk topology periodically across +/-WORLD_HALF_X/Z with identical canonical IDs', () => {
-    const eastEdge = resolveChunkTopology(6, 0);
-    const westEdge = resolveChunkTopology(-6, 0);
+    const eastEdge = resolveChunkTopology(8, 0);
+    const westEdge = resolveChunkTopology(-8, 0);
 
-    expect(eastEdge.canonKey).toBe('-6,0');
-    expect(westEdge.canonKey).toBe('-6,0');
+    expect(eastEdge.canonKey).toBe('-8,0');
+    expect(westEdge.canonKey).toBe('-8,0');
     expect(eastEdge.biome.id).toBe(westEdge.biome.id);
     expect(eastEdge.lanternId).toBe(westEdge.lanternId);
     expect(eastEdge.pitchIdx).toBe(westEdge.pitchIdx);
@@ -76,13 +104,45 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
     expect(eastEdge.lanternPos.x - WORLD_SIZE_X).toBeCloseTo(westEdge.lanternPos.x, 4);
     expect(eastEdge.lanternPos.z).toBeCloseTo(westEdge.lanternPos.z, 4);
 
-    // Opposite vertical seam (-4 -> 2) wraps identically too
-    const northEdge = resolveChunkTopology(-1, -4);
-    const southEdge = resolveChunkTopology(-1, 2);
-    expect(northEdge.canonKey).toBe('-1,2');
-    expect(southEdge.canonKey).toBe('-1,2');
+    // Opposite vertical seam (-5 -> 3) wraps identically too on the 16x8 torus
+    const northEdge = resolveChunkTopology(-1, -5);
+    const southEdge = resolveChunkTopology(-1, 3);
+    expect(northEdge.canonKey).toBe('-1,3');
+    expect(southEdge.canonKey).toBe('-1,3');
     expect(northEdge.biome.id).toBe(southEdge.biome.id);
     expect(northEdge.lanternPos.z + WORLD_SIZE_Z).toBeCloseTo(southEdge.lanternPos.z, 4);
+  });
+
+  it('deterministically places signature props matching getChunkSignaturePropWorldPos and sun cairn clusters', () => {
+    const originSig = getChunkSignaturePropWorldPos(0, 0);
+    expect(originSig).toEqual({ x: 195, z: 165 });
+
+    const eastSig = getChunkSignaturePropWorldPos(8, 0);
+    const westSig = getChunkSignaturePropWorldPos(-8, 0);
+    expect(eastSig.x - WORLD_SIZE_X).toBeCloseTo(westSig.x, 4);
+    expect(eastSig.z).toBeCloseTo(westSig.z, 4);
+
+    const world = new PondWorld();
+    const cluster = world.getSunCairnClusterPos(0, 0);
+    expect(Math.hypot(cluster.x - originSig.x, cluster.z - originSig.z)).toBeCloseTo(210, 3);
+  });
+
+  it('computes Water awakening ratio and earned Shrine acts cleanly', () => {
+    const world = new PondWorld();
+    // Run-1 starts with 0 lit Shrines; lantern_cove threshold is 2
+    expect(world.getWaterAwakeningRatio('lantern_cove')).toBe(0);
+    expect(world.getWaterAwakeningRatio('whispering_reeds')).toBe(0);
+
+    world.hydrateSavedState(['lan:0,0'], ['0,0'], false);
+    expect(world.getWaterAwakeningRatio('lantern_cove')).toBeCloseTo(0.5, 4);
+
+    expect(getBiomeShrineAct('lantern_cove')).toBe('acoustic');
+    expect(getBiomeShrineAct('mossy_shallows')).toBe('offering');
+    expect(getBiomeShrineAct('lotus_basin')).toBe('stillness');
+
+    const nearestDark = world.getNearestDarkenedWaterCenter(0, 0, ['lantern_cove']);
+    expect(nearestDark).not.toBeNull();
+    expect(nearestDark?.biomeId).not.toBe('lantern_cove');
   });
 });
 
@@ -130,13 +190,9 @@ describe('Chunk Streaming Viewport Coverage', () => {
       const halfWorldZ = c.viewH / (2 * c.zoom * ISO_SQUASH);
 
       expect(load.minCx * CHUNK_SIZE, c.label).toBeLessThanOrEqual(c.camX - halfWorldX);
-      expect((load.maxCx + 1) * CHUNK_SIZE, c.label).toBeGreaterThanOrEqual(
-        c.camX + halfWorldX,
-      );
+      expect((load.maxCx + 1) * CHUNK_SIZE, c.label).toBeGreaterThanOrEqual(c.camX + halfWorldX);
       expect(load.minCz * CHUNK_SIZE, c.label).toBeLessThanOrEqual(c.camZ - halfWorldZ);
-      expect((load.maxCz + 1) * CHUNK_SIZE, c.label).toBeGreaterThanOrEqual(
-        c.camZ + halfWorldZ,
-      );
+      expect((load.maxCz + 1) * CHUNK_SIZE, c.label).toBeGreaterThanOrEqual(c.camZ + halfWorldZ);
 
       expect(keep.minCx, c.label).toBeLessThanOrEqual(load.minCx);
       expect(keep.maxCx, c.label).toBeGreaterThanOrEqual(load.maxCx);
@@ -220,5 +276,245 @@ describe('Drift-Bottle Visual Mood & Harmonic Buoyancy Contracts', () => {
     const deriv = computeBottleHeave(t0, phase).bobDeriv;
     expect(Math.abs((h1 - h0) / 0.001 - deriv)).toBeLessThan(0.02);
     expect(Math.abs(h0)).toBeLessThanOrEqual(3.151);
+  });
+});
+
+describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon', () => {
+  const noopCallbacks = {
+    onLanternLit: () => {},
+    onFrogLeap: () => {},
+    onFrogCroak: () => {},
+    onFishBreach: () => {},
+    onFishSplash: () => {},
+    onReedRustle: () => {},
+    onDragonflyPerch: () => {},
+  };
+
+  it('returns up to 48 nearby world-space firefly anchors within 900u including lit shrines, reeds, banks, and willows', () => {
+    const world = new PondWorld();
+    world.ensureChunks(0, 0, null, null, () => {});
+
+    const unlitAnchors = world.getFireflyAnchors(0, 0);
+    expect(unlitAnchors.length).toBeGreaterThan(0);
+    expect(unlitAnchors.length).toBeLessThanOrEqual(48);
+    expect(unlitAnchors.every((a) => Math.hypot(a.x, a.z) <= 900)).toBe(true);
+    expect(unlitAnchors.some((a) => a.kind === 'shrine')).toBe(false);
+    expect(unlitAnchors.some((a) => a.kind === 'reed' || a.kind === 'bank')).toBe(true);
+
+    // Lighting origin shrine adds a high-priority 'shrine' anchor
+    world.hydrateSavedState(['lan:0,0'], ['0,0'], false);
+    const litAnchors = world.getFireflyAnchors(0, 0);
+    expect(litAnchors.length).toBeLessThanOrEqual(48);
+    expect(litAnchors.some((a) => a.kind === 'shrine')).toBe(true);
+
+    // Find a willow_drift chunk and verify willow anchors are surfaced
+    let willowChunk: { cx: number; cz: number } | null = null;
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z && !willowChunk; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        if (getBiomeAt(cx, cz).id === 'willow_drift') {
+          willowChunk = { cx, cz };
+          break;
+        }
+      }
+    }
+    expect(willowChunk).not.toBeNull();
+    if (willowChunk) {
+      const wx = (willowChunk.cx + 0.5) * CHUNK_SIZE;
+      const wz = (willowChunk.cz + 0.5) * CHUNK_SIZE;
+      world.ensureChunks(wx, wz, null, null, () => {});
+      const willowAnchors = world.getFireflyAnchors(wx, wz);
+      expect(willowAnchors.every((a) => Math.hypot(a.x - wx, a.z - wz) <= 900)).toBe(true);
+      expect(willowAnchors.some((a) => a.kind === 'willow')).toBe(true);
+    }
+  });
+
+  it('enforces curated scarcity for Stone Sundials (3 piers) and Shrine Weather-Vanes (3 landmark shrines)', () => {
+    let sundialChunk: { cx: number; cz: number } | null = null;
+    let plainPierChunk: { cx: number; cz: number } | null = null;
+    let vaneChunk: { cx: number; cz: number } | null = null;
+
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        if (hasOutpostPier(cx, cz)) {
+          if (hasPierSundial(cx, cz) && !sundialChunk) sundialChunk = { cx, cz };
+          if (!hasPierSundial(cx, cz) && !plainPierChunk) plainPierChunk = { cx, cz };
+        }
+        if (hasFixedWeatherVane(cx, cz) && !vaneChunk) vaneChunk = { cx, cz };
+      }
+    }
+
+    expect(sundialChunk).not.toBeNull();
+    expect(plainPierChunk).not.toBeNull();
+    expect(vaneChunk).not.toBeNull();
+
+    // 1. Outpost Pier WITH sundial exposes sundial instrument; pier WITHOUT sundial does not
+    if (sundialChunk && plainPierChunk) {
+      const world = new PondWorld();
+      const sx = (sundialChunk.cx + 0.5) * CHUNK_SIZE;
+      const sz = (sundialChunk.cz + 0.5) * CHUNK_SIZE;
+      world.ensureChunks(sx, sz, null, null, () => {});
+      const ch = world.chunks.get(`${sundialChunk.cx},${sundialChunk.cz}`);
+      expect(ch?.pier?.hasSundial).toBe(true);
+      expect(ch?.pier?.sundialGfx).toBeDefined();
+      if (ch?.pier) {
+        const inst = world.getNearbyWorldInstrument(ch.pier.x, ch.pier.z);
+        expect(inst?.kind).toBe('sundial');
+      }
+
+      const px = (plainPierChunk.cx + 0.5) * CHUNK_SIZE;
+      const pz = (plainPierChunk.cz + 0.5) * CHUNK_SIZE;
+      world.ensureChunks(px, pz, null, null, () => {});
+      const plainCh = world.chunks.get(`${plainPierChunk.cx},${plainPierChunk.cz}`);
+      if (plainCh?.pier) {
+        expect(plainCh.pier.hasSundial).toBe(false);
+        expect(plainCh.pier.sundialGfx).toBeUndefined();
+        const inst = world.getNearbyWorldInstrument(plainCh.pier.x, plainCh.pier.z);
+        expect(inst?.kind).not.toBe('sundial');
+      }
+    }
+
+    // 2. Landmark Shrine Weather-Vane is gated by hasFixedWeatherVane && (showWeatherVanes || isWaterAwakened)
+    if (vaneChunk) {
+      const world = new PondWorld();
+      const vx = (vaneChunk.cx + 0.5) * CHUNK_SIZE;
+      const vz = (vaneChunk.cz + 0.5) * CHUNK_SIZE;
+      world.ensureChunks(vx, vz, null, null, () => {});
+      const vch = world.chunks.get(`${vaneChunk.cx},${vaneChunk.cz}`);
+      expect(vch?.lantern.hasWeatherVane).toBe(true);
+      expect(vch?.lantern.weatherVaneGfx).toBeDefined();
+      if (vch) {
+        // Hidden while Water is unawakened and showWeatherVanes is false
+        world.updateAndRender(
+          0.016,
+          1.0,
+          vch.lantern.x,
+          vch.lantern.z,
+          0,
+          0,
+          1,
+          vch.lantern.x,
+          vch.lantern.z,
+          1280,
+          720,
+          null,
+          [],
+          THEMES.jade,
+          noopCallbacks,
+          1.0,
+          1.0,
+          1.0,
+          false,
+          1.0,
+          { weather: 'breeze', timeOfDay: 'jade', showWeatherVanes: false },
+        );
+        expect(vch.lantern.weatherVaneGfx?.visible).toBe(false);
+        expect(world.getNearbyWorldInstrument(vch.lantern.x + 28, vch.lantern.z - 6)).toBeNull();
+
+        // Visible once showWeatherVanes is unlocked (or Water is awakened)
+        world.updateAndRender(
+          0.016,
+          2.0,
+          vch.lantern.x,
+          vch.lantern.z,
+          0,
+          0,
+          1,
+          vch.lantern.x,
+          vch.lantern.z,
+          1280,
+          720,
+          null,
+          [],
+          THEMES.jade,
+          noopCallbacks,
+          1.0,
+          1.0,
+          1.0,
+          false,
+          1.0,
+          { weather: 'breeze', timeOfDay: 'jade', showWeatherVanes: true },
+        );
+        expect(vch.lantern.weatherVaneGfx?.visible).toBe(true);
+        const inst = world.getNearbyWorldInstrument(vch.lantern.x + 28, vch.lantern.z - 6);
+        expect(inst?.kind).toBe('weather_vane');
+      }
+
+      // Non-vane Shrine (0, 0) never shows a weather vane even when awakened & showWeatherVanes: true
+      world.ensureChunks(0, 0, null, null, () => {});
+      const originCh = world.chunks.get('0,0');
+      expect(originCh?.lantern.hasWeatherVane).toBe(false);
+      expect(originCh?.lantern.weatherVaneGfx).toBeUndefined();
+      if (originCh) {
+        world.updateAndRender(
+          0.016,
+          3.0,
+          originCh.lantern.x,
+          originCh.lantern.z,
+          0,
+          0,
+          1,
+          originCh.lantern.x,
+          originCh.lantern.z,
+          1280,
+          720,
+          null,
+          [],
+          THEMES.dawn,
+          noopCallbacks,
+          1.0,
+          1.0,
+          1.0,
+          false,
+          1.0,
+          {
+            weather: 'breeze',
+            timeOfDay: 'dawn',
+            showWeatherVanes: true,
+            awakenedWaters: ['lantern_cove'],
+          },
+        );
+        expect(
+          world.getNearbyWorldInstrument(originCh.lantern.x + 28, originCh.lantern.z - 6),
+        ).toBeNull();
+      }
+    }
+  });
+
+  it('pulses the unlit opening shrine light pool even at distance', () => {
+    const world = new PondWorld();
+    world.ensureChunks(0, 0, null, null, () => {});
+    world.spawnWishLantern(40, 40);
+
+    // Opening shrine (0, 0) while unlit keeps its warm invitation lightPool visible even at distance
+    const originCh = world.chunks.get('0,0');
+    expect(originCh).toBeDefined();
+    if (originCh) {
+      expect(originCh.lantern.lit).toBe(false);
+      world.updateAndRender(
+        0.016,
+        1.5,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1280,
+        720,
+        null,
+        [],
+        THEMES.dawn,
+        noopCallbacks,
+        0.72,
+        1.0,
+        1.0,
+        false,
+        1.0,
+        { weather: 'mist', timeOfDay: 'dawn', awakeningRatio: 0 },
+      );
+      expect(originCh.lantern.lightPool.visible).toBe(true);
+      expect(originCh.lantern.lightPool.alpha).toBeGreaterThan(0.15);
+    }
   });
 });

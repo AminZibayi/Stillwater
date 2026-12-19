@@ -10,7 +10,7 @@ export const DIURNAL_INTERVALS = {
 export type DiurnalPace = keyof typeof DIURNAL_INTERVALS;
 
 export type GlobalPhenomenonId =
-  | 'firefly_drift'
+  | 'breeze_reeds'
   | 'morning_chorus'
   | 'lantern_tide'
   | 'raindrop_sanctuary'
@@ -57,7 +57,10 @@ export interface LensModifiers {
   fishBreachFreqMul: number;
   chimeEchoRangeMul: number;
   willowRainBaffle: boolean;
-  fireflyGuideActive: boolean;
+  jadeClarity: number;
+  breezeActive: boolean;
+  mistActive: boolean;
+  fireflyAmbientActive: boolean;
 }
 
 export interface ActiveSpotlight {
@@ -104,19 +107,19 @@ const EPSILON = 1e-9;
 
 export const GLOBAL_PHENOMENA: readonly GlobalPhenomenonDef[] = [
   {
-    id: 'firefly_drift',
+    id: 'breeze_reeds',
     specificity: 1,
-    isEligible: (_time, weather) => weather === 'fireflies',
+    isEligible: (_time, weather) => weather === 'breeze',
   },
   {
     id: 'morning_chorus',
     specificity: 2,
-    isEligible: (time, weather) => time === 'dawn' && weather === 'calm',
+    isEligible: (time, weather) => time === 'dawn' && weather === 'still',
   },
   {
     id: 'lantern_tide',
     specificity: 2,
-    isEligible: (time, weather) => time === 'dusk' && weather === 'calm',
+    isEligible: (time, weather) => time === 'dusk' && weather === 'still',
   },
   {
     id: 'raindrop_sanctuary',
@@ -126,12 +129,12 @@ export const GLOBAL_PHENOMENA: readonly GlobalPhenomenonDef[] = [
   {
     id: 'starlight_mirror',
     specificity: 2,
-    isEligible: (time, weather) => time === 'midnight' && weather === 'calm',
+    isEligible: (time, weather) => time === 'midnight' && weather === 'still',
   },
   {
     id: 'silver_mist_veil',
-    specificity: 2,
-    isEligible: (time, weather) => time === 'dawn' && weather === 'rain',
+    specificity: 1,
+    isEligible: (_time, weather) => weather === 'mist',
   },
 ];
 
@@ -139,12 +142,12 @@ export const BIOME_MOMENTS: Record<BiomeId, BiomeMomentDef> = {
   whispering_reeds: {
     id: 'reed_pipe_breeze',
     biomeId: 'whispering_reeds',
-    resonanceMatch: (time, _weather) => time === 'dawn' || time === 'dusk',
+    resonanceMatch: (time, weather) => time === 'dawn' || time === 'dusk' || weather === 'breeze',
   },
   lantern_cove: {
     id: 'echoing_ring',
     biomeId: 'lantern_cove',
-    resonanceMatch: (time, weather) => time === 'midnight' || weather === 'fireflies',
+    resonanceMatch: (time, weather) => time === 'midnight' || weather === 'mist',
   },
   mossy_shallows: {
     id: 'stepping_stone_congregation',
@@ -159,7 +162,7 @@ export const BIOME_MOMENTS: Record<BiomeId, BiomeMomentDef> = {
   lotus_basin: {
     id: 'the_unfurling',
     biomeId: 'lotus_basin',
-    resonanceMatch: (time, weather) => time === 'dawn' || weather === 'fireflies',
+    resonanceMatch: (time, weather) => time === 'dawn' || weather === 'mist',
   },
   silver_bend: {
     id: 'silver_run',
@@ -169,22 +172,22 @@ export const BIOME_MOMENTS: Record<BiomeId, BiomeMomentDef> = {
   quiet_marsh: {
     id: 'patient_heron',
     biomeId: 'quiet_marsh',
-    resonanceMatch: (time, weather) => time === 'dawn' || weather === 'calm',
+    resonanceMatch: (time, weather) => time === 'dawn' || weather === 'still',
   },
   dragonfly_reach: {
     id: 'iridescent_halo',
     biomeId: 'dragonfly_reach',
-    resonanceMatch: (time, weather) => time === 'jade' || weather === 'calm',
+    resonanceMatch: (time, weather) => time === 'jade' || weather === 'still',
   },
   moonlit_inlet: {
     id: 'tidal_resonance',
     biomeId: 'moonlit_inlet',
-    resonanceMatch: (time, weather) => time === 'midnight' || weather === 'calm',
+    resonanceMatch: (time, weather) => time === 'midnight' || weather === 'still',
   },
   cattail_hollow: {
     id: 'seed_fluff_drift',
     biomeId: 'cattail_hollow',
-    resonanceMatch: (time, weather) => time === 'dusk' || weather === 'fireflies',
+    resonanceMatch: (time, weather) => time === 'dusk' || weather === 'breeze',
   },
 };
 
@@ -202,7 +205,7 @@ const BIOME_STILLNESS_POOLS: Record<BiomeId, readonly StillnessEncounterType[]> 
 };
 
 const PASSIVE_SPOTLIGHT_PHENOMENA: ReadonlySet<GlobalPhenomenonId> = new Set([
-  'firefly_drift',
+  'breeze_reeds',
   'morning_chorus',
   'raindrop_sanctuary',
   'silver_mist_veil',
@@ -298,6 +301,8 @@ export class ScenarioDirector {
       chimeEchoRangeMul = 2.0;
     } else if (time === 'midnight') {
       chimeEchoRangeMul = 1.4;
+    } else if (weather === 'mist') {
+      chimeEchoRangeMul = 1.2;
     }
 
     return {
@@ -306,15 +311,18 @@ export class ScenarioDirector {
       fishBreachFreqMul,
       chimeEchoRangeMul,
       willowRainBaffle: biomeId === 'willow_drift' && weather === 'rain',
-      fireflyGuideActive: weather === 'fireflies' || activeId === 'firefly_drift',
+      jadeClarity: time === 'jade' ? 1.0 : 0.15,
+      breezeActive: weather === 'breeze',
+      mistActive: weather === 'mist',
+      fireflyAmbientActive: time === 'dusk' || time === 'midnight',
     };
   }
 
   /**
-   * Notifies the director that the player rang the chime; witnesses Starlight Mirror at midnight+calm.
+   * Notifies the director that the player rang the chime; witnesses Starlight Mirror at midnight+still.
    */
   notifyChime(time: TimeOfDay, weather: WeatherMode): boolean {
-    if (time === 'midnight' && weather === 'calm') {
+    if (time === 'midnight' && weather === 'still') {
       this.onPhenomenonWitnessed?.('starlight_mirror');
       return true;
     }
@@ -322,10 +330,10 @@ export class ScenarioDirector {
   }
 
   /**
-   * Notifies the director that the player released a wish lantern; witnesses Lantern Tide at dusk+calm.
+   * Notifies the director that the player released a wish lantern; witnesses Lantern Tide at dusk+still.
    */
   notifyWishLanternReleased(time: TimeOfDay, weather: WeatherMode): boolean {
-    if (time === 'dusk' && weather === 'calm') {
+    if (time === 'dusk' && weather === 'still') {
       this.onPhenomenonWitnessed?.('lantern_tide');
       return true;
     }
@@ -562,15 +570,14 @@ export class ScenarioDirector {
   }
 
   private emitStillnessPhenomena(time: TimeOfDay, weather: WeatherMode): void {
-    if (weather === 'fireflies') {
-      this.onPhenomenonWitnessed?.('firefly_drift');
-    } else if (time === 'dawn' && weather === 'calm') {
+    if (weather === 'breeze') {
+      this.onPhenomenonWitnessed?.('breeze_reeds');
+    } else if (weather === 'mist') {
+      this.onPhenomenonWitnessed?.('silver_mist_veil');
+    } else if (time === 'dawn' && weather === 'still') {
       this.onPhenomenonWitnessed?.('morning_chorus');
     } else if (weather === 'rain') {
       this.onPhenomenonWitnessed?.('raindrop_sanctuary');
-      if (time === 'dawn') {
-        this.onPhenomenonWitnessed?.('silver_mist_veil');
-      }
     }
   }
 }

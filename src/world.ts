@@ -1,20 +1,31 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 import alea from 'alea';
 import { GlowFilter } from 'pixi-filters';
-import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { createNoise2D } from 'simplex-noise';
 import {
   type BiomeDefinition,
   type BiomeId,
+  type ShrineActType,
   type SignaturePropType,
   getBiomeAt,
   getBiomeAtWorld,
   getBiomeCurrentAt,
+  getBiomeShrineAct,
   getChunkLanternWorldPos,
+  getChunkSignaturePropWorldPos,
+  getWaterAwakeningThreshold,
+  getWaterChunks,
+  hasFixedWeatherVane,
   hasOutpostPier,
+  hasPierSundial,
+  toroidalDeltaX,
+  toroidalDeltaZ,
+  toroidalDistance,
   wrapChunkX,
   wrapChunkZ,
 } from './biomes';
+import { HORIZON_CREST, sampleHorizonY } from './horizonCurve';
 import {
   type DriftBottlePlacement,
   type NearbySanctuaryInfo,
@@ -22,20 +33,19 @@ import {
   getDriftBottleSpawnPlan,
 } from './missions';
 import { type IslandObstacle, clamp, lerp } from './rowing';
-import {
-  type BottleVisualVariant,
-  createRadialGlowTexture,
-  getBottleTexture,
-} from './textures';
+import { type BottleVisualVariant, createRadialGlowTexture, getBottleTexture } from './textures';
 import {
   CHUNK_SIZE,
   ISO_SQUASH,
   type PondPalette,
   type RGB,
+  type TimeOfDay,
+  type WeatherMode,
   lerpRgb,
   rgbToHex,
   worldToIso,
 } from './theme';
+import { drawWishLanternGeometry } from './wishLanternArt';
 import type { WakeSample } from './vfx';
 
 const INK = 0x10161b;
@@ -132,14 +142,8 @@ export function computeChunkStreamWindow(
     maxCz: Math.floor((camZ + halfZ) / CHUNK_SIZE),
   });
   return {
-    load: toRange(
-      worldHalfW + CHUNK_STREAM_VIEW_MARGIN,
-      worldHalfZ + CHUNK_STREAM_VIEW_MARGIN,
-    ),
-    keep: toRange(
-      worldHalfW + CHUNK_STREAM_KEEP_MARGIN,
-      worldHalfZ + CHUNK_STREAM_KEEP_MARGIN,
-    ),
+    load: toRange(worldHalfW + CHUNK_STREAM_VIEW_MARGIN, worldHalfZ + CHUNK_STREAM_VIEW_MARGIN),
+    keep: toRange(worldHalfW + CHUNK_STREAM_KEEP_MARGIN, worldHalfZ + CHUNK_STREAM_KEEP_MARGIN),
   };
 }
 
@@ -288,12 +292,17 @@ export interface StoneLantern {
   lit: boolean;
   glowBoost: number;
   pitchIdx: number;
+  shrineAct: ShrineActType;
+  stillnessT: number;
+  hasWeatherVane: boolean;
   body?: RAPIER.RigidBody;
   container: Container;
   gfx: Graphics;
   bulbGfx: Graphics;
+  frameGfx: Graphics;
   glow: GlowFilter;
   lightPool: Sprite;
+  weatherVaneGfx?: Graphics;
 }
 
 export interface PondFish {
@@ -348,8 +357,12 @@ export interface Dragonfly {
 }
 
 export interface WishLantern {
+  id: number;
   x: number;
   z: number;
+  releasedX: number;
+  releasedZ: number;
+  hullTouched: boolean;
   vx: number;
   vz: number;
   age: number;
@@ -371,10 +384,14 @@ export interface GoldenKoiVisitor {
   glow: Sprite;
 }
 
+export type HeronPuzzlePhase = 'idle' | 'watch' | 'flight';
+
 export interface BiomeSignatureProp {
   type: SignaturePropType;
   x: number;
   z: number;
+  canonicalCx?: number;
+  canonicalCz?: number;
   ox: number;
   oz: number;
   vx: number;
@@ -384,9 +401,15 @@ export interface BiomeSignatureProp {
   phase: number;
   lotusAwakenedCount?: number;
   heronPresent?: boolean;
+  heronState?: HeronPuzzlePhase;
+  heronStateTimer?: number;
+  heronWatchCallFired?: boolean;
+  heronFlushed?: boolean;
   heronFlightT?: number;
   heronFlightDir?: number;
   heronReturnTimer?: number;
+  reedPostCooldowns?: [number, number, number];
+  lastBuoyBeatIdx?: number;
   colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
   container: Container;
   gfx: Graphics;
@@ -407,6 +430,7 @@ export interface MooringPier {
   slipZ: number;
   slipRadius: number;
   restored: boolean;
+  hasSundial?: boolean;
   colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
   container: Container;
   gfx: Graphics;
@@ -414,6 +438,7 @@ export interface MooringPier {
   glow: GlowFilter;
   lightPool: Sprite;
   slipGfx: Graphics;
+  sundialGfx?: Graphics;
   isletContainer?: Container;
   isletGfx?: Graphics;
   isletPts?: { x: number; y: number }[];
@@ -501,8 +526,7 @@ export function computeBottleHeave(
   phase: number,
 ): { heave: number; bobDeriv: number } {
   return {
-    heave:
-      Math.sin(nowSec * 1.35 + phase) * 2.1 + Math.sin(nowSec * 0.62 + phase * 1.7) * 1.05,
+    heave: Math.sin(nowSec * 1.35 + phase) * 2.1 + Math.sin(nowSec * 0.62 + phase * 1.7) * 1.05,
     bobDeriv:
       Math.cos(nowSec * 1.35 + phase) * 1.35 * 2.1 +
       Math.cos(nowSec * 0.62 + phase * 1.7) * 0.62 * 1.05,
@@ -601,7 +625,12 @@ function drawArticulatedFish(
     tTipY = tBaseY - sa * tailLen * 0.92 + ny * tailLag * 0.9;
     g.moveTo(tBaseX, tBaseY)
       .quadraticCurveTo(tMidX + nx * tailSpread * 0.8, tMidY + ny * tailSpread * 0.8, tTipX, tTipY)
-      .quadraticCurveTo(tMidX - nx * tailSpread * 0.8, tMidY - ny * tailSpread * 0.8, tBaseX, tBaseY)
+      .quadraticCurveTo(
+        tMidX - nx * tailSpread * 0.8,
+        tMidY - ny * tailSpread * 0.8,
+        tBaseX,
+        tBaseY,
+      )
       .closePath()
       .fill({ color: style.finColor, alpha: style.finAlpha * 0.85 })
       .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.55 });
@@ -614,9 +643,19 @@ function drawArticulatedFish(
     tTipX = tForkX;
     tTipY = tForkY;
     g.moveTo(tBaseX, tBaseY)
-      .quadraticCurveTo(tMidX + nx * tailSpread * 0.5, tMidY + ny * tailSpread * 0.5, tLeftX, tLeftY)
+      .quadraticCurveTo(
+        tMidX + nx * tailSpread * 0.5,
+        tMidY + ny * tailSpread * 0.5,
+        tLeftX,
+        tLeftY,
+      )
       .quadraticCurveTo(tForkX, tForkY, tRightX, tRightY)
-      .quadraticCurveTo(tMidX - nx * tailSpread * 0.5, tMidY - ny * tailSpread * 0.5, tBaseX, tBaseY)
+      .quadraticCurveTo(
+        tMidX - nx * tailSpread * 0.5,
+        tMidY - ny * tailSpread * 0.5,
+        tBaseX,
+        tBaseY,
+      )
       .closePath()
       .fill({ color: style.finColor, alpha: style.finAlpha })
       .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.7 });
@@ -632,7 +671,11 @@ function drawArticulatedFish(
     .quadraticCurveTo(rightX[1], rightY[1], spineX[0], spineY[0])
     .closePath()
     .fill({ color: style.bodyColor, alpha: style.bodyAlpha })
-    .stroke({ width: style.isKoi ? 1.15 : 0.9, color: style.outlineColor, alpha: style.outlineAlpha });
+    .stroke({
+      width: style.isKoi ? 1.15 : 0.9,
+      color: style.outlineColor,
+      alpha: style.outlineAlpha,
+    });
 
   if (style.isKoi) {
     // Luminous cream belly shimmer + vermilion Kohaku saddle patches along the spine
@@ -673,12 +716,16 @@ function drawArticulatedFish(
         spineY[4],
       )
       .stroke({ width: 1.45, color: 0xfbf1d8, alpha: style.bodyAlpha * 0.72, cap: 'round' });
-
   } else {
     // Subtle dorsal spine line on regular pond fish
     g.moveTo(spineX[1], spineY[1])
       .quadraticCurveTo(spineX[2], spineY[2], spineX[4], spineY[4])
-      .stroke({ width: 0.9, color: style.outlineColor, alpha: style.outlineAlpha * 0.45, cap: 'round' });
+      .stroke({
+        width: 0.9,
+        color: style.outlineColor,
+        alpha: style.outlineAlpha * 0.45,
+        cap: 'round',
+      });
   }
 
   // Delicate trailing wake shimmer behind the tail tip
@@ -695,14 +742,76 @@ function drawArticulatedFish(
 /**
  * Draws a properly proportioned editorial Wading Heron (~44px tall) perched on a
  * boardwalk plank with bent tarsus joints, layered folded wing coverts, graceful
- * S-curved neck, crown crest plume, golden dagger beak, and subtle scanning idle motion.
+ * S-curved neck, crown crest plume, golden dagger beak, live inverted water
+ * reflection, and distinct watch posture telegraph (erect neck, golden eye glint, alert ripple).
  */
-function drawPerchedHeron(g: Graphics, ox: number, oy: number, nowSec: number, phase: number): void {
-  const breath = Math.sin(nowSec * 1.45 + phase) * 0.55;
-  // Occasional gentle peer downward toward the water scanning for fish
+function drawPerchedHeron(
+  g: Graphics,
+  ox: number,
+  oy: number,
+  nowSec: number,
+  phase: number,
+  hState: HeronPuzzlePhase = 'idle',
+  palette?: PondPalette,
+): void {
+  const isWatching = hState === 'watch';
+  const breath = Math.sin(nowSec * (isWatching ? 2.4 : 1.45) + phase) * 0.55;
+  // Occasional gentle peer downward when idle; attentive erect poise when watching
   const scanCycle = Math.sin(nowSec * 0.55 + phase * 1.3);
-  const peer = clamp((scanCycle - 0.55) / 0.45, 0, 1);
-  const plumeSway = Math.sin(nowSec * 2.1 + phase) * 1.3;
+  const peer = isWatching ? 0 : clamp((scanCycle - 0.55) / 0.45, 0, 1);
+  const watchLift = isWatching ? 1 : 0;
+  const plumeSway = Math.sin(nowSec * (isWatching ? 3.8 : 2.1) + phase) * (isWatching ? 1.8 : 1.3);
+
+  // Live inverted shimmering water reflection directly beneath the boardwalk plank
+  const refColor = palette ? mixColor(0x8ea3b2, palette.waveStroke, 0.35) : 0x7b93a2;
+  const refY = oy + 12;
+  const refShimmer1 = Math.sin(nowSec * 2.8 + phase) * 1.6;
+  const refShimmer2 = Math.sin(nowSec * 3.4 + phase + 1.3) * 1.9;
+  const refShimmer3 = Math.sin(nowSec * 2.3 + phase + 2.5) * 1.4;
+  // Reflected slender legs
+  g.moveTo(ox - 2.2 + refShimmer1 * 0.4, refY)
+    .lineTo(ox - 3.6 + refShimmer1 * 0.6, refY + 6.5)
+    .moveTo(ox + 2.2 + refShimmer1 * 0.4, refY)
+    .lineTo(ox + 0.8 + refShimmer1 * 0.6, refY + 6.8)
+    .stroke({ width: 1.0, color: refColor, alpha: 0.18, cap: 'round' });
+  // Reflected slate torso shimmer bands
+  g.ellipse(ox - 0.5 + refShimmer2, refY + 11.5, 9.2, 3.6).fill({
+    color: refColor,
+    alpha: 0.19,
+  });
+  g.ellipse(ox + 1.2 - refShimmer2 * 0.7, refY + 15.2, 6.8, 2.2).fill({
+    color: 0xcbd8e0,
+    alpha: 0.14,
+  });
+  // Reflected inverted S-neck & head shimmer
+  const refHeadX = ox + 8.5 + peer * 3.2 - watchLift * 1.6 + refShimmer3;
+  const refHeadY = refY + 22.5 + watchLift * 4.0 - peer * 2.5;
+  g.moveTo(ox + 5.2 + refShimmer2 * 0.6, refY + 12.5)
+    .quadraticCurveTo(ox + 10.2 + refShimmer3 * 0.8, refY + 17.5, refHeadX, refHeadY)
+    .stroke({ width: 2.2, color: 0xd6e1e7, alpha: 0.17, cap: 'round' });
+  g.ellipse(refHeadX + 1.8, refHeadY + 0.8, 4.6, 1.5).fill({
+    color: refColor,
+    alpha: 0.14,
+  });
+
+  // Alert water ripple ring beneath the heron while watching
+  if (isWatching) {
+    const alertPhase = (nowSec * 1.35 + phase) % 1;
+    const alertR = 14 + alertPhase * 18;
+    const alertA = (1 - alertPhase) * 0.58;
+    g.ellipse(ox + 1, oy + 9.5, alertR, alertR * ISO_SQUASH).stroke({
+      width: 1.25,
+      color: 0xf4cf76,
+      alpha: alertA,
+    });
+    const alertPhase2 = (nowSec * 1.35 + phase + 0.5) % 1;
+    const alertR2 = 14 + alertPhase2 * 18;
+    g.ellipse(ox + 1, oy + 9.5, alertR2, alertR2 * ISO_SQUASH).stroke({
+      width: 0.9,
+      color: 0xffe8a8,
+      alpha: (1 - alertPhase2) * 0.36,
+    });
+  }
 
   // Soft cast shadow on the boardwalk plank
   g.ellipse(ox + 1.5, oy + 0.8, 10.5, 3.2).fill({ color: 0x060b10, alpha: 0.25 });
@@ -736,65 +845,101 @@ function drawPerchedHeron(g: Graphics, ox: number, oy: number, nowSec: number, p
 
   // Tapered tail feathers extending down-left
   g.moveTo(ox - 7.5, oy - 17.5)
-    .lineTo(ox - 14.5, oy - 12.2)
-    .lineTo(ox - 11.2, oy - 11.4)
+    .lineTo(ox - 15.2, oy - 11.8)
+    .lineTo(ox - 11.4, oy - 11.1)
     .lineTo(ox - 5.5, oy - 15.2)
     .closePath()
-    .fill(0x52616e)
+    .fill(0x4e5d6a)
     .stroke({ width: 1.05, color: INK, join: 'round' });
 
-  // Sculpted teardrop torso (pale slate-grey breast & back)
+  // Sculpted teardrop torso (pale slate-grey & cream breast plumage)
+  const wingLift = watchLift * 1.4;
   g.moveTo(ox - 9.5, oy - 16.2)
-    .quadraticCurveTo(ox - 3.5, oy - 25.5 - breath, ox + 6.8, oy - 22.8 - breath)
-    .quadraticCurveTo(ox + 10.5, oy - 18.8 - breath * 0.5, ox + 5.2, oy - 14.8)
-    .quadraticCurveTo(ox - 2.8, oy - 13.5, ox - 9.5, oy - 16.2)
+    .quadraticCurveTo(ox - 3.5, oy - 25.8 - breath - wingLift, ox + 6.8, oy - 23.0 - breath)
+    .quadraticCurveTo(ox + 10.6, oy - 18.8 - breath * 0.5, ox + 5.2, oy - 14.8)
+    .quadraticCurveTo(ox - 2.8, oy - 13.4, ox - 9.5, oy - 16.2)
     .closePath()
-    .fill(0x9fb0bd)
+    .fill(0xa9bac7)
     .stroke({ width: 1.25, color: INK, join: 'round' });
+  // Warm cream breast feather sheen
+  g.ellipse(ox + 3.4, oy - 17.6 - breath * 0.3, 4.4, 2.5).fill({
+    color: 0xe6e8e4,
+    alpha: 0.62,
+  });
 
-  // Layered folded wing covert silhouette (deeper blue-slate with subtle feather highlight)
-  g.moveTo(ox - 9.2, oy - 16.2)
-    .quadraticCurveTo(ox - 2.5, oy - 23.6 - breath, ox + 4.8, oy - 20.6 - breath)
-    .quadraticCurveTo(ox + 0.5, oy - 15.6, ox - 9.2, oy - 16.2)
+  // Layered folded wing coverts (deep blue-slate + mid-slate + pale primary feather highlight)
+  g.moveTo(ox - 9.4, oy - 16.2)
+    .quadraticCurveTo(
+      ox - 2.4,
+      oy - 24.0 - breath - wingLift,
+      ox + 5.0,
+      oy - 20.8 - breath - wingLift * 0.5,
+    )
+    .quadraticCurveTo(ox + 0.6, oy - 15.4, ox - 9.4, oy - 16.2)
     .closePath()
-    .fill(0x6e8090)
-    .stroke({ width: 1.1, color: INK, join: 'round' });
+    .fill(0x6b7e8e)
+    .stroke({ width: 1.15, color: INK, join: 'round' });
+  // Secondary feather scalloped layering lines
   g.moveTo(ox - 6.8, oy - 17.4)
-    .quadraticCurveTo(ox - 1.5, oy - 20.8 - breath, ox + 2.8, oy - 19.6 - breath)
-    .stroke({ width: 0.9, color: 0xc2d0db, alpha: 0.7, cap: 'round' });
+    .quadraticCurveTo(ox - 1.5, oy - 21.0 - breath - wingLift * 0.7, ox + 2.8, oy - 19.6 - breath)
+    .stroke({ width: 0.95, color: 0xc9d6df, alpha: 0.78, cap: 'round' });
+  g.moveTo(ox - 8.2, oy - 15.8)
+    .lineTo(ox - 4.2, oy - 16.5)
+    .moveTo(ox - 5.2, oy - 15.6)
+    .lineTo(ox - 1.4, oy - 16.6)
+    .stroke({ width: 0.85, color: 0x394754, alpha: 0.7, cap: 'round' });
 
-  // Graceful S-curved neck (double-pass ink contour + pale cream-slate plumage)
-  const headX = ox + 8.5 + peer * 3.8;
-  const headY = oy - 38.2 - breath * 0.6 + peer * 5.2;
-  const neckCtrl1X = ox + 12.2 + peer * 1.4;
-  const neckCtrl1Y = oy - 26.5;
-  const neckCtrl2X = ox + 4.8 + peer * 2.4;
-  const neckCtrl2Y = oy - 34.5 + peer * 2.5;
+  // Graceful S-curved neck (tilts & stretches visibly taller during `watch`)
+  const watchTurn = isWatching ? Math.sin(nowSec * 3.2 + phase) * 1.4 : 0;
+  const headX = ox + 8.5 + peer * 3.8 - watchLift * 2.4 + watchTurn;
+  const headY = oy - 38.2 - breath * 0.6 + peer * 5.2 - watchLift * 6.4;
+  const neckCtrl1X = ox + 12.2 + peer * 1.4 - watchLift * 2.2;
+  const neckCtrl1Y = oy - 26.5 - watchLift * 2.8;
+  const neckCtrl2X = ox + 4.8 + peer * 2.4 - watchLift * 0.8;
+  const neckCtrl2Y = oy - 34.5 + peer * 2.5 - watchLift * 4.5;
   g.moveTo(ox + 5.6, oy - 21.8 - breath)
     .bezierCurveTo(neckCtrl1X, neckCtrl1Y, neckCtrl2X, neckCtrl2Y, headX, headY)
-    .stroke({ width: 4.5, color: INK, cap: 'round' });
+    .stroke({ width: 4.6, color: INK, cap: 'round' });
   g.moveTo(ox + 5.6, oy - 21.8 - breath)
     .bezierCurveTo(neckCtrl1X, neckCtrl1Y, neckCtrl2X, neckCtrl2Y, headX, headY)
-    .stroke({ width: 2.7, color: 0xd4dde3, cap: 'round' });
+    .stroke({ width: 2.8, color: 0xd9e1e6, cap: 'round' });
+  // Subtle dark neck-plume streak
+  g.moveTo(ox + 6.4, oy - 22.8 - breath)
+    .quadraticCurveTo(neckCtrl1X - 1.2, neckCtrl1Y + 0.5, headX - 0.6, headY + 2.4)
+    .stroke({ width: 0.85, color: 0x4b5b69, alpha: 0.55, cap: 'round' });
 
-  // Sculpted head + trailing dark slate crown crest plumes
+  // Sculpted head + trailing dark slate crown crest plumes (bristled upright in `watch`)
+  const plumeLift = watchLift * 3.2;
   g.moveTo(headX - 1.5, headY - 1.5)
-    .quadraticCurveTo(headX - 6.2, headY - 2.6 + plumeSway * 0.4, headX - 9.8, headY + 0.6 + plumeSway)
-    .stroke({ width: 1.35, color: 0x26323d, cap: 'round' });
+    .quadraticCurveTo(
+      headX - 6.4,
+      headY - 2.8 - plumeLift + plumeSway * 0.4,
+      headX - 10.4,
+      headY + 0.2 - plumeLift + plumeSway,
+    )
+    .stroke({ width: 1.4, color: 0x222e38, cap: 'round' });
   g.moveTo(headX - 1.8, headY - 0.6)
-    .quadraticCurveTo(headX - 5.2, headY - 1.2 + plumeSway * 0.3, headX - 7.8, headY + 1.5 + plumeSway * 0.8)
+    .quadraticCurveTo(
+      headX - 5.2,
+      headY - 1.4 - plumeLift * 0.7 + plumeSway * 0.3,
+      headX - 8.2,
+      headY + 1.3 - plumeLift * 0.6 + plumeSway * 0.8,
+    )
     .stroke({ width: 0.95, color: 0x3b4956, cap: 'round' });
 
-  g.ellipse(headX + 0.6, headY, 3.8, 2.7)
-    .fill(0xe4e9ec)
+  g.ellipse(headX + 0.6, headY, 3.9, 2.8)
+    .fill(0xe8ecee)
     .stroke({ width: 1.15, color: INK });
-  // Dark crown cap
-  g.arc(headX + 0.2, headY - 0.4, 3.1, Math.PI * 1.05, Math.PI * 1.92)
-    .stroke({ width: 1.35, color: 0x24303a, cap: 'round' });
+  // Dark crown stripe
+  g.arc(headX + 0.2, headY - 0.4, 3.1, Math.PI * 1.05, Math.PI * 1.92).stroke({
+    width: 1.4,
+    color: 0x222e38,
+    cap: 'round',
+  });
 
-  // Sharp golden-ochre dagger beak (angled slightly downward when scanning water)
-  const beakTipX = headX + 12.2;
-  const beakTipY = headY + 0.8 + peer * 4.4;
+  // Sharp golden-ochre dagger beak (angled level/alert during watch, downward when scanning)
+  const beakTipX = headX + 12.6 - watchLift * 0.6;
+  const beakTipY = headY + 0.8 + peer * 4.4 - watchLift * 2.6;
   g.moveTo(headX + 3.4, headY - 1.2)
     .lineTo(beakTipX, beakTipY)
     .lineTo(headX + 3.4, headY + 1.1)
@@ -802,15 +947,27 @@ function drawPerchedHeron(g: Graphics, ox: number, oy: number, nowSec: number, p
     .fill(0xdba752)
     .stroke({ width: 1.0, color: INK, join: 'round' });
 
-  // Bright amber eye with dark pupil
-  g.circle(headX + 1.9, headY - 0.4, 1.05).fill(0xf2cf68);
-  g.circle(headX + 2.0, headY - 0.4, 0.55).fill(INK);
+  // Bright amber eye with dark pupil + luminous golden eye glint when watching
+  const eyeX = headX + 1.9;
+  const eyeY = headY - 0.4;
+  g.circle(eyeX, eyeY, isWatching ? 1.3 : 1.05).fill(isWatching ? 0xffe47a : 0xf2cf68);
+  g.circle(eyeX + 0.1, eyeY, 0.55).fill(INK);
+  if (isWatching) {
+    const glint = 0.65 + Math.sin(nowSec * 8.5) * 0.35;
+    const arm = 3.2 + glint * 2.4;
+    g.circle(eyeX, eyeY, 2.8 + glint * 1.2).fill({ color: 0xffe68a, alpha: 0.34 * glint });
+    g.moveTo(eyeX - arm, eyeY)
+      .lineTo(eyeX + arm, eyeY)
+      .moveTo(eyeX, eyeY - arm)
+      .lineTo(eyeX, eyeY + arm)
+      .stroke({ width: 1.0, color: 0xfff8dc, alpha: 0.88 * glint, cap: 'round' });
+  }
 }
 
 /**
  * Draws a majestic, two-jointed articulated Heron in flight (rendered on airLayer):
  * - True S-tucked neck & long straight trailing legs behind the tail
- * - Articulated inner wing (shoulder -> wrist) + primary outer wing (wrist -> feathered tips)
+ * - Layered unfolding wing strokes (coverts + secondary + splayed primary tips)
  *   with realistic wrist phase lag and alternating slow beats + soaring glides.
  */
 function drawFlyingHeron(
@@ -827,53 +984,72 @@ function drawFlyingHeron(
   const cycle = ft % 2.4;
   const isGliding = ft > 0.95 && cycle > 1.55;
   const flapPhase = ft * 14.2;
-  const glideBlend = isGliding ? clamp((cycle - 1.55) / 0.25, 0, 1) * clamp((2.4 - cycle) / 0.25, 0, 1) : 0;
+  const glideBlend = isGliding
+    ? clamp((cycle - 1.55) / 0.25, 0, 1) * clamp((2.4 - cycle) / 0.25, 0, 1)
+    : 0;
 
   // Inner wing angle & phase-lagged outer primary wing angle (heavy downstroke, folded upstroke)
   const innerFlap = lerp(Math.sin(flapPhase) * 0.92, -0.18, glideBlend);
-  const outerFlap = lerp(Math.sin(flapPhase - 0.65) * 1.22, 0.14, glideBlend);
+  const outerFlap = lerp(Math.sin(flapPhase - 0.65) * 1.24, 0.14, glideBlend);
   const bodyBob = lerp(-Math.sin(flapPhase) * 2.2, 0, glideBlend);
 
   const bx = fx;
   const by = fy + bodyBob;
   const legTuck = clamp((ft - 0.12) / 0.48, 0, 1);
 
-  // Far wing (drawn behind torso for proper 2.5D depth)
   const drawWing = (isNear: boolean): void => {
     const shX = bx + dir * (isNear ? 1.5 : 3.2);
     const shY = by - (isNear ? 1.0 : 2.6);
     const scale = isNear ? 1.0 : 0.86;
     const innerY = shY + innerFlap * 15 * scale - (isNear ? 0 : 2);
     const wristX = shX - dir * 10.5 * scale;
-    const tipX = wristX - dir * 15.5 * scale;
-    const tipY = innerY + outerFlap * 17 * scale;
+    const tipX = wristX - dir * 16.5 * scale;
+    const tipY = innerY + outerFlap * 17.5 * scale;
     const trailX = shX - dir * 9.5 * scale;
-    const trailY = by + 2.5 + innerFlap * 5 * scale;
+    const trailY = by + 2.8 + innerFlap * 5.2 * scale;
 
-    const fillCol = isNear ? 0x8ea1b0 : 0x627484;
-    const primaryCol = isNear ? 0x3b4a58 : 0x2c3844;
+    const fillCol = isNear ? 0x9ab0bf : 0x677989;
+    const midCol = isNear ? 0x6f8394 : 0x4f6170;
+    const primaryCol = isNear ? 0x354452 : 0x293540;
 
-    // Wing membrane + primary feather tips
+    // Full wing silhouette
     g.moveTo(shX + dir * 2.5, shY)
-      .quadraticCurveTo((shX + wristX) * 0.5, (shY + innerY) * 0.5 - 2.5, wristX, innerY)
+      .quadraticCurveTo((shX + wristX) * 0.5, (shY + innerY) * 0.5 - 2.6, wristX, innerY)
       .lineTo(tipX, tipY)
-      .quadraticCurveTo(
-        (tipX + trailX) * 0.5,
-        (tipY + trailY) * 0.5 + 3.2,
-        trailX,
-        trailY,
-      )
+      .quadraticCurveTo((tipX + trailX) * 0.5, (tipY + trailY) * 0.5 + 3.4, trailX, trailY)
       .closePath()
       .fill({ color: fillCol, alpha })
-      .stroke({ width: 1.15, color: INK, alpha: alpha * 0.9, join: 'round' });
+      .stroke({ width: 1.15, color: INK, alpha: alpha * 0.92, join: 'round' });
 
-    // Darker outer primary feather accent + fanned wingtip notches
+    // Layered secondary covert band across mid-wing
+    g.moveTo(shX + dir * 0.8, shY + 0.6)
+      .quadraticCurveTo(
+        (shX + wristX) * 0.5,
+        (shY + innerY) * 0.5,
+        wristX + dir * 1.2,
+        innerY + 1.4,
+      )
+      .lineTo(lerp(wristX, trailX, 0.55), lerp(innerY, trailY, 0.55) + 1.2)
+      .lineTo(trailX + dir * 2.2, trailY - 0.8)
+      .closePath()
+      .fill({ color: midCol, alpha: alpha * 0.72 });
+
+    // Darker outer primary feathers + splayed individual primary tip strokes
     g.moveTo(wristX, innerY)
       .lineTo(tipX, tipY)
-      .lineTo(tipX + dir * 3.8, tipY + (outerFlap >= 0 ? -2.2 : 2.2))
-      .lineTo(wristX + dir * 2.2, innerY + 3.2)
+      .lineTo(tipX + dir * 4.2, tipY + (outerFlap >= 0 ? -2.4 : 2.4))
+      .lineTo(wristX + dir * 2.4, innerY + 3.4)
       .closePath()
-      .fill({ color: primaryCol, alpha: alpha * 0.85 });
+      .fill({ color: primaryCol, alpha: alpha * 0.88 });
+    for (let f = 0; f < 3; f++) {
+      const ff = 0.72 + f * 0.14;
+      const fx0 = lerp(wristX, tipX, ff);
+      const fy0 = lerp(innerY, tipY, ff);
+      const splayY = (outerFlap >= 0 ? -1 : 1) * (1.2 + f * 1.1);
+      g.moveTo(fx0, fy0)
+        .lineTo(fx0 - dir * (3.2 + f * 0.9), fy0 + splayY)
+        .stroke({ width: 1.0, color: primaryCol, alpha: alpha * 0.86, cap: 'round' });
+    }
   };
 
   drawWing(false);
@@ -887,10 +1063,11 @@ function drawFlyingHeron(
     .lineTo(bx - dir * (legBack - 1.5), by + 3.6 + legDrop)
     .stroke({ width: 1.15, color: INK, alpha: alpha * 0.85, cap: 'round' });
 
-  // Streamlined flying torso
-  g.ellipse(bx, by, 10.5, 4.2)
+  // Streamlined flying torso with cream under-breast highlight
+  g.ellipse(bx, by, 10.8, 4.3)
     .fill({ color: 0xa6b6c2, alpha })
     .stroke({ width: 1.2, color: INK, alpha });
+  g.ellipse(bx + dir * 1.8, by + 1.1, 6.2, 1.8).fill({ color: 0xe3e8ea, alpha: alpha * 0.55 });
 
   // Characteristic S-tucked heron neck + head + trailing crest plume + golden dagger beak
   const headX = bx + dir * 12.2;
@@ -906,7 +1083,7 @@ function drawFlyingHeron(
     .fill({ color: 0xe6ebee, alpha })
     .stroke({ width: 1.1, color: INK, alpha });
   g.moveTo(headX - dir * 2.2, headY - 1.2)
-    .lineTo(headX - dir * 8.2, headY - 1.6)
+    .lineTo(headX - dir * 8.4, headY - 1.6)
     .stroke({ width: 1.15, color: 0x26323d, alpha, cap: 'round' });
   g.moveTo(headX + dir * 2.8, headY - 1.0)
     .lineTo(headX + dir * 11.8, headY + 0.2)
@@ -916,6 +1093,604 @@ function drawFlyingHeron(
     .stroke({ width: 0.95, color: INK, alpha, join: 'round' });
 
   drawWing(true);
+}
+
+/**
+ * High-craft procedural Japanese stone tōrō Shrine matching Stillwater's
+ * hand-inked botanical watercolor style. Splits stone architecture (`g`)
+ * from the GlowFilter-lit firebox core (`bg`) so stone ink stays razor sharp.
+ */
+function drawProceduralStoneShrine(
+  g: Graphics,
+  bg: Graphics,
+  nowSec: number,
+  seed: number,
+  lit: boolean,
+  beckon: number,
+  breath: number,
+  isOpeningShrine: boolean,
+  invitePulse: number,
+  lanHex: number,
+  lanRefHex: number,
+): void {
+  const sway = Math.sin(nowSec * 2.2 + seed) * 1.5;
+  const activeGlow = lit || beckon > 0.1 || isOpeningShrine;
+
+  // 1. Water contact shadow & multi-band shimmering reflection
+  g.ellipse(0, 3.4, 14.5, 5.6).fill({ color: 0x162229, alpha: 0.34 });
+  if (lit || beckon > 0.1) {
+    const refA = lit ? 0.3 * breath : beckon * 0.15;
+    g.ellipse(sway * 0.3, 9.6, 18.5 + Math.sin(nowSec * 2.2) * 1.4, 6.2).fill({
+      color: lanRefHex,
+      alpha: refA,
+    });
+    g.ellipse(sway * 0.75, 14.6, 12.2 * breath, 3.4).fill({
+      color: 0xffdf94,
+      alpha: refA * 0.72,
+    });
+    g.ellipse(sway * 1.15, 18.6, 7.2, 2.0).fill({
+      color: lanRefHex,
+      alpha: refA * 0.45,
+    });
+  }
+
+  // Palette: weathered granite with warm sunlit left facet & cool shadow right facet
+  const stoneDark = 0x3b464f;
+  const stoneMid = 0x525f6a;
+  const stoneLight = 0x697782;
+  const stoneHighlight = 0x7e8c96;
+  const mossDark = 0x4b634b;
+  const mossLight = 0x67835f;
+
+  // 2. Stepped chamfered hexagonal plinth (kiso)
+  g.poly([-12.5, 2.0, -8.5, -1.8, 8.5, -1.8, 12.5, 2.0, 8.5, 5.2, -8.5, 5.2], true)
+    .fill(stoneDark)
+    .stroke({ width: 1.25, color: INK, join: 'round' });
+  g.poly([-10.2, 1.2, -7.0, -1.6, 7.0, -1.6, 10.2, 1.2, 7.0, 3.6, -7.0, 3.6], true)
+    .fill(stoneMid)
+    .stroke({ width: 1.0, color: INK, alpha: 0.75, join: 'round' });
+  // Sunlit left plinth bevel
+  g.poly([-10.2, 1.2, -7.0, -1.6, -1.0, -1.6, -1.0, 3.6, -7.0, 3.6], true).fill({
+    color: stoneLight,
+    alpha: 0.42,
+  });
+
+  // 3. Tapered faceted stone pillar (sao) with carved collar band
+  g.poly([-4.8, 0.8, -3.9, -13.6, 3.9, -13.6, 4.8, 0.8], true)
+    .fill(stoneMid)
+    .stroke({ width: 1.2, color: INK, join: 'round' });
+  // Left sunlit facet + subtle vertical chisel edge
+  g.poly([-4.6, 0.6, -3.7, -13.4, -0.4, -13.4, -0.6, 0.6], true).fill({
+    color: stoneLight,
+    alpha: 0.55,
+  });
+  g.moveTo(-0.5, 0.5)
+    .lineTo(-0.4, -13.2)
+    .stroke({ width: 0.8, color: INK, alpha: 0.45 });
+  // Carved horizontal collar ring mid-pillar
+  g.roundRect(-4.9, -7.6, 9.8, 2.2, 0.9)
+    .fill(stoneHighlight)
+    .stroke({ width: 0.95, color: INK });
+
+  // Moss tufts nestled along plinth & pillar base
+  g.ellipse(-6.8, 1.6, 3.2, 1.4).fill(mossDark);
+  g.ellipse(-6.2, 1.2, 2.0, 0.9).fill(mossLight);
+  g.ellipse(5.8, 2.4, 2.4, 1.1).fill(mossDark);
+
+  // 4. Flared lotus-petal platform (chūdai)
+  g.poly([-4.4, -13.2, -9.2, -16.6, -7.4, -18.2, 7.4, -18.2, 9.2, -16.6, 4.4, -13.2], true)
+    .fill(stoneLight)
+    .stroke({ width: 1.2, color: INK, join: 'round' });
+  // Carved lotus-petal scallops on chūdai
+  g.moveTo(-6.2, -16.2)
+    .quadraticCurveTo(-4.0, -14.2, -2.0, -16.2)
+    .quadraticCurveTo(0, -14.0, 2.0, -16.2)
+    .quadraticCurveTo(4.0, -14.2, 6.2, -16.2)
+    .stroke({ width: 0.85, color: INK, alpha: 0.55 });
+  // Top ledge rim
+  g.roundRect(-8.8, -19.0, 17.6, 2.4, 1.0)
+    .fill(stoneHighlight)
+    .stroke({ width: 1.1, color: INK });
+
+  // 5. Open mullioned firebox (hibukuro)
+  // Recessed dark interior backing
+  g.rect(-6.4, -29.2, 12.8, 10.4)
+    .fill(0x212930)
+    .stroke({ width: 1.2, color: INK });
+
+  // Glowing inner bulb & flame ONLY on `bg` (GlowFilter layer)
+  if (activeGlow) {
+    const bulbAlpha = lit
+      ? 0.92
+      : Math.max(beckon * 0.5, isOpeningShrine ? 0.36 + invitePulse * 0.24 : 0);
+    const coreColor = isOpeningShrine ? 0xffdfa0 : lanHex;
+
+    // Warm paper/stone interior wash
+    bg.roundRect(-4.6, -27.8, 9.2, 8.2, 1.8).fill({
+      color: coreColor,
+      alpha: bulbAlpha * 0.88,
+    });
+    if (lit || isOpeningShrine) {
+      const fScale = lit ? breath : 0.72 + invitePulse * 0.18;
+      bg.ellipse(0, -23.6, 2.6 * fScale, 3.5 * fScale).fill({
+        color: 0xfff8df,
+        alpha: lit ? 0.96 : 0.72,
+      });
+    }
+  }
+
+  // Carved stone corner posts & subtle mullion lattice framing the firebox
+  g.rect(-6.6, -29.2, 2.1, 10.4).fill(stoneLight).stroke({ width: 0.95, color: INK });
+  g.rect(4.5, -29.2, 2.1, 10.4).fill(stoneDark).stroke({ width: 0.95, color: INK });
+  // Lattice window bars are drawn on lanFrameGfx in the render loop,
+  // above lanBulbGfx, so they remain crisp while the flame shines behind stone.
+
+  // 6. Swept upturned pagoda roof (kasa) with shaded eaves & ridge ribs
+  // Underside eave shadow
+  g.poly([-14.6, -28.4, -12.6, -27.0, 12.6, -27.0, 14.6, -28.4], true)
+    .fill(0x2b343c)
+    .stroke({ width: 1.0, color: INK, join: 'round' });
+
+  // Main curved pagoda roof silhouette
+  g.moveTo(-14.6, -28.4)
+    .quadraticCurveTo(-7.2, -31.8, -2.6, -37.2)
+    .lineTo(2.6, -37.2)
+    .quadraticCurveTo(7.2, -31.8, 14.6, -28.4)
+    .quadraticCurveTo(0, -29.6, -14.6, -28.4)
+    .closePath()
+    .fill(stoneMid)
+    .stroke({ width: 1.35, color: INK, join: 'round' });
+
+  // Left sunlit roof slope highlight
+  g.moveTo(-13.6, -28.6)
+    .quadraticCurveTo(-6.8, -31.8, -2.2, -36.8)
+    .lineTo(0, -36.8)
+    .lineTo(-1.2, -29.2)
+    .closePath()
+    .fill({ color: stoneLight, alpha: 0.52 });
+
+  // Crisp pagoda ridge ribs
+  g.moveTo(-2.0, -36.8)
+    .quadraticCurveTo(-5.8, -31.8, -11.4, -28.8)
+    .moveTo(2.0, -36.8)
+    .quadraticCurveTo(5.8, -31.8, 11.4, -28.8)
+    .moveTo(0, -36.8)
+    .lineTo(0, -29.2)
+    .stroke({ width: 0.9, color: INK, alpha: 0.62, cap: 'round' });
+
+  // Touch of moss on the left roof slope
+  g.ellipse(-6.8, -31.6, 2.8, 1.1).fill({ color: mossDark, alpha: 0.85 });
+  g.ellipse(-6.4, -31.9, 1.6, 0.65).fill({ color: mossLight, alpha: 0.85 });
+
+  // 7. Carved lotus-bud finial (hōju)
+  g.roundRect(-3.2, -38.4, 6.4, 1.8, 0.8)
+    .fill(stoneHighlight)
+    .stroke({ width: 0.95, color: INK });
+  g.moveTo(0, -43.0)
+    .quadraticCurveTo(2.6, -40.4, 2.0, -38.4)
+    .lineTo(-2.0, -38.4)
+    .quadraticCurveTo(-2.6, -40.4, 0, -43.0)
+    .closePath()
+    .fill(stoneHighlight)
+    .stroke({ width: 1.1, color: INK, join: 'round' });
+}
+
+
+/**
+ * Draws a mossy carved Stone Sundial with a bronze gnomon casting a live shadow
+ * that rotates dynamically with `timeOfDay` (Dawn west, Jade short north, Dusk east, Midnight pale moon-shadow).
+ */
+function drawProceduralSundial(
+  g: Graphics,
+  nowSec: number,
+  timeOfDay: TimeOfDay,
+  palette: PondPalette,
+): void {
+  g.clear();
+  const stoneDark = mixColor(0x424d56, palette.bank, 0.28);
+  const stoneMid = mixColor(0x5d6a74, palette.bank, 0.22);
+  const stoneHi = mixColor(0x7c8a92, palette.bankRim, 0.18);
+  const mossHex = rgbToHex(palette.bankMoss);
+
+  // Carved octagonal plinth shadow & base
+  g.ellipse(0, 2.2, 9.6, 4.6).fill({ color: 0x060b10, alpha: 0.26 });
+  g.ellipse(0, 0.8, 8.6, 4.2).fill(stoneDark).stroke({ width: 1.15, color: INK });
+  g.ellipse(0, -0.4, 6.8, 3.2).fill(stoneMid).stroke({ width: 0.95, color: INK });
+
+  // Fluted stone pedestal column + moss patches
+  g.roundRect(-4.4, -11.5, 8.8, 11.4, 1.3).fill(stoneMid).stroke({ width: 1.15, color: INK });
+  g.moveTo(-1.6, -10.5)
+    .lineTo(-1.6, -1.2)
+    .moveTo(1.6, -10.5)
+    .lineTo(1.6, -1.2)
+    .stroke({ width: 0.75, color: stoneDark, alpha: 0.65 });
+  // Moss cushions nestled on the pedestal base & shoulder
+  g.ellipse(-4.6, 0.2, 2.8, 1.3).fill(mossHex).stroke({ width: 0.7, color: INK, alpha: 0.6 });
+  g.ellipse(3.6, -9.8, 2.2, 1.0).fill(mossHex);
+
+  // Stone dial table cap & engraved bronze dial plate
+  g.ellipse(0, -12.4, 9.4, 4.9).fill(stoneHi).stroke({ width: 1.2, color: INK });
+  g.ellipse(0, -12.9, 7.6, 3.8).fill(0xc9a45b).stroke({ width: 0.95, color: INK });
+  // Delicate radial hour engravings along the upper arc
+  for (let t = -3; t <= 3; t++) {
+    const a = -Math.PI * 0.5 + t * 0.36;
+    g.moveTo(Math.cos(a) * 4.8, -12.9 + Math.sin(a) * 2.4)
+      .lineTo(Math.cos(a) * 6.8, -12.9 + Math.sin(a) * 3.4)
+      .stroke({ width: 0.7, color: 0x5c4620, alpha: 0.65 });
+  }
+
+  // Live dynamic shadow cast by the gnomon according to TimeOfDay
+  const shadowSpec: Record<
+    TimeOfDay,
+    { angle: number; len: number; color: number; alpha: number }
+  > = {
+    dawn: { angle: Math.PI * 0.94, len: 7.4, color: 0x1a222e, alpha: 0.58 },
+    jade: { angle: -Math.PI * 0.48, len: 4.1, color: 0x152528, alpha: 0.64 },
+    dusk: { angle: 0.06, len: 7.5, color: 0x201726, alpha: 0.6 },
+    midnight: { angle: -Math.PI * 0.74, len: 6.1, color: 0xa2c0dc, alpha: 0.38 },
+  };
+  const sh = shadowSpec[timeOfDay];
+  const tipX = Math.cos(sh.angle) * sh.len;
+  const tipY = -12.9 + Math.sin(sh.angle) * sh.len * 0.52;
+  const perpX = -Math.sin(sh.angle) * 1.15;
+  const perpY = Math.cos(sh.angle) * 0.6;
+  g.poly([perpX, -12.9 + perpY, tipX, tipY, -perpX, -12.9 - perpY], true).fill({
+    color: sh.color,
+    alpha: sh.alpha,
+  });
+
+  // Subtle moonlight rim glint at midnight
+  if (timeOfDay === 'midnight') {
+    const glint = 0.35 + Math.sin(nowSec * 1.8) * 0.15;
+    g.arc(0, -12.9, 7.2, -Math.PI * 0.85, -Math.PI * 0.25).stroke({
+      width: 0.95,
+      color: 0xdceeff,
+      alpha: glint,
+    });
+  }
+
+  // Sculpted triangular bronze gnomon fin
+  g.poly([-1.0, -12.6, 0.2, -19.6, 3.2, -12.4], true)
+    .fill(0x9a7538)
+    .stroke({ width: 1.0, color: INK, join: 'round' });
+  g.moveTo(0.2, -19.4)
+    .lineTo(2.7, -12.7)
+    .stroke({ width: 0.9, color: 0xf0cc7d, alpha: 0.85, cap: 'round' });
+}
+
+/**
+ * Draws a slender oxidized-brass Shrine Weather-Vane with a spinning directional
+ * brass arrow and fluttering silk ribbon driven live by `weather`.
+ */
+function drawProceduralWeatherVane(
+  g: Graphics,
+  nowSec: number,
+  seedX: number,
+  weather: WeatherMode,
+): void {
+  g.clear();
+
+  // Weather-driven heading & ribbon aerodynamics
+  let vaneAngle = Math.sin(nowSec * 0.45 + seedX * 0.01) * 0.28;
+  let ribbonLen = 13;
+  let ribbonDroop = 10.5;
+  let flutterFreq = 1.6;
+  let flutterAmp = 1.1;
+  let ribbonColor = 0xc96b54;
+
+  if (weather === 'breeze') {
+    vaneAngle =
+      -0.22 + Math.sin(nowSec * 2.8 + seedX * 0.01) * 0.34 + Math.sin(nowSec * 6.4) * 0.08;
+    ribbonLen = 17.5;
+    ribbonDroop = 1.4;
+    flutterFreq = 7.4;
+    flutterAmp = 2.6;
+    ribbonColor = 0xd96e52;
+  } else if (weather === 'mist') {
+    vaneAngle = Math.sin(nowSec * 0.72 + seedX * 0.015) * 0.82;
+    ribbonLen = 14.5;
+    ribbonDroop = 7.8;
+    flutterFreq = 2.1;
+    flutterAmp = 1.4;
+    ribbonColor = 0xc8cfc9;
+  } else if (weather === 'rain') {
+    vaneAngle = nowSec * 1.75 + Math.sin(nowSec * 4.2 + seedX * 0.01) * 0.42;
+    ribbonLen = 15.5;
+    ribbonDroop = 4.2;
+    flutterFreq = 11.2;
+    flutterAmp = 2.9;
+    ribbonColor = 0xb54f40;
+  }
+
+  // Stone socket & slender oxidized-brass vertical post
+  g.ellipse(0, 1.4, 5.8, 2.7).fill(0x3a444d).stroke({ width: 1.05, color: INK });
+  g.moveTo(0, 0.5).lineTo(0, -30).stroke({ width: 2.6, color: INK, cap: 'round' });
+  g.moveTo(0, 0.5).lineTo(0, -30).stroke({ width: 1.45, color: 0x628076, cap: 'round' });
+  // Warm brass collars & cardinal crossbars
+  g.ellipse(0, -14, 2.2, 1.1).fill(0xb8934b).stroke({ width: 0.75, color: INK });
+  g.moveTo(-5.5, -21.2)
+    .lineTo(5.5, -21.2)
+    .moveTo(-3.4, -22.8)
+    .lineTo(3.4, -19.6)
+    .stroke({ width: 0.95, color: 0x7e948a, cap: 'round' });
+
+  // Fluttering silk ribbon tied just below the arrow pivot
+  const ribDir = Math.cos(vaneAngle) >= 0 ? -1 : 1;
+  const rx0 = 0;
+  const ry0 = -22.2;
+  const w1 = Math.sin(nowSec * flutterFreq + seedX * 0.02) * flutterAmp;
+  const w2 = Math.sin(nowSec * flutterFreq - 1.5 + seedX * 0.02) * flutterAmp * 1.35;
+  const rx1 = rx0 + ribDir * ribbonLen * 0.52;
+  const ry1 = ry0 + ribbonDroop * 0.45 + w1;
+  const rx2 = rx0 + ribDir * ribbonLen;
+  const ry2 = ry0 + ribbonDroop + w2;
+  g.moveTo(rx0, ry0)
+    .quadraticCurveTo(rx1, ry1, rx2, ry2)
+    .stroke({ width: 2.9, color: INK, cap: 'round' });
+  g.moveTo(rx0, ry0)
+    .quadraticCurveTo(rx1, ry1, rx2, ry2)
+    .stroke({ width: 1.85, color: ribbonColor, cap: 'round' });
+  g.moveTo(rx0, ry0 - 0.3)
+    .quadraticCurveTo(rx1, ry1 - 0.5, rx2, ry2 - 0.4)
+    .stroke({ width: 0.65, color: 0xf4dfba, alpha: 0.55, cap: 'round' });
+
+  // Spinning directional brass arrow projected into 2.5D isometric horizontal plane
+  const pivotY = -26.5;
+  const ax = Math.cos(vaneAngle) * 11.5;
+  const ay = Math.sin(vaneAngle) * 3.8;
+  const tailX = -ax * 0.85;
+  const tailY = pivotY - ay * 0.85;
+  const headX = ax;
+  const headY = pivotY + ay;
+
+  // Tail vane fin (trapezoid fletching)
+  g.poly(
+    [
+      tailX,
+      tailY - 3.2,
+      tailX + ax * 0.38,
+      tailY + ay * 0.38 - 1.5,
+      tailX + ax * 0.38,
+      tailY + ay * 0.38 + 1.6,
+      tailX,
+      tailY + 3.0,
+    ],
+    true,
+  )
+    .fill(0xc49a4c)
+    .stroke({ width: 0.9, color: INK, join: 'round' });
+
+  // Arrow shaft
+  g.moveTo(tailX, tailY).lineTo(headX, headY).stroke({ width: 2.3, color: INK, cap: 'round' });
+  g.moveTo(tailX, tailY)
+    .lineTo(headX, headY)
+    .stroke({ width: 1.35, color: 0xe3b962, cap: 'round' });
+
+  // Directional brass arrowhead
+  const tipSign = ax >= 0 ? 1 : -1;
+  const nx = -ay * 0.22;
+  const ny = ax * 0.22;
+  const lenNorm = Math.hypot(nx, ny) || 1;
+  const px = (nx / lenNorm) * 2.4;
+  const py = (ny / lenNorm) * 2.4;
+  g.poly(
+    [
+      headX + tipSign * 4.2,
+      headY + ay * 0.25,
+      headX - tipSign * 1.2 + px,
+      headY - ay * 0.1 + py,
+      headX - tipSign * 1.2 - px,
+      headY - ay * 0.1 - py,
+    ],
+    true,
+  )
+    .fill(0xf0cb76)
+    .stroke({ width: 0.95, color: INK, join: 'round' });
+
+  // Top brass finial sphere
+  g.circle(0, -30.5, 2.0).fill(0xe4b862).stroke({ width: 0.95, color: INK });
+}
+
+/**
+ * Draws a weathered hexagonal carved stone harbor plinth with a stone offering basin,
+ * mossy cracks, and layered warm flickering flames when lit.
+ */
+function drawProceduralPlinth(
+  g: Graphics,
+  rx: number,
+  ry: number,
+  lit: boolean,
+  nowSec: number,
+  idx: number,
+  stoneTone: number,
+  stoneHiTone: number,
+  slateDarkTone: number,
+  mossHex: number,
+  lanHex: number,
+): void {
+  const hexPts = (cx: number, cy: number, r: number): number[] => {
+    const out: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      out.push(cx + Math.cos(a) * r, cy + Math.sin(a) * r * ISO_SQUASH);
+    }
+    return out;
+  };
+
+  // Wide weathered hexagonal stone apron at waterline
+  g.poly(hexPts(rx, ry + 1, 18.5), true)
+    .fill(slateDarkTone)
+    .stroke({ width: 1.3, color: INK, join: 'round' });
+  g.poly(hexPts(rx, ry - 1.5, 16.0), true)
+    .fill(stoneTone)
+    .stroke({ width: 1.15, color: INK, join: 'round' });
+
+  // Three visible carved hexagonal column facets (left lit, center mid, right shaded)
+  const topY = ry - 15.5;
+  const baseY = ry - 1.5;
+  const colR = 11.4;
+  const c0x = rx - colR;
+  const c0y = baseY;
+  const c1x = rx - colR * 0.5;
+  const c1y = baseY + colR * 0.866 * ISO_SQUASH;
+  const c2x = rx + colR * 0.5;
+  const c2y = baseY + colR * 0.866 * ISO_SQUASH;
+  const c3x = rx + colR;
+  const c3y = baseY;
+
+  g.poly([c0x, c0y, c1x, c1y, c1x, c1y - 14, c0x, c0y - 14], true)
+    .fill(stoneHiTone)
+    .stroke({ width: 1.05, color: INK, join: 'round' });
+  g.poly([c1x, c1y, c2x, c2y, c2x, c2y - 14, c1x, c1y - 14], true)
+    .fill(stoneTone)
+    .stroke({ width: 1.05, color: INK, join: 'round' });
+  g.poly([c2x, c2y, c3x, c3y, c3x, c3y - 14, c2x, c2y - 14], true)
+    .fill(slateDarkTone)
+    .stroke({ width: 1.05, color: INK, join: 'round' });
+
+  // Weathered cracks & moss patches tucked along seams
+  g.moveTo(rx - 2.2, baseY - 2)
+    .lineTo(rx - 0.6, baseY - 7.5)
+    .lineTo(rx + 1.6, baseY - 10.5)
+    .moveTo(rx + 5.4, baseY - 3)
+    .lineTo(rx + 7.2, baseY - 8.2)
+    .stroke({ width: 0.85, color: 0x1a2229, alpha: 0.72, cap: 'round' });
+  g.ellipse(rx - 9.5, baseY + 1.4, 4.2, 1.9)
+    .fill(mossHex)
+    .stroke({ width: 0.8, color: INK, alpha: 0.65 });
+  g.ellipse(rx + 8.2, baseY + 0.8, 3.6, 1.6).fill(mossHex);
+  g.ellipse(rx - 3.6, topY + 2.8, 2.8, 1.2).fill({ color: mossHex, alpha: 0.85 });
+
+  // Carved hexagonal crown & recessed stone offering basin
+  g.poly(hexPts(rx, topY, 12.6), true)
+    .fill(stoneHiTone)
+    .stroke({ width: 1.2, color: INK, join: 'round' });
+  g.ellipse(rx, topY, 8.2, 4.4)
+    .fill(lit ? 0xc46b28 : 0x252d34)
+    .stroke({ width: 1.0, color: INK });
+
+  if (lit) {
+    const fl = 0.88 + Math.sin(nowSec * 5.2 + idx * 1.9) * 0.12;
+    const sway = Math.sin(nowSec * 3.8 + idx * 2.3) * 1.4;
+    // Warm basin ember bed
+    g.ellipse(rx, topY, 6.2, 3.2).fill({ color: lanHex, alpha: 0.85 });
+    // Outer warm flame aura
+    g.ellipse(rx + sway * 0.4, topY - 5.2, 6.8 * fl, 7.6 * fl).fill({
+      color: lanHex,
+      alpha: 0.34,
+    });
+    // Mid golden teardrop flame
+    g.moveTo(rx + sway, topY - 14.5 * fl)
+      .quadraticCurveTo(rx + 5.2, topY - 4.5, rx, topY + 0.5)
+      .quadraticCurveTo(rx - 5.2, topY - 4.5, rx + sway, topY - 14.5 * fl)
+      .closePath()
+      .fill({ color: 0xffc656, alpha: 0.94 });
+    // Bright white-gold core
+    g.moveTo(rx + sway * 0.7, topY - 9.8 * fl)
+      .quadraticCurveTo(rx + 2.5, topY - 3.6, rx, topY - 0.5)
+      .quadraticCurveTo(rx - 2.5, topY - 3.6, rx + sway * 0.7, topY - 9.8 * fl)
+      .closePath()
+      .fill({ color: 0xfff8de, alpha: 0.96 });
+    // Rising golden ember sparks
+    for (let e = 0; e < 2; e++) {
+      const ep = (nowSec * 0.75 + idx * 0.37 + e * 0.5) % 1;
+      const ex = rx + Math.sin(nowSec * 2.5 + e * 3 + idx) * 3.5;
+      const ey = topY - 8 - ep * 16;
+      g.circle(ex, ey, 1.15 * (1 - ep * 0.5)).fill({
+        color: 0xffe8a6,
+        alpha: (1 - ep) * 0.82,
+      });
+    }
+  }
+}
+
+/**
+ * Draws a mossy submerged underwater slate waystone on `surfaceGfx`, with a carved
+ * directional arrow pointing cleanly toward `sun_cairn` and depth-softened underwater outline.
+ */
+function drawProceduralSubmergedSlate(
+  sg: Graphics,
+  cx: number,
+  cy: number,
+  dirX: number,
+  dirY: number,
+  alpha: number,
+  nowSec: number,
+  idx: number,
+): void {
+  const len = Math.hypot(dirX, dirY) || 1;
+  const ux = dirX / len;
+  const uy = dirY / len;
+  const vx = -uy;
+  const vy = ux;
+  const pt = (f: number, s: number): [number, number] => [
+    cx + ux * f + vx * s,
+    cy + uy * f + vy * s,
+  ];
+
+  // Depth-softened underwater shadow halo
+  sg.ellipse(cx + 1.5, cy + 2.2, 16.5, 9.2).fill({
+    color: 0x0e2328,
+    alpha: alpha * 0.34,
+  });
+
+  // Irregular chamfered mossy slate waystone slab oriented toward sun_cairn
+  const slab: number[] = [
+    ...pt(14.5, 0),
+    ...pt(8.5, 7.2),
+    ...pt(-10.5, 6.2),
+    ...pt(-13.5, 0.6),
+    ...pt(-10.0, -6.4),
+    ...pt(8.0, -7.0),
+  ];
+  sg.poly(slab, true)
+    .fill({ color: 0x2c5254, alpha: alpha * 0.84 })
+    .stroke({ width: 1.35, color: 0x153136, alpha: alpha * 0.72, join: 'round' });
+
+  // Inner beveled slate face
+  const bevel: number[] = [
+    ...pt(11.2, 0),
+    ...pt(6.2, 4.8),
+    ...pt(-8.2, 4.2),
+    ...pt(-9.8, 0),
+    ...pt(-8.0, -4.4),
+    ...pt(6.0, -4.8),
+  ];
+  sg.poly(bevel, true).fill({ color: 0x3f6e6e, alpha: alpha * 0.66 });
+
+  // Soft underwater moss patches on the stone edges
+  const [m1x, m1y] = pt(-5.5, 4.4);
+  const [m2x, m2y] = pt(3.2, -4.8);
+  sg.ellipse(m1x, m1y, 4.2, 2.2).fill({ color: 0x3b6e58, alpha: alpha * 0.65 });
+  sg.ellipse(m2x, m2y, 3.4, 1.8).fill({ color: 0x3b6e58, alpha: alpha * 0.58 });
+
+  // Carved directional arrow pointing directly toward sun_cairn
+  const [tailX, tailY] = pt(-7.2, 0);
+  const [tipX, tipY] = pt(8.6, 0);
+  const [wLx, wLy] = pt(2.6, -4.2);
+  const [wRx, wRy] = pt(2.6, 4.2);
+  // Subtle recessed chisel shadow
+  sg.moveTo(tailX, tailY + 1.0)
+    .lineTo(tipX, tipY + 1.0)
+    .moveTo(wLx, wLy + 1.0)
+    .lineTo(tipX, tipY + 1.0)
+    .lineTo(wRx, wRy + 1.0)
+    .stroke({ width: 1.9, color: 0x142e32, alpha: alpha * 0.58, cap: 'round', join: 'round' });
+  // Luminous jade-chalk carved arrow revealed under Jade clarity
+  sg.moveTo(tailX, tailY)
+    .lineTo(tipX, tipY)
+    .moveTo(wLx, wLy)
+    .lineTo(tipX, tipY)
+    .lineTo(wRx, wRy)
+    .stroke({ width: 1.45, color: 0xbaf0e2, alpha: alpha * 0.94, cap: 'round', join: 'round' });
+
+  // Gentle underwater caustic shimmer passing over the slate
+  const shim = Math.sin(nowSec * 1.9 + idx * 1.7) * 3.5;
+  const [sx1, sy1] = pt(shim - 3, -2.5);
+  const [sx2, sy2] = pt(shim + 3, 2.2);
+  sg.moveTo(sx1, sy1)
+    .lineTo(sx2, sy2)
+    .stroke({ width: 0.9, color: 0xd8f8ef, alpha: alpha * 0.34, cap: 'round' });
 }
 
 function drawProceduralBottle(g: Graphics, variant: BottleVisualVariant): void {
@@ -943,7 +1718,9 @@ function drawProceduralBottle(g: Graphics, variant: BottleVisualVariant): void {
   g.roundRect(-2.7, -18.4, 5.4, 3.8, 1.4)
     .fill({ color: 0xba8652 })
     .stroke({ width: 1.05, color: INK });
-  g.moveTo(-4.4, -6.5).lineTo(-4.4, 5.5).stroke({ width: 1.35, color: glassHi, alpha: 0.55, cap: 'round' });
+  g.moveTo(-4.4, -6.5)
+    .lineTo(-4.4, 5.5)
+    .stroke({ width: 1.35, color: glassHi, alpha: 0.55, cap: 'round' });
   g.ellipse(1.6, 10.5, 5.5, 3.2).fill({ color: glassLow, alpha: 0.45 });
 }
 
@@ -980,6 +1757,38 @@ export interface WorldCallbacks {
   onWishLanternReclaim?: (wx: number, wz: number) => void;
   onBottleCollected?: (bottleId: string, wx: number, wz: number) => void;
   onBottleTroughRipple?: (wx: number, wz: number) => void;
+  onApproachedFirstShrine?: (lanX: number, lanZ: number) => void;
+  onReedPostBrushed?: (postIdx: 0 | 1 | 2, wx: number, wz: number) => void;
+  onBuoyToll?: (wx: number, wz: number, beatIdx: number) => void;
+  onHeronCall?: (wx: number, wz: number) => void;
+  onFinalePlinthLit?: (idx: 0 | 1 | 2, px: number, pz: number) => void;
+}
+
+export interface WorldFrameOptions {
+  weather?: WeatherMode;
+  timeOfDay?: TimeOfDay;
+  awakenedWaters?: ReadonlySet<BiomeId> | readonly BiomeId[];
+  showWeatherVanes?: boolean;
+  mooredPierActive?: boolean;
+  boathouseRestored?: boolean;
+  jadeClarity?: number;
+  isSlackTide?: boolean;
+  pulseBeatPhase?: number;
+  playerHull?: 'skiff' | 'launch';
+  awakeningRatio?: number;
+}
+
+export interface HeronPuzzleState {
+  heronState: HeronPuzzlePhase;
+  heronWatching: boolean;
+  flushed: boolean;
+  spans: { x: number; z: number }[];
+}
+
+export interface FireflyAnchor {
+  x: number;
+  z: number;
+  kind: 'shrine' | 'reed' | 'willow' | 'bank';
 }
 
 export class PondWorld {
@@ -992,7 +1801,7 @@ export class PondWorld {
 
   public readonly chunks = new Map<string, PondChunk>();
   public readonly discovered = new Set<string>(['0,0']);
-  public readonly litSanctuaries = new Set<string>(['lan:0,0']);
+  public readonly litSanctuaries = new Set<string>();
   public readonly wishLanterns: WishLantern[] = [];
   public readonly goldenKoi: GoldenKoiVisitor[] = [];
   private readonly ambientBirds: {
@@ -1040,6 +1849,21 @@ export class PondWorld {
   private readonly glowPoolTex: Texture;
   private readonly bottlePlanByChunk = new Map<string, DriftBottlePlacement>();
   private readonly collectedBottles = new Set<string>();
+  private readonly bloomedLotusIds = new Set<string>();
+  private readonly activeAwakenedWaters = new Set<BiomeId>();
+  private nextWishLanternId = 1;
+  private finaleBottleUnlocked = false;
+  private firstShrineApproached = false;
+  private lastShowWeatherVanes = false;
+  private lotusTriangleLit: [boolean, boolean, boolean] = [false, false, false];
+  private finalePlinthsLit: [boolean, boolean, boolean] = [false, false, false];
+  private finalePlinthLitFired: [boolean, boolean, boolean] = [false, false, false];
+  private lastHeronPuzzleState: HeronPuzzleState = {
+    heronState: 'idle',
+    heronWatching: false,
+    flushed: false,
+    spans: [],
+  };
 
   constructor() {
     this.horizonLayer.addChild(this.horizonGfx);
@@ -1054,7 +1878,8 @@ export class PondWorld {
     }
 
     // True continuous exponential-falloff radial gradient texture (zero banding!)
-    this.glowPoolTex = createRadialGlowTexture(160);
+    this.glowPoolTex =
+      typeof document === 'undefined' ? Texture.EMPTY : createRadialGlowTexture(160);
 
     for (const plan of getDriftBottleSpawnPlan()) {
       this.bottlePlanByChunk.set(`${plan.cx},${plan.cz}`, plan);
@@ -1196,7 +2021,6 @@ export class PondWorld {
     boathouseRestored = false,
   ): void {
     this.litSanctuaries.clear();
-    this.litSanctuaries.add('lan:0,0');
     for (const id of litSanctuaries) {
       const m = /^lan:(-?\d+),(-?\d+)$/.exec(id);
       if (m) {
@@ -1405,12 +2229,268 @@ export class PondWorld {
     return best;
   }
 
+  /** Ratio (0..1) of lit Shrines in the given Water relative to its awakening threshold. */
+  public getWaterAwakeningRatio(biomeId: BiomeId): number {
+    const threshold = Math.max(1, getWaterAwakeningThreshold(biomeId));
+    const chunks = getWaterChunks(biomeId);
+    let litCount = 0;
+    for (const c of chunks) {
+      if (this.litSanctuaries.has(`lan:${c.cx},${c.cz}`)) {
+        litCount++;
+      }
+    }
+    return clamp(litCount / threshold, 0, 1);
+  }
+
+  /** Finds the nearest unawakened Water's centroid using toroidal distance. */
+  public getNearestDarkenedWaterCenter(
+    fromX: number,
+    fromZ: number,
+    awakenedWaters: readonly BiomeId[],
+  ): { x: number; z: number; biomeId: BiomeId } | null {
+    const awakenedSet = new Set<BiomeId>(awakenedWaters);
+    const allBiomes: BiomeId[] = [
+      'lantern_cove',
+      'whispering_reeds',
+      'mossy_shallows',
+      'willow_drift',
+      'lotus_basin',
+      'silver_bend',
+      'quiet_marsh',
+      'dragonfly_reach',
+      'moonlit_inlet',
+      'cattail_hollow',
+    ];
+    let best: { x: number; z: number; biomeId: BiomeId; dist: number } | null = null;
+    for (const biomeId of allBiomes) {
+      if (awakenedSet.has(biomeId)) continue;
+      const chunks = getWaterChunks(biomeId);
+      if (chunks.length === 0) continue;
+      // Anchor to the first chunk and average unwrapped toroidal offsets for a true centroid
+      const refX = (chunks[0].cx + 0.5) * CHUNK_SIZE;
+      const refZ = (chunks[0].cz + 0.5) * CHUNK_SIZE;
+      let sumDx = 0;
+      let sumDz = 0;
+      for (const c of chunks) {
+        const cx = (c.cx + 0.5) * CHUNK_SIZE;
+        const cz = (c.cz + 0.5) * CHUNK_SIZE;
+        sumDx += toroidalDeltaX(refX, cx);
+        sumDz += toroidalDeltaZ(refZ, cz);
+      }
+      const centerX = refX + sumDx / chunks.length;
+      const centerZ = refZ + sumDz / chunks.length;
+      const dist = toroidalDistance(fromX, fromZ, centerX, centerZ);
+      if (!best || dist < best.dist) {
+        best = { x: centerX, z: centerZ, biomeId, dist };
+      }
+    }
+    return best ? { x: best.x, z: best.z, biomeId: best.biomeId } : null;
+  }
+
+  /** True when the boat is within 145u of any lit Shrine or any Mooring Pier. */
+  public isNearLanternRefillPoint(boatX: number, boatZ: number): boolean {
+    for (const ch of this.chunks.values()) {
+      if (ch.lantern.lit && Math.hypot(ch.lantern.x - boatX, ch.lantern.z - boatZ) <= 145) {
+        return true;
+      }
+      if (ch.pier && Math.hypot(ch.pier.x - boatX, ch.pier.z - boatZ) <= 145) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Returns the nearest fixed world instrument (pier sundial or shrine weather vane) within 140u. */
+  public getNearbyWorldInstrument(
+    boatX: number,
+    boatZ: number,
+  ): { kind: 'sundial' | 'weather_vane'; x: number; z: number; biomeId: BiomeId } | null {
+    let best: {
+      kind: 'sundial' | 'weather_vane';
+      x: number;
+      z: number;
+      biomeId: BiomeId;
+      dist: number;
+    } | null = null;
+    for (const ch of this.chunks.values()) {
+      if (
+        ch.pier &&
+        ch.pier.kind === 'outpost' &&
+        ch.pier.hasSundial &&
+        hasPierSundial(ch.cx, ch.cz)
+      ) {
+        const d = Math.hypot(ch.pier.x - boatX, ch.pier.z - boatZ);
+        if (d <= 140 && (!best || d < best.dist)) {
+          best = {
+            kind: 'sundial',
+            x: ch.pier.x,
+            z: ch.pier.z,
+            biomeId: ch.biome.id,
+            dist: d,
+          };
+        }
+      }
+      const isWaterAwakened =
+        this.activeAwakenedWaters.has(ch.biome.id) || this.getWaterAwakeningRatio(ch.biome.id) >= 1;
+      const vaneActive =
+        ch.lantern.hasWeatherVane &&
+        hasFixedWeatherVane(ch.cx, ch.cz) &&
+        (Boolean(ch.lantern.weatherVaneGfx?.visible) ||
+          this.lastShowWeatherVanes ||
+          isWaterAwakened);
+      if (vaneActive) {
+        const vx = ch.lantern.x + 28;
+        const vz = ch.lantern.z - 6;
+        const d = Math.hypot(vx - boatX, vz - boatZ);
+        if (d <= 140 && (!best || d < best.dist)) {
+          best = {
+            kind: 'weather_vane',
+            x: vx,
+            z: vz,
+            biomeId: ch.biome.id,
+            dist: d,
+          };
+        }
+      }
+    }
+    return best ? { kind: best.kind, x: best.x, z: best.z, biomeId: best.biomeId } : null;
+  }
+
+  /**
+   * Returns up to 48 nearby world-space anchors (lit Shrines, reed beds, willow canopies,
+   * and island banks) within 900u of the boat so world-space fireflies drift around living landmarks.
+   */
+  public getFireflyAnchors(boatX: number, boatZ: number): FireflyAnchor[] {
+    const maxDist = 900;
+    const candidates: { anchor: FireflyAnchor; score: number }[] = [];
+
+    const consider = (
+      x: number,
+      z: number,
+      kind: FireflyAnchor['kind'],
+      priorityBias: number,
+    ): void => {
+      const dist = Math.hypot(x - boatX, z - boatZ);
+      if (dist <= maxDist) {
+        candidates.push({
+          anchor: { x, z, kind },
+          score: dist - priorityBias,
+        });
+      }
+    };
+
+    for (const ch of this.chunks.values()) {
+      if (ch.lantern.lit) {
+        consider(ch.lantern.x, ch.lantern.z, 'shrine', 260);
+      }
+      if (ch.signatureProp?.type === 'willow_canopy') {
+        consider(ch.signatureProp.x, ch.signatureProp.z, 'willow', 210);
+      }
+      for (const reed of ch.reeds) {
+        consider(reed.x, reed.z, 'reed', 20);
+      }
+      for (const isl of ch.islands) {
+        consider(isl.x, isl.z, 'bank', 45);
+      }
+      if (ch.pier?.kind === 'boathouse') {
+        consider(BOATHOUSE_LAYOUT.isletX, BOATHOUSE_LAYOUT.isletZ, 'bank', 60);
+      }
+    }
+
+    candidates.sort((a, b) => a.score - b.score);
+    const limit = Math.min(48, candidates.length);
+    const out: FireflyAnchor[] = new Array(limit);
+    for (let i = 0; i < limit; i++) {
+      out[i] = candidates[i].anchor;
+    }
+    return out;
+  }
+
+  /** Exposes current canonical Heron boardwalk puzzle state for mission checks. */
+  public getHeronPuzzleState(): HeronPuzzleState {
+    return {
+      heronState: this.lastHeronPuzzleState.heronState,
+      heronWatching: this.lastHeronPuzzleState.heronWatching,
+      flushed: this.lastHeronPuzzleState.flushed,
+      spans: this.lastHeronPuzzleState.spans.map((s) => ({ x: s.x, z: s.z })),
+    };
+  }
+
+  /** Deterministic world position for the glowing target lily cluster ~210u from a sun_cairn. */
+  public getSunCairnClusterPos(cx: number, cz: number): { x: number; z: number } {
+    const cairn = getChunkSignaturePropWorldPos(cx, cz);
+    const angle = Math.atan2(0.42, 0.91);
+    return {
+      x: cairn.x + Math.cos(angle) * 210,
+      z: cairn.z + Math.sin(angle) * 210,
+    };
+  }
+
+  public setLotusTriangleLit(lit: readonly [boolean, boolean, boolean]): void {
+    this.lotusTriangleLit = [lit[0], lit[1], lit[2]];
+  }
+
+  public hydrateBloomedLotuses(ids: readonly string[]): void {
+    this.bloomedLotusIds.clear();
+    for (const id of ids) {
+      this.bloomedLotusIds.add(id);
+    }
+    for (const ch of this.chunks.values()) {
+      const prop = ch.signatureProp;
+      if (prop && prop.type === 'giant_lotus_altar' && this.bloomedLotusIds.has(ch.canonKey)) {
+        prop.lotusAwakenedCount = 5;
+      }
+    }
+  }
+
+  public setFinalePlinthsLit(lit: readonly [boolean, boolean, boolean]): void {
+    this.finalePlinthsLit = [lit[0], lit[1], lit[2]];
+    for (let i = 0; i < 3; i++) {
+      if (!lit[i]) this.finalePlinthLitFired[i] = false;
+    }
+  }
+
+  /** Gates spawning of Finale Bottle #10 (`bottle_02_bells`) beside the restored Boathouse slip. */
+  public setFinaleBottleUnlocked(unlocked: boolean): void {
+    this.finaleBottleUnlocked = unlocked;
+    if (!unlocked) {
+      for (const ch of this.chunks.values()) {
+        if (ch.driftBottle?.id === 'bottle_02_bells') {
+          this.disposeDriftBottleActor(ch.driftBottle);
+          ch.driftBottle = undefined;
+        }
+      }
+      return;
+    }
+    if (this.collectedBottles.has('bottle_02_bells')) return;
+    for (const ch of this.chunks.values()) {
+      if (ch.canonicalCx === 0 && ch.canonicalCz === 0 && !ch.driftBottle) {
+        const ox = ch.cx * CHUNK_SIZE;
+        const oz = ch.cz * CHUNK_SIZE;
+        ch.driftBottle = this.createDriftBottleActor(
+          'bottle_02_bells',
+          ox - 110,
+          oz - 120,
+          1.15,
+          ch.biome.id,
+        );
+      }
+    }
+  }
+
   /** Awakens one concentric lotus bud near (wx, wz) inside Lotus Basin; returns bloom info. */
   public awakenLotusBudNear(
     wx: number,
     wz: number,
     radius = 165,
-  ): { canonKey: string; count: number; newlyBloomed: boolean; x: number; z: number } | null {
+  ): {
+    id: string;
+    canonKey: string;
+    count: number;
+    newlyBloomed: boolean;
+    x: number;
+    z: number;
+  } | null {
     for (const ch of this.chunks.values()) {
       const prop = ch.signatureProp;
       if (!prop || prop.type !== 'giant_lotus_altar') continue;
@@ -1418,15 +2498,27 @@ export class PondWorld {
         const prev = prop.lotusAwakenedCount ?? 0;
         if (prev < 5) {
           prop.lotusAwakenedCount = prev + 1;
+          const newlyBloomed = prop.lotusAwakenedCount === 5;
+          if (newlyBloomed) {
+            this.bloomedLotusIds.add(ch.canonKey);
+          }
           return {
+            id: ch.canonKey,
             canonKey: ch.canonKey,
             count: prop.lotusAwakenedCount,
-            newlyBloomed: prop.lotusAwakenedCount === 5,
+            newlyBloomed,
             x: prop.x,
             z: prop.z,
           };
         }
-        return { canonKey: ch.canonKey, count: 5, newlyBloomed: false, x: prop.x, z: prop.z };
+        return {
+          id: ch.canonKey,
+          canonKey: ch.canonKey,
+          count: 5,
+          newlyBloomed: false,
+          x: prop.x,
+          z: prop.z,
+        };
       }
     }
     return null;
@@ -1469,8 +2561,12 @@ export class PondWorld {
     this.lightLayer.addChild(lightPool);
 
     const wl: WishLantern = {
+      id: this.nextWishLanternId++,
       x: wx,
       z: wz,
+      releasedX: wx,
+      releasedZ: wz,
+      hullTouched: false,
       vx: 6.5 + (Math.random() - 0.5) * 4,
       vz: -3.5 + (Math.random() - 0.5) * 4,
       age: 0,
@@ -1490,60 +2586,45 @@ export class PondWorld {
     return wl;
   }
 
-  /** Renders the quiet, hand-inked distant upper shoreline anchored to the top of the viewport. */
-  public renderHorizon(nowSec: number, camX: number, viewW: number, palette: PondPalette): void {
+  /**
+   * Legacy hand-inked curved horizon line: a single cream shoreline stroke plus
+   * wind-swayed grass tufts, drawn screen-space on top of the GPU sky band. No bank fill
+   * and no secondary ripple strokes, so sky and pond read as one clean separation.
+   */
+  public renderHorizonLine(
+    nowSec: number,
+    camX: number,
+    viewW: number,
+    palette: PondPalette,
+    weather: WeatherMode = 'still',
+  ): void {
     const g = this.horizonGfx;
     g.clear();
-    const bankHex = rgbToHex(palette.horizonBank);
+    const safeW = Math.max(1, viewW);
     const rimHex = rgbToHex(palette.horizonRim);
-    const parallaxX = camX * 0.14;
-    const baseH = 22;
+    const parallaxX = camX * HORIZON_CREST.parallax;
 
-    const sampleY = (sx: number): number => {
-      const wx = sx + parallaxX;
-      return (
-        baseH +
-        Math.sin(wx * 0.0055) * 6.5 +
-        Math.sin(wx * 0.014 + 1.4) * 2.8 +
-        Math.cos(wx * 0.0026) * 3.5
-      );
-    };
-
-    // Dark distant shore silhouette
-    g.moveTo(0, 0);
-    g.lineTo(viewW, 0);
-    for (let sx = viewW; sx >= 0; sx -= 28) {
-      g.lineTo(sx, sampleY(sx));
-    }
-    g.lineTo(0, sampleY(0));
-    g.closePath().fill(bankHex);
-
-    // Crisp cream-white hand-inked shoreline edge
-    g.moveTo(0, sampleY(0));
-    for (let sx = 24; sx <= viewW + 24; sx += 24) {
-      g.lineTo(sx, sampleY(sx));
+    // Single crisp pale-cream hand-inked horizon line (10px step hugs the GPU clip tightly)
+    g.moveTo(0, sampleHorizonY(0, camX));
+    for (let sx = 10; sx <= safeW + 10; sx += 10) {
+      g.lineTo(sx, sampleHorizonY(sx, camX));
     }
     g.stroke({ width: 1.45, color: rimHex, alpha: 0.78 });
 
-    // Subtle soft water ripple right under the distant bank
-    g.moveTo(0, sampleY(0) + 6);
-    for (let sx = 32; sx <= viewW + 32; sx += 32) {
-      g.lineTo(sx, sampleY(sx) + 6 + Math.sin(nowSec * 0.8 + sx * 0.03) * 0.8);
-    }
-    g.stroke({ width: 0.9, color: rgbToHex(palette.waveStroke), alpha: 0.35 });
-
-    // Sparse delicate grass tufts along the upper bank
+    // Sparse delicate 3-blade grass tufts along the upper bank (reacting to wind/weather)
+    const swayFreq = weather === 'breeze' ? 3.2 : weather === 'rain' ? 2.6 : 1.4;
+    const swayAmp = weather === 'breeze' ? 3.4 : weather === 'rain' ? 2.4 : 1.6;
     const step = 190;
     const firstIdx = Math.floor(parallaxX / step) - 1;
-    const lastIdx = Math.ceil((parallaxX + viewW) / step) + 1;
+    const lastIdx = Math.ceil((parallaxX + safeW) / step) + 1;
     for (let idx = firstIdx; idx <= lastIdx; idx++) {
       const hash = Math.sin(idx * 91.7) * 43758.5453;
       const frac = hash - Math.floor(hash);
       if (frac < 0.38) continue;
       const sx = idx * step + frac * 110 - parallaxX;
-      if (sx < -20 || sx > viewW + 20) continue;
-      const sy = sampleY(sx) - 1;
-      const sway = Math.sin(nowSec * 1.4 + idx) * 1.6;
+      if (sx < -20 || sx > safeW + 20) continue;
+      const sy = sampleHorizonY(sx, camX) - 1;
+      const sway = Math.sin(nowSec * swayFreq + idx) * swayAmp;
       for (let b = -1; b <= 1; b++) {
         g.moveTo(sx + b * 2.4, sy)
           .lineTo(sx + b * 4.2 + sway, sy - (6.5 + (b === 0 ? 3.5 : 0)))
@@ -1584,12 +2665,7 @@ export class PondWorld {
 
     // Retain the existing 2-ring boat history plus viewport hysteresis before unloading.
     for (const [key, ch] of this.chunks.entries()) {
-      if (
-        ch.cx < keep.minCx ||
-        ch.cx > keep.maxCx ||
-        ch.cz < keep.minCz ||
-        ch.cz > keep.maxCz
-      ) {
+      if (ch.cx < keep.minCx || ch.cx > keep.maxCx || ch.cz < keep.minCz || ch.cz > keep.maxCz) {
         this.unloadChunk(ch, physicsWorld);
         this.chunks.delete(key);
       }
@@ -1689,14 +2765,7 @@ export class PondWorld {
 
     rig.addChild(lowerWrap, upperWrap, glintWrap, fallbackGfx);
     // Waterline masks live in container-local coordinates so the water plane stays horizontal
-    container.addChild(
-      shadowGfx,
-      hoverRingGfx,
-      rig,
-      meniscusGfx,
-      upperMaskGfx,
-      lowerMaskGfx,
-    );
+    container.addChild(shadowGfx, hoverRingGfx, rig, meniscusGfx, upperMaskGfx, lowerMaskGfx);
     container.zIndex = Math.round(bz);
     this.entityLayer.addChild(container);
 
@@ -1707,8 +2776,7 @@ export class PondWorld {
     glow.alpha = 0.1;
     this.lightLayer.addChild(glow);
 
-    const variant: BottleVisualVariant =
-      biomeId === 'lantern_cove' ? 'amber-glass' : 'sea-glass';
+    const variant: BottleVisualVariant = biomeId === 'lantern_cove' ? 'amber-glass' : 'sea-glass';
     const actor: DriftBottleActor = {
       id,
       x: bx,
@@ -1886,10 +2954,12 @@ export class PondWorld {
     if (cx === 0 && cz === 0) {
       makeIsland(340, -210, 58);
     }
+    const sigPos = getChunkSignaturePropWorldPos(cx, cz);
     const islandCount = Math.max(1, Math.round(2 * weights.islands));
     for (let i = 0; i < islandCount; i++) {
       const x = ox + 150 + rng() * (CHUNK_SIZE - 300);
       const z = oz + 150 + rng() * (CHUNK_SIZE - 300);
+      const r = 40 + rng() * 26;
       if (Math.hypot(x, z) < 240) continue;
       if (
         cx === 0 &&
@@ -1899,8 +2969,9 @@ export class PondWorld {
         continue;
       }
       if (cx === 0 && cz === 0 && Math.hypot(x - 340, z + 210) < 180) continue;
+      if (Math.hypot(x - sigPos.x, z - sigPos.z) < r + 100) continue;
       if (islands.some((isl) => Math.hypot(x - isl.x, z - isl.z) < isl.r + 125)) continue;
-      makeIsland(x, z, 40 + rng() * 26);
+      makeIsland(x, z, r);
     }
 
     // 3. Biome-weighted notched lily pad clusters
@@ -2006,10 +3077,22 @@ export class PondWorld {
     const lanContainer = new Container();
     const lanGfx = new Graphics();
     const lanBulbGfx = new Graphics();
+    const lanFrameGfx = new Graphics();
     // Apply glow filter strictly to the lantern bulb — stone/metal frame stays crisp & unlit
     lanBulbGfx.filters = [glow];
     lanContainer.addChild(lanGfx);
     lanContainer.addChild(lanBulbGfx);
+    lanContainer.addChild(lanFrameGfx);
+
+    const hasWeatherVane = hasFixedWeatherVane(canonicalCx, canonicalCz);
+    let weatherVaneGfx: Graphics | undefined;
+    if (hasWeatherVane) {
+      weatherVaneGfx = new Graphics();
+      weatherVaneGfx.position.set(28, -4);
+      weatherVaneGfx.visible = false;
+      lanContainer.addChild(weatherVaneGfx);
+    }
+
     lanContainer.zIndex = Math.round(lanZ + 8);
     this.entityLayer.addChild(lanContainer);
 
@@ -2129,7 +3212,17 @@ export class PondWorld {
       rng,
       rapier,
       physicsWorld,
+      sigPos,
+      canonicalCx,
+      canonicalCz,
     );
+    if (
+      signatureProp &&
+      signatureProp.type === 'giant_lotus_altar' &&
+      this.bloomedLotusIds.has(canonKey)
+    ) {
+      signatureProp.lotusAwakenedCount = 5;
+    }
 
     // 10. Origin Boathouse & Old Pier at (0,0) or deterministic Outpost Mooring Pier
     const pier = isOrigin
@@ -2147,13 +3240,26 @@ export class PondWorld {
             rng,
             rapier,
             physicsWorld,
+            hasPierSundial(canonicalCx, canonicalCz),
           )
         : undefined;
 
-    // 11. Drift-Bottle Story Relic (if this canonical chunk holds an uncollected bottle)
+    // 11. Drift-Bottle Story Relic (Finale Bottle #10 `bottle_02_bells` is gated behind finaleBottleUnlocked)
     let driftBottle: DriftBottleActor | undefined;
     const bottlePlan = this.bottlePlanByChunk.get(canonKey);
-    if (bottlePlan && !this.collectedBottles.has(bottlePlan.bottleId)) {
+    if (isOrigin && this.finaleBottleUnlocked && !this.collectedBottles.has('bottle_02_bells')) {
+      driftBottle = this.createDriftBottleActor(
+        'bottle_02_bells',
+        ox - 110,
+        oz - 120,
+        rng() * Math.PI * 2,
+        biome.id,
+      );
+    } else if (
+      bottlePlan &&
+      bottlePlan.bottleId !== 'bottle_02_bells' &&
+      !this.collectedBottles.has(bottlePlan.bottleId)
+    ) {
       const bx = ox + (bottlePlan.x - canonicalCx * CHUNK_SIZE);
       const bz = oz + (bottlePlan.z - canonicalCz * CHUNK_SIZE);
       driftBottle = this.createDriftBottleActor(
@@ -2186,12 +3292,17 @@ export class PondWorld {
         lit: this.litSanctuaries.has(lanId),
         glowBoost: isOrigin ? 0.5 : 0,
         pitchIdx,
+        shrineAct: getBiomeShrineAct(biome.id),
+        stillnessT: 0,
+        hasWeatherVane,
         body: lanBody,
         container: lanContainer,
         gfx: lanGfx,
         bulbGfx: lanBulbGfx,
+        frameGfx: lanFrameGfx,
         glow,
         lightPool,
+        weatherVaneGfx,
       },
       signatureProp,
       pier,
@@ -2264,13 +3375,13 @@ export class PondWorld {
     return false;
   }
 
-  /** Water chime echoes off nearby lanterns & startles fish into leaping. */
+  /** Water chime echoes off acoustic Shrines (within 220 * rangeMul) & startles fish into leaping. */
   public triggerChimeWave(wx: number, wz: number, cb: WorldCallbacks, rangeMul = 1.0): void {
-    const echoRadius = 480 * rangeMul;
+    const echoRadius = 220 * rangeMul;
     for (const ch of this.chunks.values()) {
       const lan = ch.lantern;
       const dist = Math.hypot(lan.x - wx, lan.z - wz);
-      if (dist < echoRadius) {
+      if (lan.shrineAct === 'acoustic' && dist < echoRadius) {
         const delayMs = Math.round(clamp(dist * 1.4, 140, 720));
         setTimeout(() => {
           if (!this.chunks.has(ch.key)) return;
@@ -2383,12 +3494,33 @@ export class PondWorld {
     palette: PondPalette,
     cb: WorldCallbacks,
     lanternGlowMul = 1.0,
-    horizonCamX = camX,
     fishVisibilityMul = 1.0,
     fishBreachFreqMul = 1.0,
     motorActive = false,
     cameraZoom = 1.0,
+    options?: WorldFrameOptions,
   ): void {
+    const weather: WeatherMode = options?.weather ?? 'still';
+    const timeOfDay: TimeOfDay = options?.timeOfDay ?? 'dusk';
+    const showWeatherVanes = options?.showWeatherVanes ?? false;
+    this.lastShowWeatherVanes = showWeatherVanes;
+    const mooredPierActive = options?.mooredPierActive ?? false;
+    const jadeClarity = clamp(options?.jadeClarity ?? 0, 0, 1);
+    const isSlackTide = options?.isSlackTide ?? false;
+    const pulseBeatPhase = options?.pulseBeatPhase ?? nowSec * 1.4;
+    const playerHull = options?.playerHull ?? 'skiff';
+    const isDaylight = timeOfDay === 'dawn' || timeOfDay === 'jade';
+    if (options?.boathouseRestored !== undefined) {
+      this.boathouseRestored = options.boathouseRestored;
+    }
+    this.activeAwakenedWaters.clear();
+    if (options?.awakenedWaters) {
+      for (const b of options.awakenedWaters) {
+        this.activeAwakenedWaters.add(b);
+      }
+    }
+
+    const boatSpeed = Math.hypot(boatVx, boatVz);
     const safeZoom = Math.max(0.25, cameraZoom);
     const worldViewW = viewW / safeZoom;
     const worldViewH = viewH / safeZoom;
@@ -2398,8 +3530,7 @@ export class PondWorld {
     const isVisible = (wx: number, wz: number): boolean =>
       Math.abs(wx - camX) < cullX && Math.abs(wz - camZ) < cullZ;
 
-    // 1. Parallax upper horizon shoreline + delicate hand-drawn water strokes
-    this.renderHorizon(nowSec, horizonCamX, viewW, palette);
+    // 1. Delicate hand-drawn water strokes (upper sky canopy is GPU-rendered by SkyCanopyFilter)
     this.renderWaterStrokes(nowSec, camX, camZ, worldViewW, worldViewH, palette);
 
     // 2. Surface layer (readable underwater fish silhouettes + tiny drifting leaves)
@@ -2424,8 +3555,50 @@ export class PondWorld {
     const fishBreachHex = rgbToHex(palette.fishBreach);
     const leafHex = rgbToHex(palette.leaf);
     const rippleHex = rgbToHex(palette.ripple);
+    const dormantMistRgb: RGB = [104, 122, 134];
 
     for (const ch of this.chunks.values()) {
+      const isWaterAwakened =
+        this.activeAwakenedWaters.has(ch.biome.id) || this.getWaterAwakeningRatio(ch.biome.id) >= 1;
+      const chunkAwakeRatio = isWaterAwakened ? 1 : this.getWaterAwakeningRatio(ch.biome.id);
+      const dormantFactor = clamp(1 - chunkAwakeRatio, 0, 1);
+      const floraMute = dormantFactor * 0.24;
+      const chMossHex = floraMute > 0.01 ? mixColor(mossHex, dormantMistRgb, floraMute) : mossHex;
+      const chLilyHex = floraMute > 0.01 ? mixColor(lilyHex, dormantMistRgb, floraMute) : lilyHex;
+      const chLilyHiHex =
+        floraMute > 0.01 ? mixColor(lilyHiHex, dormantMistRgb, floraMute) : lilyHiHex;
+      const chLotusHex =
+        floraMute > 0.01 ? mixColor(lotusHex, dormantMistRgb, floraMute * 0.78) : lotusHex;
+      const chReedHex = floraMute > 0.01 ? mixColor(reedHex, dormantMistRgb, floraMute) : reedHex;
+      const chReedHiHex =
+        floraMute > 0.01 ? mixColor(reedHiHex, dormantMistRgb, floraMute) : reedHiHex;
+
+      // Subtle cool desaturated mist veil over dormant Waters (parts near lit Shrines / Wish Lanterns)
+      if (dormantFactor > 0.05) {
+        const cxMid = ch.cx * CHUNK_SIZE + CHUNK_SIZE * 0.5;
+        const czMid = ch.cz * CHUNK_SIZE + CHUNK_SIZE * 0.5;
+        if (isVisible(cxMid, czMid)) {
+          const veilBase = (isDaylight ? 0.068 : 0.036) * dormantFactor;
+          for (let m = 0; m < 2; m++) {
+            const mx =
+              cxMid + (m === 0 ? -155 : 165) + Math.sin(nowSec * 0.28 + ch.cx + m * 2.1) * 28;
+            const mz =
+              czMid + (m === 0 ? -115 : 125) + Math.cos(nowSec * 0.22 + ch.cz + m * 1.7) * 22;
+            const nearLitShrine =
+              ch.lantern.lit && Math.hypot(mx - ch.lantern.x, mz - ch.lantern.z) < 230;
+            const nearWishLantern = this.wishLanterns.some(
+              (wl) => Math.hypot(mx - wl.x, mz - wl.z) < 165,
+            );
+            if (nearLitShrine || nearWishLantern) continue;
+            const mIso = worldToIso(mx, mz);
+            sg.ellipse(mIso.x, mIso.y, 128, 56).fill({
+              color: 0x7e95a4,
+              alpha: veilBase,
+            });
+          }
+        }
+      }
+
       // Drifting leaves carried gently by biome current
       for (const lf of ch.leaves) {
         const lCur = getBiomeCurrentAt(lf.x, lf.z, nowSec);
@@ -2478,7 +3651,7 @@ export class PondWorld {
           g,
           isl.pts.map((p) => ({ x: p.x * 0.75, y: p.y * 0.72 - 2.2 })),
         );
-        g.fill(mossHex).stroke({ width: 1.1, color: INK, alpha: 0.55 });
+        g.fill(chMossHex).stroke({ width: 1.1, color: INK, alpha: 0.55 });
 
         for (const rk of isl.rocks) {
           g.ellipse(rk.dx, rk.dy - 2, rk.rx, rk.ry)
@@ -2492,7 +3665,7 @@ export class PondWorld {
           const tipY = tf.dy - tf.h;
           g.moveTo(tf.dx, tf.dy)
             .quadraticCurveTo(tf.dx + wind * 0.4, tf.dy - tf.h * 0.55, tipX, tipY)
-            .stroke({ width: 1.25, color: reedHiHex, cap: 'round' });
+            .stroke({ width: 1.25, color: chReedHiHex, cap: 'round' });
         }
       }
 
@@ -2603,14 +3776,14 @@ export class PondWorld {
           const wob = 1 + Math.sin(a * 3 + pad.r) * 0.035;
           g.lineTo(Math.cos(a) * pad.r * wob, Math.sin(a) * pad.r * ISO_SQUASH * wob);
         }
-        g.closePath().fill(lilyHex).stroke({ width: 1.25, color: INK });
+        g.closePath().fill(chLilyHex).stroke({ width: 1.25, color: INK });
 
         g.ellipse(
           -pad.r * 0.14,
           -pad.r * ISO_SQUASH * 0.12,
           pad.r * 0.52,
           pad.r * ISO_SQUASH * 0.44,
-        ).fill({ color: lilyHiHex, alpha: 0.34 });
+        ).fill({ color: chLilyHiHex, alpha: 0.34 });
 
         for (let v = 0; v < 4; v++) {
           const va = notchA + 1.1 + v * 1.25;
@@ -2623,7 +3796,7 @@ export class PondWorld {
           for (let p = 0; p < 6; p++) {
             const pa = (p / 6) * Math.PI * 2 + 0.2;
             g.ellipse(Math.cos(pa) * 4.8, -3.0 + Math.sin(pa) * 2.4, 4.0, 2.2)
-              .fill(lotusHex)
+              .fill(chLotusHex)
               .stroke({ width: 0.85, color: INK });
           }
           for (let p = 0; p < 4; p++) {
@@ -2741,11 +3914,11 @@ export class PondWorld {
           const ctrlY = -st.h * 0.52;
           g.moveTo(st.dx, 0)
             .quadraticCurveTo(ctrlX, ctrlY, tipX, tipY)
-            .stroke({ width: 1.45, color: reedHex, cap: 'round' });
+            .stroke({ width: 1.45, color: chReedHex, cap: 'round' });
           if (st.hasCattail) {
             g.moveTo(tipX, tipY - 2)
               .lineTo(tipX + (reed.bend + wind) * 0.05, tipY - 8)
-              .stroke({ width: 0.95, color: reedHiHex, cap: 'round' });
+              .stroke({ width: 0.95, color: chReedHiHex, cap: 'round' });
             g.ellipse(tipX, tipY + 2, 2.2, 5.0)
               .fill(catHex)
               .stroke({ width: 1.0, color: INK });
@@ -2757,11 +3930,42 @@ export class PondWorld {
       const lan = ch.lantern;
       if (lan.glowBoost > 0) lan.glowBoost = Math.max(0, lan.glowBoost - dt * 0.45);
       const dLan = Math.hypot(boatX - lan.x, boatZ - lan.z);
-      if (dLan < 200 && !lan.lit) {
-        lan.lit = true;
-        lan.glowBoost = 1.05;
-        this.litSanctuaries.add(lan.id);
-        cb.onLanternLit(lan);
+      const waterWildlifeScale = lerp(0.35, 1.0, chunkAwakeRatio);
+      const isOpeningShrine = !lan.lit && ch.canonicalCx === 0 && ch.canonicalCz === 0;
+
+      // Stage 2 Water Bell unlock callback when approaching Lantern Cove's canonical Shrine while unlit
+      if (!this.firstShrineApproached && isOpeningShrine && dLan < 150) {
+        this.firstShrineApproached = true;
+        cb.onApproachedFirstShrine?.(lan.x, lan.z);
+      }
+
+      // Earned Stillness Shrine act: hold still (<12 u/s) within 145u for 2.5s
+      if (!lan.lit && lan.shrineAct === 'stillness') {
+        if (dLan < 145 && boatSpeed < 12) {
+          lan.stillnessT = Math.min(2.5, lan.stillnessT + dt);
+          if (lan.stillnessT >= 2.5) {
+            for (const other of this.chunks.values()) {
+              if (other.lantern.id === lan.id) {
+                other.lantern.lit = true;
+                other.lantern.glowBoost = 1.15;
+                other.lantern.stillnessT = 2.5;
+              }
+            }
+            this.litSanctuaries.add(lan.id);
+            cb.onLanternLit(lan);
+          }
+        } else {
+          lan.stillnessT = Math.max(0, lan.stillnessT - dt * 0.45);
+        }
+      }
+
+      // Curated Scarcity: Weather-Vane only exists on the 3 landmark Shrines
+      const vaneVisible =
+        lan.hasWeatherVane &&
+        hasFixedWeatherVane(ch.cx, ch.cz) &&
+        (showWeatherVanes || isWaterAwakened);
+      if (lan.weatherVaneGfx) {
+        lan.weatherVaneGfx.visible = vaneVisible;
       }
 
       const prox = clamp(1 - dLan / 340, 0, 1);
@@ -2770,65 +3974,200 @@ export class PondWorld {
       const beckon = Math.max(prox * 0.52, hover);
       // Smooth, jitter-free breathing flicker
       const breath = 0.94 + Math.sin(nowSec * 2.1 + lan.x * 0.01) * 0.06;
+      const invitePulse = 0.5 + Math.sin(nowSec * 1.9) * 0.5;
+      const sunBreakActive = isDaylight && lan.lit;
 
       const lanVis = isVisible(lan.x, lan.z);
       lan.container.visible = lanVis;
-      lan.lightPool.visible = lanVis && (lan.lit || beckon > 0.12);
+      lan.lightPool.visible = lanVis && (lan.lit || beckon > 0.12 || isOpeningShrine);
       if (lanVis) {
         const iso = worldToIso(lan.x, lan.z);
         lan.container.position.set(iso.x, iso.y);
         lan.lightPool.position.set(iso.x, iso.y - 14);
-        lan.lightPool.tint = lanHex;
-        lan.lightPool.alpha = lan.lit
-          ? clamp((0.34 + lan.glowBoost * 0.22) * breath * lanternGlowMul, 0, 0.78)
-          : beckon * 0.18 * lanternGlowMul;
+        // Daylight golden sun-break pools part the overcast veil around lit Shrines
+        if (sunBreakActive) {
+          lan.lightPool.scale.set(2.85, 1.85);
+          lan.lightPool.tint = timeOfDay === 'jade' ? 0xfff0b8 : 0xffe49e;
+          const baseLitA = clamp((0.36 + lan.glowBoost * 0.22) * breath * lanternGlowMul, 0, 0.8);
+          lan.lightPool.alpha = Math.max(baseLitA, 0.38 * breath);
+        } else {
+          lan.lightPool.scale.set(2.2, 1.45);
+          lan.lightPool.tint = isOpeningShrine ? 0xffdf94 : lanHex;
+          const baseAlpha = lan.lit
+            ? clamp((0.34 + lan.glowBoost * 0.22) * breath * lanternGlowMul, 0, 0.78)
+            : beckon * 0.18 * lanternGlowMul;
+          lan.lightPool.alpha = isOpeningShrine
+            ? Math.max(baseAlpha, (0.2 + invitePulse * 0.16) * Math.max(0.85, lanternGlowMul))
+            : baseAlpha;
+        }
 
-        lan.glow.color = lanHex;
-        lan.glow.outerStrength = lan.lit
+        lan.glow.color = isOpeningShrine ? 0xffdf94 : lanHex;
+        const baseGlow = lan.lit
           ? (2.1 + lan.glowBoost * 1.2) * breath * lanternGlowMul
           : beckon * 1.5 * lanternGlowMul;
+        lan.glow.outerStrength = isOpeningShrine
+          ? Math.max(baseGlow, (1.15 + invitePulse * 0.85) * Math.max(0.85, lanternGlowMul))
+          : baseGlow;
 
         const g = lan.gfx;
         const bg = lan.bulbGfx;
+        const fg = lan.frameGfx;
         g.clear();
         bg.clear();
+        fg.clear();
 
-        if (lan.lit || beckon > 0.1) {
-          const refA = lan.lit ? 0.28 * breath : beckon * 0.14;
-          g.ellipse(0, 10, 20 + Math.sin(nowSec * 2.2) * 1.6, 7.6).fill({
-            color: lanRefHex,
-            alpha: refA,
+        // Warm golden sun-break surface shimmer around lit Shrines during Dawn / Jade
+        if (sunBreakActive) {
+          const sunR = 32 + Math.sin(nowSec * 1.6 + lan.x * 0.02) * 2.5;
+          g.ellipse(0, 9, sunR, sunR * ISO_SQUASH).fill({
+            color: 0xffe8a6,
+            alpha: 0.14 * breath,
+          });
+          g.ellipse(0, 9, sunR * 0.65, sunR * 0.65 * ISO_SQUASH).stroke({
+            width: 0.9,
+            color: 0xfff2c2,
+            alpha: 0.24 * breath,
           });
         }
 
-        // Crisp unlit stone/metal frame & roof (no glow filter!)
-        g.ellipse(0, 1.5, 11, 4.8).fill(0x3a444d).stroke({ width: 1.25, color: INK });
-        g.roundRect(-4.6, -13.5, 9.2, 13.5, 1.5).fill(0x4b5660).stroke({ width: 1.25, color: INK });
-        g.roundRect(-8, -16.5, 16, 3.4, 1.2).fill(0x5b6772).stroke({ width: 1.2, color: INK });
+        // Opening First Shrine Pulse (Lantern Cove (0, 0) while unlit): warm golden invitation halo
+        if (isOpeningShrine) {
+          const haloR = 28 + invitePulse * 7.5;
+          g.ellipse(0, 8, 22 + invitePulse * 3, 9.5).fill({
+            color: 0xf8d786,
+            alpha: 0.13 + invitePulse * 0.1,
+          });
+          g.ellipse(0, 6, haloR, haloR * ISO_SQUASH).stroke({
+            width: 1.45,
+            color: 0xf6d478,
+            alpha: 0.28 + invitePulse * 0.36,
+          });
+          const outerP = (nowSec * 0.55) % 1;
+          const outerR = 26 + outerP * 22;
+          g.ellipse(0, 6, outerR, outerR * ISO_SQUASH).stroke({
+            width: 1.0,
+            color: 0xffe8a6,
+            alpha: (1 - outerP) * 0.42,
+          });
+        }
 
-        // Dark chamber casing backing (unlit)
-        g.rect(-6, -27.5, 12, 11).fill(0x2a333b).stroke({ width: 1.25, color: INK });
-
-        // Glowing inner bulb ONLY (filtered with GlowFilter!)
-        if (lan.lit || beckon > 0.1) {
-          const bulbAlpha = lan.lit ? 0.92 : beckon * 0.5;
-          bg.roundRect(-4.2, -26.2, 8.4, 8.4, 2.2).fill({ color: lanHex, alpha: bulbAlpha });
-          if (lan.lit) {
-            bg.ellipse(0, -22, 2.6 * breath, 3.4 * breath).fill({ color: 0xfff8df, alpha: 0.95 });
+        // Diegetic unlit Shrine act halo cues (Acoustic / Offering / Stillness)
+        if (!lan.lit) {
+          const pulse = 0.5 + Math.sin(nowSec * 2.1 + lan.x * 0.02) * 0.5;
+          if (lan.shrineAct === 'acoustic') {
+            // Pale teal expanding chime arc hint
+            const r = 22 + ((nowSec * 14) % 18);
+            const a = clamp(1 - (r - 22) / 18, 0, 1) * (0.28 + beckon * 0.28);
+            g.ellipse(0, 6, r, r * ISO_SQUASH).stroke({
+              width: 1.05,
+              color: 0xaad8d8,
+              alpha: a,
+            });
+          } else if (lan.shrineAct === 'offering') {
+            // Soft amber drifting ember ring hint
+            g.ellipse(0, 6, 26 + pulse * 3, (26 + pulse * 3) * ISO_SQUASH).stroke({
+              width: 1.0,
+              color: lanHex,
+              alpha: 0.22 + beckon * 0.24,
+            });
+            for (let k = 0; k < 3; k++) {
+              const ang = nowSec * 0.65 + (k * Math.PI * 2) / 3;
+              g.circle(Math.cos(ang) * 26, 6 + Math.sin(ang) * 26 * ISO_SQUASH, 1.8).fill({
+                color: 0xffe4ad,
+                alpha: 0.45 + pulse * 0.25,
+              });
+            }
+          } else {
+            // Stillness Shrine: calm concentric water ring + filling golden arc while holding still
+            g.ellipse(0, 6, 24, 24 * ISO_SQUASH).stroke({
+              width: 1.0,
+              color: rippleHex,
+              alpha: 0.22 + beckon * 0.22,
+            });
+            const pct = clamp(lan.stillnessT / 2.5, 0, 1);
+            if (pct > 0.01) {
+              const segs = Math.max(2, Math.round(pct * 24));
+              g.moveTo(28, 6);
+              for (let s = 1; s <= segs; s++) {
+                const a = (s / 24) * Math.PI * 2 * (pct / (segs / 24));
+                g.lineTo(Math.cos(a) * 28, 6 + Math.sin(a) * 28 * ISO_SQUASH);
+              }
+              g.stroke({ width: 2.0, color: 0xf4cf76, alpha: 0.85, cap: 'round' });
+            }
           }
         }
 
-        g.moveTo(-12, -26.8)
-          .quadraticCurveTo(0, -38.2, 12, -26.8)
-          .closePath()
-          .fill(0x3e4952)
-          .stroke({ width: 1.35, color: INK });
-        g.circle(0, -34.6, 2.0).fill(0x5e6b75).stroke({ width: 1.1, color: INK });
+        // High-craft procedural stone tōrō Shrine (stone on `g`, GlowFilter core on `bg`)
+        drawProceduralStoneShrine(
+          g,
+          bg,
+          nowSec,
+          lan.x * 0.013 + lan.z * 0.017,
+          lan.lit,
+          beckon,
+          breath,
+          isOpeningShrine,
+          invitePulse,
+          lanHex,
+          lanRefHex,
+        );
+
+        // Crisp carved lattice sits above the GlowFilter bulb, so lit fire shines behind it.
+        fg.moveTo(-4.4, -24.0)
+          .lineTo(4.4, -24.0)
+          .moveTo(0, -28.8)
+          .lineTo(0, -19.0)
+          .stroke({ width: 0.75, color: INK, alpha: lan.lit ? 0.38 : 0.65 });
+
+        // Subtle hanging bronze bell & sparkling golden glint on the unlit Opening Shrine
+        if (isOpeningShrine) {
+          const bellX = 11.6;
+          const bellY = -24.4;
+          const bellSway = Math.sin(nowSec * 2.2) * 0.7;
+          g.moveTo(11.8, -28.2)
+            .lineTo(bellX + bellSway, bellY - 2.2)
+            .stroke({ width: 0.9, color: INK });
+          g.poly(
+            [
+              bellX - 1.6 + bellSway,
+              bellY - 2.0,
+              bellX + 1.6 + bellSway,
+              bellY - 2.0,
+              bellX + 2.5 + bellSway,
+              bellY + 1.4,
+              bellX - 2.5 + bellSway,
+              bellY + 1.4,
+            ],
+            true,
+          )
+            .fill(0xd9ab54)
+            .stroke({ width: 0.9, color: INK, join: 'round' });
+          const glintSpark = (0.5 + Math.sin(nowSec * 2.7) * 0.5) ** 2.4;
+          if (glintSpark > 0.08) {
+            const gx = bellX + 0.6 + bellSway;
+            const gy = bellY - 0.8;
+            const arm = 2.6 + glintSpark * 4.2;
+            g.circle(gx, gy, 2.2 + glintSpark * 1.8).fill({
+              color: 0xffe9a3,
+              alpha: 0.34 * glintSpark,
+            });
+            g.moveTo(gx - arm, gy)
+              .lineTo(gx + arm, gy)
+              .moveTo(gx, gy - arm)
+              .lineTo(gx, gy + arm)
+              .stroke({ width: 1.0, color: 0xfff8dc, alpha: 0.9 * glintSpark, cap: 'round' });
+          }
+        }
+
+        // Fixed World Instrument: procedural oxidized-brass Shrine Weather-Vane
+        if (lan.weatherVaneGfx && vaneVisible) {
+          drawProceduralWeatherVane(lan.weatherVaneGfx, nowSec, lan.x, weather);
+        }
       }
 
-      // Readable silhouetted underwater pond fish & breaching arcs
+      // Readable silhouetted underwater pond fish & breaching arcs (scaled 35%->100% by Water awakening)
       for (const f of ch.fish) {
-        f.phase += dt * 4.8;
+        f.phase += dt * 4.8 * (0.7 + waterWildlifeScale * 0.3);
         if (f.breaching) {
           f.breachT += dt;
           f.x += f.vx * dt;
@@ -2917,7 +4256,7 @@ export class PondWorld {
               f.nextJumpTimer <= 0 &&
               isVisible(f.x, f.z) &&
               dist < 520 &&
-              Math.random() < fishBreachFreqMul * 0.85
+              Math.random() < fishBreachFreqMul * waterWildlifeScale * 0.85
             ) {
               f.nextJumpTimer = (7 + Math.random() * 13) / Math.max(0.5, fishBreachFreqMul);
               this.triggerFishBreach(f, cb);
@@ -2935,17 +4274,83 @@ export class PondWorld {
           if (isVisible(f.x, f.z)) {
             const iso = worldToIso(f.x, f.z);
             const ang = Math.atan2(f.vz * ISO_SQUASH, f.vx);
-            const bodyAlpha = clamp(0.78 * fishVisibilityMul, 0.52, 0.94);
+            const bodyAlpha = clamp(0.78 * fishVisibilityMul * waterWildlifeScale, 0.24, 0.94);
             drawArticulatedFish(sg, iso.x, iso.y, ang, f.size, f.phase * 1.35, {
               bodyColor: fishBodyHex,
               finColor: mixColor(fishBodyHex, palette.waveStroke, 0.28),
               outlineColor: rgbToHex(palette.waveStroke),
-              outlineAlpha: 0.52,
+              outlineAlpha: 0.52 * waterWildlifeScale,
               bodyAlpha,
               finAlpha: bodyAlpha * 0.72,
               isKoi: false,
               rippleColor: rippleHex,
             });
+          }
+        }
+      }
+
+      // All 10 Biome Moments (living atmospheric spectacles in awakened Waters)
+      if (
+        isWaterAwakened &&
+        isVisible(ch.cx * CHUNK_SIZE + CHUNK_SIZE * 0.5, ch.cz * CHUNK_SIZE + CHUNK_SIZE * 0.5)
+      ) {
+        const cxMid = ch.cx * CHUNK_SIZE + CHUNK_SIZE * 0.5;
+        const czMid = ch.cz * CHUNK_SIZE + CHUNK_SIZE * 0.5;
+        const midIso = worldToIso(cxMid, czMid);
+        switch (ch.biome.id) {
+          case 'silver_bend': {
+            // Silver Surge shimmer streaks
+            for (let s = 0; s < 3; s++) {
+              const drift = ((nowSec * 36 + s * 160) % 480) - 240;
+              sg.moveTo(midIso.x + drift - 28, midIso.y - 40 + s * 44)
+                .lineTo(midIso.x + drift + 28, midIso.y - 44 + s * 44)
+                .stroke({ width: 1.4, color: 0xd8eef5, alpha: 0.24, cap: 'round' });
+            }
+            break;
+          }
+          case 'cattail_hollow': {
+            // Seed Drift cattail fluff in Breeze
+            if (weather === 'breeze') {
+              for (let k = 0; k < 4; k++) {
+                const fx = midIso.x + (((nowSec * 28 + k * 140) % 520) - 260);
+                const fy = midIso.y + Math.sin(nowSec * 1.4 + k * 2.1) * 48 + (k - 1.5) * 32;
+                sg.circle(fx, fy, 2.2).fill({ color: 0xf6efe0, alpha: 0.36 });
+              }
+            }
+            break;
+          }
+          case 'dragonfly_reach': {
+            // Sunlit Glass dappled shafts
+            for (let k = 0; k < 3; k++) {
+              const sx = midIso.x + (k - 1) * 150 + Math.sin(nowSec * 0.4 + k) * 18;
+              const sy = midIso.y + (k % 2 === 0 ? -24 : 34);
+              sg.ellipse(sx, sy, 46, 20).fill({ color: 0xf6e6b8, alpha: 0.085 });
+            }
+            break;
+          }
+          case 'lotus_basin': {
+            // Petal Tide concentric drifting petals
+            for (let k = 0; k < 6; k++) {
+              const a = nowSec * 0.14 + (k * Math.PI * 2) / 6;
+              const rr = 140 + Math.sin(nowSec * 0.5 + k) * 28;
+              sg.ellipse(
+                midIso.x + Math.cos(a) * rr,
+                midIso.y + Math.sin(a) * rr * ISO_SQUASH,
+                4.2,
+                2.0,
+              ).fill({ color: lotusHex, alpha: 0.44 });
+            }
+            break;
+          }
+          default: {
+            // Gentle awakened shimmer arc for Harbor Wake, Reed Chorus, Tidal Breath, Pebble Chorus, Rain Canopy, Patient Heron
+            const rr = 82 + Math.sin(nowSec * 1.2 + ch.cx) * 14;
+            sg.ellipse(midIso.x, midIso.y, rr, rr * ISO_SQUASH).stroke({
+              width: 0.9,
+              color: lanHex,
+              alpha: 0.1,
+            });
+            break;
           }
         }
       }
@@ -2964,6 +4369,12 @@ export class PondWorld {
           palette,
           lanternGlowMul,
           motorActive,
+          cb,
+          weather,
+          timeOfDay,
+          jadeClarity,
+          isSlackTide,
+          pulseBeatPhase,
         );
       }
 
@@ -2976,6 +4387,9 @@ export class PondWorld {
           isVisible(ch.pier.x, ch.pier.z),
           palette,
           lanternGlowMul,
+          mooredPierActive,
+          playerHull,
+          timeOfDay,
         );
       }
 
@@ -3064,15 +4478,11 @@ export class PondWorld {
         const pickup = db.pickupState === 'lifting';
         // Sync bottle lift directly to the rower's 3-beat grasp (0.38..0.56) and cradle (0.56..1.00)
         const liftRaw = pickup ? clamp((db.pickupProgress - 0.38) / 0.22, 0, 1) : 0;
-        const liftProgress = liftRaw < 0.5 ? 4 * liftRaw ** 3 : 1 - ((-2 * liftRaw + 2) ** 3) / 2;
+        const liftProgress = liftRaw < 0.5 ? 4 * liftRaw ** 3 : 1 - (-2 * liftRaw + 2) ** 3 / 2;
         const moveProgress = pickup ? clamp((db.pickupProgress - 0.38) / 0.62, 0, 1) : 0;
         const moveEase = 1 - (1 - moveProgress) ** 3;
-        const curX = pickup
-          ? lerp(db.pickupStartX, db.pickupTargetX, moveEase)
-          : db.x + db.driftOx;
-        const curZ = pickup
-          ? lerp(db.pickupStartZ, db.pickupTargetZ, moveEase)
-          : db.z + db.driftOz;
+        const curX = pickup ? lerp(db.pickupStartX, db.pickupTargetX, moveEase) : db.x + db.driftOx;
+        const curZ = pickup ? lerp(db.pickupStartZ, db.pickupTargetZ, moveEase) : db.z + db.driftOz;
         const pickupAlpha = pickup
           ? clamp(1 - Math.max(0, db.pickupProgress - 0.72) / 0.28, 0, 1)
           : 1;
@@ -3227,8 +4637,8 @@ export class PondWorld {
         db.glow.position.set(iso.x, iso.y - 1 + heave * 0.22);
         db.glow.tint = lanHex;
         db.glow.alpha =
-          (((db.hovered ? 0.22 : 0.14) + Math.sin(nowSec * 2.2 + db.phase) * 0.04) *
-            lanternGlowMul) *
+          ((db.hovered ? 0.22 : 0.14) + Math.sin(nowSec * 2.2 + db.phase) * 0.04) *
+          lanternGlowMul *
           pickupAlpha;
       }
     }
@@ -3292,10 +4702,12 @@ export class PondWorld {
         wl.vx = 0;
         wl.vz = 0;
       } else {
-        // Biome water current + gentle decay of boat-imparted sweep velocity
+        // Biome water current + gentle directional Breeze drift + decay of boat-imparted sweep velocity
         const wlCur = getBiomeCurrentAt(wl.x, wl.z, nowSec);
-        const baseVx = 1.8 + wlCur.vx * 0.55 + Math.sin(nowSec * 0.65 + wl.phase) * 2.2;
-        const baseVz = -0.8 + wlCur.vz * 0.55 + Math.cos(nowSec * 0.55 + wl.phase) * 1.8;
+        const breezeVx = weather === 'breeze' ? 14.5 : 0;
+        const breezeVz = weather === 'breeze' ? -6.5 : 0;
+        const baseVx = 1.8 + breezeVx + wlCur.vx * 0.55 + Math.sin(nowSec * 0.65 + wl.phase) * 2.2;
+        const baseVz = -0.8 + breezeVz + wlCur.vz * 0.55 + Math.cos(nowSec * 0.55 + wl.phase) * 1.8;
         wl.vx = lerp(wl.vx, baseVx, Math.min(1, dt * 1.4));
         wl.vz = lerp(wl.vz, baseVz, Math.min(1, dt * 1.4));
 
@@ -3317,6 +4729,53 @@ export class PondWorld {
         wl.x += wl.vx * dt;
         wl.z += wl.vz * dt;
 
+        // Earned Offering Shrine ignition: floating Wish Lantern drifts within 115u
+        for (const ch of this.chunks.values()) {
+          const lan = ch.lantern;
+          if (
+            !lan.lit &&
+            lan.shrineAct === 'offering' &&
+            Math.hypot(wl.x - lan.x, wl.z - lan.z) < 115
+          ) {
+            for (const other of this.chunks.values()) {
+              if (other.lantern.id === lan.id) {
+                other.lantern.lit = true;
+                other.lantern.glowBoost = 1.2;
+              }
+            }
+            this.litSanctuaries.add(lan.id);
+            cb.onLanternLit(lan);
+            this.orbitWishLantern(wl, lan.x, lan.z);
+            break;
+          }
+        }
+
+        // Stamp 10 Finale: check 3 sunken hexagonal plinths around Origin harbor triangle (195, 165)
+        for (const ch of this.chunks.values()) {
+          if (ch.canonicalCx !== 0 || ch.canonicalCz !== 0 || !ch.signatureProp) continue;
+          const basePx = ch.signatureProp.x;
+          const basePz = ch.signatureProp.z;
+          const offsets: readonly [number, number][] = [
+            [0, -48],
+            [-54, 34],
+            [54, 34],
+          ];
+          for (let pi = 0; pi < 3; pi++) {
+            const pIdx = pi as 0 | 1 | 2;
+            const px = basePx + offsets[pi][0];
+            const pz = basePz + offsets[pi][1];
+            if (Math.hypot(wl.x - px, wl.z - pz) < 48) {
+              if (!this.finalePlinthsLit[pIdx] && !this.finalePlinthLitFired[pIdx]) {
+                this.finalePlinthLitFired[pIdx] = true;
+                this.finalePlinthsLit[pIdx] = true;
+                cb.onFinalePlinthLit?.(pIdx, px, pz);
+              }
+              this.orbitWishLantern(wl, px, pz);
+              break;
+            }
+          }
+        }
+
         // Smooth suction into tranquil orbit when approaching an offering rock or hollow stump
         for (const ch of this.chunks.values()) {
           const prop = ch.signatureProp;
@@ -3335,6 +4794,7 @@ export class PondWorld {
         const bDist = Math.hypot(bdx, bdz);
         const boatMinDist = 42;
         if (bDist < boatMinDist) {
+          wl.hullTouched = true;
           const nx = bDist > 0.01 ? bdx / bDist : boatFacing;
           const nz = bDist > 0.01 ? bdz / bDist : 1;
           const pen = boatMinDist - bDist;
@@ -3388,15 +4848,27 @@ export class PondWorld {
       wl.container.position.set(iso.x, iso.y + bob);
       wl.container.zIndex = Math.round(wl.z);
       wl.lightPool.position.set(iso.x, iso.y - 5);
-      wl.lightPool.tint = lanHex;
-      wl.lightPool.alpha = 0.34 + Math.sin(nowSec * 2.6 + wl.phase) * 0.04;
+      if (isDaylight) {
+        wl.lightPool.scale.set(1.48, 0.96);
+        wl.lightPool.tint = timeOfDay === 'jade' ? 0xfff0b8 : 0xffe6a4;
+        wl.lightPool.alpha = 0.38 + Math.sin(nowSec * 2.6 + wl.phase) * 0.05;
+      } else {
+        wl.lightPool.scale.set(1.15, 0.75);
+        wl.lightPool.tint = lanHex;
+        wl.lightPool.alpha = 0.34 + Math.sin(nowSec * 2.6 + wl.phase) * 0.04;
+      }
 
       const g = wl.gfx;
       g.clear();
-      g.ellipse(0, 5.5, 11, 4.4).fill({ color: lanRefHex, alpha: 0.28 });
-      g.ellipse(0, 1.4, 7.2, 3.2).fill(0x8a5b3b).stroke({ width: 1.1, color: INK });
-      g.roundRect(-5, -10, 10, 11, 2.2).fill(lanHex).stroke({ width: 1.15, color: INK });
-      g.circle(0, -4.5, 2.5).fill({ color: 0xfff8df, alpha: 0.92 });
+      drawWishLanternGeometry(g, {
+        mode: 'water',
+        nowSec,
+        phase: wl.phase,
+        lanHex,
+        lanRefHex,
+        rippleHex,
+        isDaylightSunBreak: isDaylight,
+      });
     }
 
     // 4. Independent non-clumping dragonflies with hover-dart-pause & single bow-perch guard
@@ -3727,7 +5199,7 @@ export class PondWorld {
       if (Math.abs(relX) > 1250 || Math.abs(relZ) > 950) {
         const dir = bird.vx >= 0 ? 1 : -1;
         bird.x = boatX - dir * 1050;
-        bird.z = boatZ + (Math.sin(nowSec * 0.7 + bird.phase) * 340);
+        bird.z = boatZ + Math.sin(nowSec * 0.7 + bird.phase) * 340;
       }
       if (Math.abs(bird.x - boatX) > cullX || Math.abs(bird.z - boatZ) > cullZ) {
         bird.container.visible = false;
@@ -3855,6 +5327,7 @@ export class PondWorld {
     rng: () => number,
     rapier: typeof RAPIER | null,
     physicsWorld: RAPIER.World | null,
+    hasSundial = false,
   ): MooringPier | undefined {
     let px = ox + CHUNK_SIZE * 0.5;
     let pz = oz + CHUNK_SIZE * 0.5;
@@ -3902,6 +5375,13 @@ export class PondWorld {
       physicsWorld.createCollider(rapier.ColliderDesc.ball(colR), body);
     }
 
+    let sundialGfx: Graphics | undefined;
+    if (hasSundial) {
+      sundialGfx = new Graphics();
+      sundialGfx.position.set(-10, -2);
+      container.addChild(sundialGfx);
+    }
+
     return {
       id: `pier:${key}`,
       kind: 'outpost',
@@ -3912,6 +5392,7 @@ export class PondWorld {
       slipZ: pz + 40,
       slipRadius: 58,
       restored: false,
+      hasSundial,
       colliders: [{ x: px, z: pz, r: colR, body }],
       container,
       gfx,
@@ -3919,6 +5400,7 @@ export class PondWorld {
       glow,
       lightPool,
       slipGfx,
+      sundialGfx,
     };
   }
 
@@ -3930,6 +5412,9 @@ export class PondWorld {
     vis: boolean,
     palette: PondPalette,
     lanternGlowMul: number,
+    mooredPierActive = false,
+    playerHull: 'skiff' | 'launch' = 'skiff',
+    timeOfDay: TimeOfDay = 'dusk',
   ): void {
     pier.container.visible = vis;
     pier.lightPool.visible = vis;
@@ -3953,32 +5438,46 @@ export class PondWorld {
     const rippleHex = rgbToHex(palette.ripple);
     const breath = 0.94 + Math.sin(nowSec * 2.0 + pier.x * 0.02) * 0.06;
 
-    // Theme-harmonized architectural tones
-    const cedarMain = mixColor(0x7d583e, palette.bank, 0.24);
-    const cedarLight = mixColor(0x956c4d, palette.bankRim, 0.16);
+    // Theme-harmonized architectural tones (warmer repaired cedar when boathouse is restored)
+    const isRestored = pier.restored || (pier.kind === 'boathouse' && this.boathouseRestored);
+    const cedarMain = mixColor(isRestored ? 0x8f6342 : 0x7d583e, palette.bank, 0.24);
+    const cedarLight = mixColor(isRestored ? 0xa67752 : 0x956c4d, palette.bankRim, 0.16);
     const cedarDark = mixColor(0x523927, palette.bank, 0.34);
-    const shingleRoof = mixColor(0x3f4954, palette.bank, 0.32);
+    const shingleRoof = mixColor(isRestored ? 0x6b4735 : 0x3f4954, palette.bank, 0.32);
     const slateTrim = mixColor(0x2d3640, palette.water, 0.28);
-    const awningColor = mixColor(pier.restored ? 0xd9cfb4 : 0x9c927d, palette.bankRim, 0.22);
+    const awningColor = mixColor(isRestored ? 0xe6dac0 : 0x9c927d, palette.bankRim, 0.22);
+
+    const slipDist = Math.hypot(boatX - pier.slipX, boatZ - pier.slipZ);
+    const mooredHere = mooredPierActive && slipDist <= pier.slipRadius + 40;
+    const haloBoost = mooredHere ? 1.45 : isRestored ? 1.18 : 1.0;
 
     pier.glow.color = lanHex;
-    pier.glow.outerStrength = (pier.kind === 'boathouse' ? 1.85 : 1.55) * breath * lanternGlowMul;
+    pier.glow.outerStrength =
+      (pier.kind === 'boathouse' ? 1.85 : 1.55) * breath * lanternGlowMul * haloBoost;
     pier.lightPool.position.set(iso.x + 12, iso.y - 6);
     pier.lightPool.tint = lanHex;
-    pier.lightPool.alpha = (pier.kind === 'boathouse' ? 0.34 : 0.26) * breath * lanternGlowMul;
+    pier.lightPool.alpha =
+      (pier.kind === 'boathouse' ? 0.34 : 0.26) * breath * lanternGlowMul * haloBoost;
 
     // Docking slip indicator stays flat on surfaceLayer underneath the boat hull
     const sg = pier.slipGfx;
     sg.clear();
-    const slipDist = Math.hypot(boatX - pier.slipX, boatZ - pier.slipZ);
     if (slipDist < 260) {
       const pulse = 1 + Math.sin(nowSec * 2.2) * 0.06;
-      const slipAlpha = clamp(1 - slipDist / 260, 0.18, 0.56);
+      const slipAlpha = mooredHere ? 0.68 : clamp(1 - slipDist / 260, 0.18, 0.56);
       sg.ellipse(slipIso.x, slipIso.y, 24 * pulse, 13.5 * pulse).stroke({
-        width: 1.15,
-        color: slipDist <= pier.slipRadius ? lanHex : rippleHex,
+        width: mooredHere ? 1.6 : 1.15,
+        color: slipDist <= pier.slipRadius || mooredHere ? lanHex : rippleHex,
         alpha: slipAlpha,
       });
+      if (mooredHere) {
+        const outerP = 1 + Math.sin(nowSec * 1.4) * 0.09;
+        sg.ellipse(slipIso.x, slipIso.y, 34 * outerP, 19 * outerP).stroke({
+          width: 1.0,
+          color: lanHex,
+          alpha: 0.36,
+        });
+      }
     }
 
     const g = pier.gfx;
@@ -4055,9 +5554,12 @@ export class PondWorld {
           .lineTo(18, -44)
           .stroke({ width: 1.0, color: rimHex, alpha: 0.35, cap: 'round' });
 
-        if (pier.restored) {
-          // Brass roof pennant & warm porch eave lantern celebrating the restored Boathouse
+        if (isRestored) {
+          // Brass roof pennant, second warm glowing window & porch eave lantern celebrating the restored Boathouse
           const wave = Math.sin(nowSec * 3.1) * 1.4;
+          cg.roundRect(-24, -22, 8, 6, 1).fill({ color: 0xffe49e, alpha: 0.94 });
+          cg.roundRect(14, -24, 10, 8, 1.5).fill(slateTrim).stroke({ width: 1.1, color: INK });
+          cg.roundRect(16, -22, 6, 4.5, 1).fill({ color: 0xffe49e, alpha: 0.88 });
           cg.moveTo(0, -56).lineTo(0, -70).stroke({ width: 1.35, color: 0xd8a852, cap: 'round' });
           cg.poly([0, -70, 12, -67 + wave, 0, -64], true)
             .fill(0xe4b862)
@@ -4140,6 +5642,35 @@ export class PondWorld {
         g.roundRect(bx - 2.4, by - 7, 4.8, 7.5, 1.4)
           .fill(cedarDark)
           .stroke({ width: 1.05, color: INK });
+        if (mooredHere) {
+          const ringP = 6.5 + Math.sin(nowSec * 2.1) * 1.1;
+          g.ellipse(bx, by + 1, ringP, ringP * 0.5).stroke({
+            width: 0.95,
+            color: lanHex,
+            alpha: 0.48,
+          });
+        }
+      }
+
+      // Moored Quiet Launch silhouette in the side slip when boathouse is restored & player is in skiff
+      if (isRestored && playerHull === 'skiff') {
+        const lBob = Math.sin(nowSec * 1.7 + 0.8) * 1.1;
+        const lx = headX + 34;
+        const ly = headY - 10 + lBob;
+        g.ellipse(lx, ly + 4, 24, 9).fill({ color: 0x060b10, alpha: 0.22 });
+        g.poly(
+          [lx - 22, ly, lx + 16, ly - 2, lx + 25, ly + 2, lx + 14, ly + 7, lx - 20, ly + 6],
+          true,
+        )
+          .fill(mixColor(0x6b7c88, palette.bank, 0.22))
+          .stroke({ width: 1.25, color: INK, join: 'round' });
+        g.roundRect(lx - 12, ly - 7, 16, 7.5, 2)
+          .fill(mixColor(0xdccbb0, palette.bankRim, 0.22))
+          .stroke({ width: 1.05, color: INK });
+        // Mooring line to pier bollard
+        g.moveTo(headX + 12, headY + 2)
+          .quadraticCurveTo(lx - 16, ly + 2, lx - 20, ly + 1)
+          .stroke({ width: 0.9, color: 0xc5b293, alpha: 0.72 });
       }
 
       // 2 Iron lantern posts (GlowFilter strictly on bulbGfx!)
@@ -4188,6 +5719,21 @@ export class PondWorld {
         g.roundRect(bx - 2.4, by - 7, 4.8, 7.5, 1.4)
           .fill(cedarDark)
           .stroke({ width: 1.05, color: INK });
+        if (mooredHere) {
+          const ringP = 6.2 + Math.sin(nowSec * 2.1) * 1.1;
+          g.ellipse(bx, by + 1, ringP, ringP * 0.5).stroke({
+            width: 0.95,
+            color: lanHex,
+            alpha: 0.48,
+          });
+        }
+      }
+      // Fixed World Instrument: mossy carved Stone Sundial (only on curated hasPierSundial piers)
+      if (pier.sundialGfx) {
+        pier.sundialGfx.visible = Boolean(pier.hasSundial);
+        if (pier.hasSundial) {
+          drawProceduralSundial(pier.sundialGfx, nowSec, timeOfDay, palette);
+        }
       }
       g.moveTo(18, -6)
         .lineTo(18, -26)
@@ -4202,36 +5748,19 @@ export class PondWorld {
     type: SignaturePropType,
     ox: number,
     oz: number,
-    isOrigin: boolean,
-    lanX: number,
-    lanZ: number,
-    islands: Island[],
+    _isOrigin: boolean,
+    _lanX: number,
+    _lanZ: number,
+    _islands: Island[],
     rng: () => number,
     rapier: typeof RAPIER | null,
     physicsWorld: RAPIER.World | null,
+    sigPos?: { x: number; z: number },
+    canonicalCx = 0,
+    canonicalCz = 0,
   ): BiomeSignatureProp | undefined {
-    let px = ox + CHUNK_SIZE * 0.5;
-    let pz = oz + CHUNK_SIZE * 0.5;
-    let placed = false;
-
-    for (let attempt = 0; attempt < 16; attempt++) {
-      const candX = isOrigin && attempt === 0 ? 195 : ox + 210 + rng() * (CHUNK_SIZE - 420);
-      const candZ = isOrigin && attempt === 0 ? 165 : oz + 210 + rng() * (CHUNK_SIZE - 420);
-      if (isOrigin && Math.hypot(candX, candZ) < 210) continue;
-      if (
-        isOrigin &&
-        Math.hypot(candX - BOATHOUSE_LAYOUT.isletX, candZ - BOATHOUSE_LAYOUT.isletZ) < 250
-      ) {
-        continue;
-      }
-      if (Math.hypot(candX - lanX, candZ - lanZ) < 120) continue;
-      if (islands.some((isl) => Math.hypot(candX - isl.x, candZ - isl.z) < isl.r + 85)) continue;
-      px = candX;
-      pz = candZ;
-      placed = true;
-      break;
-    }
-    if (!placed) return undefined;
+    const px = sigPos ? sigPos.x : ox + CHUNK_SIZE * 0.5;
+    const pz = sigPos ? sigPos.z : oz + CHUNK_SIZE * 0.5;
 
     const container = new Container();
     const gfx = new Graphics();
@@ -4245,6 +5774,8 @@ export class PondWorld {
       | undefined;
 
     if (type === 'willow_canopy') {
+      surfaceGfx = new Graphics();
+      this.surfaceLayer.addChild(surfaceGfx);
       this.airLayer.addChild(container);
       const specWillow = SIGNATURE_PROP_PHYSICS.willow_canopy;
       const tx = px + (specWillow.trunkOffsetX ?? -56);
@@ -4283,7 +5814,7 @@ export class PondWorld {
       airContainer.addChild(airGfx);
       this.airLayer.addChild(airContainer);
     } else {
-      if (type === 'shrine_plinth') {
+      if (type === 'shrine_plinth' || type === 'sun_cairn') {
         surfaceGfx = new Graphics();
         this.surfaceLayer.addChild(surfaceGfx);
       }
@@ -4338,6 +5869,8 @@ export class PondWorld {
       type,
       x: px,
       z: pz,
+      canonicalCx,
+      canonicalCz,
       ox: 0,
       oz: 0,
       vx: 0,
@@ -4347,9 +5880,15 @@ export class PondWorld {
       phase: rng() * Math.PI * 2,
       lotusAwakenedCount: type === 'giant_lotus_altar' ? 0 : undefined,
       heronPresent: type === 'ruined_boardwalk' ? true : undefined,
+      heronState: type === 'ruined_boardwalk' ? 'idle' : undefined,
+      heronStateTimer: type === 'ruined_boardwalk' ? 5.5 : undefined,
+      heronWatchCallFired: type === 'ruined_boardwalk' ? false : undefined,
+      heronFlushed: type === 'ruined_boardwalk' ? false : undefined,
       heronFlightT: type === 'ruined_boardwalk' ? 0 : undefined,
       heronFlightDir: type === 'ruined_boardwalk' ? 1 : undefined,
       heronReturnTimer: type === 'ruined_boardwalk' ? 0 : undefined,
+      reedPostCooldowns: type === 'wind_chime_post' ? [0, 0, 0] : undefined,
+      lastBuoyBeatIdx: type === 'bell_buoy' ? -1 : undefined,
       colliders,
       container,
       gfx,
@@ -4374,6 +5913,12 @@ export class PondWorld {
     palette: PondPalette,
     lanternGlowMul: number,
     motorActive = false,
+    cb?: WorldCallbacks,
+    weather: WeatherMode = 'still',
+    timeOfDay: TimeOfDay = 'dusk',
+    jadeClarity = 0,
+    isSlackTide = false,
+    pulseBeatPhase = nowSec * 1.4,
   ): void {
     // Non-blocking floating / flexible spring physics
     if (prop.type === 'giant_lotus_altar' || prop.type === 'bell_buoy') {
@@ -4484,42 +6029,155 @@ export class PondWorld {
 
     switch (prop.type) {
       case 'wind_chime_post': {
-        g.ellipse(0, 2, 17, 7.5).stroke({ width: 0.9, color: rippleHex, alpha: 0.34 });
-        for (const [idx, dx] of [-8, 0, 8].entries()) {
-          const h = 34 + (idx === 1 ? 7 : 0);
-          const tip = dx + prop.bend + sway;
-          g.moveTo(dx, 2)
-            .quadraticCurveTo(dx + (prop.bend + sway) * 0.4, -h * 0.5, tip, -h)
+        // 3 leaning bamboo posts spaced ~115u apart along the stream; waking past each triggers onReedPostBrushed
+        const postOffsets: readonly [number, number][] = [
+          [-115, -18],
+          [0, 0],
+          [115, 18],
+        ];
+        if (!prop.reedPostCooldowns) prop.reedPostCooldowns = [0, 0, 0];
+        for (let pi = 0; pi < 3; pi++) {
+          prop.reedPostCooldowns[pi] = Math.max(0, prop.reedPostCooldowns[pi] - dt);
+          const wx = prop.x + postOffsets[pi][0];
+          const wz = prop.z + postOffsets[pi][1];
+          const dBoat = Math.hypot(boatX - wx, boatZ - wz);
+          const hit = dBoat < 64;
+          if (hit && prop.reedPostCooldowns[pi] <= 0) {
+            prop.reedPostCooldowns[pi] = 2.4;
+            cb?.onReedPostBrushed?.(pi as 0 | 1 | 2, wx, wz);
+          }
+          const rx = postOffsets[pi][0];
+          const ry = postOffsets[pi][1] * ISO_SQUASH;
+          const activeGlow = prop.reedPostCooldowns[pi] > 1.2 ? 0.65 : 0.34;
+          g.ellipse(rx, ry + 2, 17, 7.5).stroke({
+            width: prop.reedPostCooldowns[pi] > 1.2 ? 1.5 : 0.9,
+            color: prop.reedPostCooldowns[pi] > 1.2 ? 0xf4cf76 : rippleHex,
+            alpha: activeGlow,
+          });
+          const h = 34 + (pi === 1 ? 7 : 0);
+          const tip = rx + prop.bend + sway;
+          g.moveTo(rx, ry + 2)
+            .quadraticCurveTo(rx + (prop.bend + sway) * 0.4, ry - h * 0.5, tip, ry - h)
             .stroke({ width: 1.6, color: reedHex, cap: 'round' });
-          g.roundRect(tip - 1.8, -h + 5, 3.6, 9, 1)
+          g.roundRect(tip - 1.8, ry - h + 5, 3.6, 9, 1)
             .fill(bambooTone)
             .stroke({ width: 0.95, color: INK });
-          g.moveTo(tip, -h + 2)
-            .lineTo(tip, -h + 5)
+          g.moveTo(tip, ry - h + 2)
+            .lineTo(tip, ry - h + 5)
             .stroke({ width: 0.8, color: reedHiHex });
         }
         break;
       }
       case 'shrine_plinth': {
-        if (prop.surfaceGfx) {
-          const sg = prop.surfaceGfx;
-          sg.clear();
-          sg.ellipse(iso.x, iso.y + 2, 32, 17.5).stroke({
-            width: 1.0,
-            color: rippleHex,
-            alpha: 0.34,
-          });
-          sg.ellipse(iso.x, iso.y + 1, 27, 14.5)
-            .fill({ color: stoneTone, alpha: 0.72 })
-            .stroke({ width: 1.2, color: INK, alpha: 0.7 });
+        const isOriginPlinth = prop.canonicalCx === 0 && prop.canonicalCz === 0;
+        if (isOriginPlinth) {
+          // Stamp 10 Finale: 3 weathered hexagonal carved stone harbor plinths around (195, 165)
+          const offsets: readonly [number, number][] = [
+            [0, -48],
+            [-54, 34],
+            [54, 34],
+          ];
+          if (prop.surfaceGfx) {
+            const sg = prop.surfaceGfx;
+            sg.clear();
+            // Subtle connecting triangle watermark
+            const pts = offsets.map(([ox, oz]) => worldToIso(prop.x + ox, prop.z + oz));
+            sg.moveTo(pts[0].x, pts[0].y)
+              .lineTo(pts[1].x, pts[1].y)
+              .lineTo(pts[2].x, pts[2].y)
+              .closePath()
+              .stroke({
+                width: 1.15,
+                color: this.finalePlinthsLit.every(Boolean) ? 0xf6d982 : rippleHex,
+                alpha: this.finalePlinthsLit.every(Boolean) ? 0.52 : 0.22,
+              });
+            for (let pi = 0; pi < 3; pi++) {
+              const pIso = pts[pi];
+              const lit = this.finalePlinthsLit[pi];
+              // Live animated concentric water rings rippling softly outward from each plinth
+              for (let ring = 0; ring < 2; ring++) {
+                const rp = (nowSec * 0.42 + pi * 0.31 + ring * 0.5) % 1;
+                const rr = 21 + rp * 16;
+                sg.ellipse(pIso.x, pIso.y + 2, rr, rr * ISO_SQUASH).stroke({
+                  width: lit ? 1.35 : 0.95,
+                  color: lit ? 0xf4cf76 : rippleHex,
+                  alpha: (1 - rp) * (lit ? 0.62 : 0.34),
+                });
+              }
+              if (lit) {
+                sg.ellipse(pIso.x, pIso.y + 1, 22, 11.5).fill({
+                  color: lanHex,
+                  alpha: 0.26 + Math.sin(nowSec * 2.4 + pi) * 0.06,
+                });
+              }
+            }
+          }
+          for (let pi = 0; pi < 3; pi++) {
+            const rx = offsets[pi][0];
+            const ry = offsets[pi][1] * ISO_SQUASH;
+            const lit = this.finalePlinthsLit[pi];
+            drawProceduralPlinth(
+              g,
+              rx,
+              ry,
+              lit,
+              nowSec,
+              pi,
+              stoneTone,
+              stoneHiTone,
+              slateDarkTone,
+              mossHex,
+              lanHex,
+            );
+          }
+        } else {
+          if (prop.surfaceGfx) {
+            const sg = prop.surfaceGfx;
+            sg.clear();
+            const rp = (nowSec * 0.36 + prop.phase) % 1;
+            const rr = 24 + rp * 14;
+            sg.ellipse(iso.x, iso.y + 2, rr, rr * ISO_SQUASH).stroke({
+              width: 0.95,
+              color: rippleHex,
+              alpha: (1 - rp) * 0.34,
+            });
+            sg.ellipse(iso.x, iso.y + 2, 30, 16.5).stroke({
+              width: 1.0,
+              color: rippleHex,
+              alpha: 0.3,
+            });
+          }
+          drawProceduralPlinth(
+            g,
+            0,
+            0,
+            false,
+            nowSec,
+            0,
+            stoneTone,
+            stoneHiTone,
+            slateDarkTone,
+            mossHex,
+            lanHex,
+          );
         }
-        g.ellipse(0, 0, 21, 11.2).fill(stoneTone).stroke({ width: 1.4, color: INK });
-        g.ellipse(0, -4.5, 14, 7.5).fill(mossHex).stroke({ width: 1.15, color: INK });
-        g.roundRect(-7, -16, 14, 11.5, 1.8).fill(stoneHiTone).stroke({ width: 1.25, color: INK });
-        g.roundRect(-9, -18.5, 18, 3.5, 1.2).fill(stoneTone).stroke({ width: 1.1, color: INK });
         break;
       }
       case 'offering_rock': {
+        const boatDist = Math.hypot(boatX - prop.x, boatZ - prop.z);
+        if (boatDist < 75 && cb) {
+          for (const ch of this.chunks.values()) {
+            for (const pad of ch.pads) {
+              if (
+                pad.frog?.present &&
+                !pad.frog.leaping &&
+                Math.hypot(pad.x - prop.x, pad.z - prop.z) < 120
+              ) {
+                this.triggerFrogLeap(pad, pad.x - prop.x, pad.z - prop.z, cb);
+              }
+            }
+          }
+        }
         g.ellipse(0, 2, 29, 16).stroke({ width: 1.0, color: rippleHex, alpha: 0.34 });
         g.ellipse(0, 0, 26, 14).fill(stoneTone).stroke({ width: 1.5, color: INK });
         g.ellipse(-2, -5.5, 18, 9.2).fill(mossHex).stroke({ width: 1.2, color: INK });
@@ -4527,6 +6185,27 @@ export class PondWorld {
         break;
       }
       case 'willow_canopy': {
+        // Dry circular eddy rings beneath canopy during Rain
+        if (prop.surfaceGfx) {
+          const sg = prop.surfaceGfx;
+          sg.clear();
+          if (weather === 'rain') {
+            sg.ellipse(iso.x, iso.y + 4, 52, 52 * ISO_SQUASH).fill({
+              color: 0x0b161b,
+              alpha: 0.14,
+            });
+            sg.ellipse(iso.x, iso.y + 4, 54, 54 * ISO_SQUASH).stroke({
+              width: 1.25,
+              color: rippleHex,
+              alpha: 0.48,
+            });
+            sg.ellipse(iso.x, iso.y + 4, 42, 42 * ISO_SQUASH).stroke({
+              width: 0.9,
+              color: rippleHex,
+              alpha: 0.28,
+            });
+          }
+        }
         // Grounded mossy islet & gnarled trunk anchored to the side so water under (px, pz) stays clear
         const trunkIso = prop.extraContainers?.[0]
           ? worldToIso(prop.extraContainers[0].x, prop.extraContainers[0].z)
@@ -4616,6 +6295,34 @@ export class PondWorld {
           const notchA = 0.4 + (prop.phase % 1.2);
           const gap = 0.22;
           const padR = 36;
+
+          // Stamp 09: 3 equilateral pale breathing rings (r = 180u) during Dawn + (Still or Mist)
+          const showTriangle = timeOfDay === 'dawn' && (weather === 'still' || weather === 'mist');
+          if (showTriangle || this.lotusTriangleLit.some(Boolean)) {
+            const triR = 180;
+            const corners = [0, 1, 2].map((i) => {
+              const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
+              return worldToIso(prop.x + Math.cos(a) * triR, prop.z + Math.sin(a) * triR);
+            });
+            for (let i = 0; i < 3; i++) {
+              const next = (i + 1) % 3;
+              if (this.lotusTriangleLit[i] && this.lotusTriangleLit[next]) {
+                sg.moveTo(corners[i].x, corners[i].y)
+                  .lineTo(corners[next].x, corners[next].y)
+                  .stroke({ width: 2.0, color: 0xf4cf76, alpha: 0.68, cap: 'round' });
+              }
+            }
+            for (let i = 0; i < 3; i++) {
+              const c = corners[i];
+              const lit = this.lotusTriangleLit[i];
+              const pulse = 1 + Math.sin(nowSec * 2.1 + i * 2.1) * 0.08;
+              sg.ellipse(c.x, c.y, 26 * pulse, 26 * ISO_SQUASH * pulse).stroke({
+                width: lit ? 2.0 : 1.15,
+                color: lit ? 0xf6d982 : 0xe9eef0,
+                alpha: lit ? 0.8 : 0.36,
+              });
+            }
+          }
 
           // Water shadow
           sg.ellipse(iso.x, iso.y + 3.2, padR * 1.04, padR * ISO_SQUASH * 1.04).fill({
@@ -4749,59 +6456,140 @@ export class PondWorld {
         break;
       }
       case 'bell_buoy': {
-        const tilt = clamp(prop.bend * 0.6, -5, 5) + Math.sin(nowSec * 2.1 + prop.phase) * 2.2;
-        const bob = Math.sin(nowSec * 2.4 + prop.phase) * 1.4;
-        g.ellipse(0, 2, 16.5, 8.2).stroke({ width: 1.0, color: rippleHex, alpha: 0.38 });
-        g.ellipse(0, bob, 13.5, 6.8).fill(woodTone).stroke({ width: 1.4, color: INK });
-        g.ellipse(0, bob - 1.5, 8.5, 4.0)
-          .fill(woodDarkTone)
-          .stroke({ width: 0.95, color: INK });
-        g.moveTo(-7, bob - 1)
-          .lineTo(tilt, bob - 25)
-          .lineTo(7, bob - 1)
-          .stroke({ width: 1.5, color: INK, join: 'round' });
-        g.circle(tilt, bob - 16, 3.6)
-          .fill(brassTone)
-          .stroke({ width: 1.1, color: INK });
+        // Stamp 02: 2 brass buoys rocking in sync with pulseBeatPhase (1-2-3-[open 4th beat warm ring])
+        const beatRaw = ((pulseBeatPhase % 4) + 4) % 4;
+        const beatIdx = Math.floor(beatRaw);
+        const beatFrac = beatRaw - beatIdx;
+        if (prop.lastBuoyBeatIdx !== beatIdx) {
+          prop.lastBuoyBeatIdx = beatIdx;
+          if (Math.hypot(boatX - prop.x, boatZ - prop.z) < 420) {
+            cb?.onBuoyToll?.(prop.x, prop.z, beatIdx);
+          }
+        }
+        const isFourthBeat = beatIdx === 3;
+        const beatRock = isFourthBeat ? 0 : Math.sin(beatFrac * Math.PI) * 5.2;
+        const buoyOffsets: readonly [number, number][] = [
+          [0, 0],
+          [72, -26],
+        ];
+        for (let bi = 0; bi < 2; bi++) {
+          const rx = buoyOffsets[bi][0];
+          const ry = buoyOffsets[bi][1] * ISO_SQUASH;
+          const tilt = clamp(prop.bend * 0.6, -5, 5) + beatRock * (bi === 0 ? 1 : -1);
+          const bob = Math.sin(nowSec * 2.4 + prop.phase + bi * 1.4) * 1.4;
+          const ringColor = isFourthBeat ? 0xf6d982 : rippleHex;
+          const ringAlpha = isFourthBeat ? 0.42 + Math.sin(beatFrac * Math.PI) * 0.35 : 0.38;
+          g.ellipse(
+            rx,
+            ry + 2,
+            16.5 + (isFourthBeat ? beatFrac * 10 : 0),
+            8.2 + (isFourthBeat ? beatFrac * 5 : 0),
+          ).stroke({
+            width: isFourthBeat ? 1.4 : 1.0,
+            color: ringColor,
+            alpha: ringAlpha,
+          });
+          g.ellipse(rx, ry + bob, 13.5, 6.8)
+            .fill(woodTone)
+            .stroke({ width: 1.4, color: INK });
+          g.ellipse(rx, ry + bob - 1.5, 8.5, 4.0)
+            .fill(woodDarkTone)
+            .stroke({ width: 0.95, color: INK });
+          g.moveTo(rx - 7, ry + bob - 1)
+            .lineTo(rx + tilt, ry + bob - 25)
+            .lineTo(rx + 7, ry + bob - 1)
+            .stroke({ width: 1.5, color: INK, join: 'round' });
+          g.circle(rx + tilt, ry + bob - 16, 3.6)
+            .fill(isFourthBeat ? 0xffe69c : brassTone)
+            .stroke({ width: 1.1, color: INK });
+        }
         break;
       }
       case 'ruined_boardwalk': {
-        g.ellipse(0, 2, 34, 15).stroke({ width: 0.95, color: rippleHex, alpha: 0.32 });
-        for (let i = -2; i <= 2; i++) {
-          const px = i * 12;
-          const pz = (i % 2) * 3;
-          g.roundRect(px - 2.6, pz - 16, 5.2, 17, 1.2)
-            .fill(woodDarkTone)
-            .stroke({ width: 1.2, color: INK });
+        // 3 boardwalk spans + Patient Wading Heron cyclic puzzle state machine
+        const spanOffsets: readonly [number, number][] = [
+          [-78, -14],
+          [0, 0],
+          [78, 14],
+        ];
+        for (const [sx, sz] of spanOffsets) {
+          const rx = sx;
+          const ry = sz * ISO_SQUASH;
+          g.ellipse(rx, ry + 2, 34, 15).stroke({ width: 0.95, color: rippleHex, alpha: 0.32 });
+          for (let i = -2; i <= 2; i++) {
+            const px = rx + i * 12;
+            const pz = ry + (i % 2) * 3;
+            g.roundRect(px - 2.6, pz - 16, 5.2, 17, 1.2)
+              .fill(woodDarkTone)
+              .stroke({ width: 1.2, color: INK });
+          }
+          g.roundRect(rx - 28, ry - 7, 56, 6.5, 1.5)
+            .fill(woodTone)
+            .stroke({ width: 1.3, color: INK });
         }
-        g.roundRect(-28, -7, 56, 6.5, 1.5).fill(woodTone).stroke({ width: 1.3, color: INK });
 
-        // Patient Wading Heron perched on the ruined boardwalk (~44px tall, matching rower scale)
         const bDist = Math.hypot(boatX - prop.x, boatZ - prop.z);
         const bSpd = Math.hypot(boatVx, boatVz);
-        const heronAlertRadius = 128 * (motorActive ? 2.2 : 1.0);
+        let hState: HeronPuzzlePhase = prop.heronState ?? 'idle';
+        let hTimer = (prop.heronStateTimer ?? 5.5) - dt;
         const heronFlightMax = 4.8;
-        if (prop.heronPresent && bDist < heronAlertRadius && (bSpd >= 26 || motorActive)) {
+
+        if (hState === 'idle') {
+          prop.heronPresent = true;
+          if (hTimer <= 0) {
+            hState = 'watch';
+            hTimer = 2.8;
+            prop.heronWatchCallFired = false;
+          }
+        } else if (hState === 'watch') {
+          prop.heronPresent = true;
+          if (!prop.heronWatchCallFired && bDist < 360) {
+            prop.heronWatchCallFired = true;
+            cb?.onHeronCall?.(prop.x, prop.z);
+          }
+          // Flushed if motor active or fast stroke during watch
+          if (bDist < 185 && (motorActive || bSpd >= 28)) {
+            hState = 'flight';
+            prop.heronPresent = false;
+            prop.heronFlushed = true;
+            prop.heronFlightT = 0.01;
+            prop.heronFlightDir = prop.x >= boatX ? 1 : -1;
+            prop.heronReturnTimer = 10.0;
+            hTimer = 10.0;
+          } else if (hTimer <= 0) {
+            hState = 'idle';
+            hTimer = 5.5;
+          }
+        } else {
+          // flight
           prop.heronPresent = false;
-          prop.heronFlightT = 0.01;
-          prop.heronFlightDir = prop.x >= boatX ? 1 : -1;
-          prop.heronReturnTimer = 18;
-        } else if (!prop.heronPresent) {
           if ((prop.heronFlightT ?? 0) > 0 && (prop.heronFlightT ?? 0) < heronFlightMax) {
             prop.heronFlightT = (prop.heronFlightT ?? 0) + dt;
           } else {
             prop.heronFlightT = 0;
-            prop.heronReturnTimer = Math.max(0, (prop.heronReturnTimer ?? 0) - dt);
-            if ((prop.heronReturnTimer ?? 0) <= 0 && bDist > 260) {
-              prop.heronPresent = true;
-              prop.heronFlightT = 0;
-            }
+          }
+          prop.heronReturnTimer = Math.max(0, (prop.heronReturnTimer ?? 0) - dt);
+          if ((prop.heronReturnTimer ?? 0) <= 0) {
+            hState = 'idle';
+            hTimer = 5.5;
+            prop.heronPresent = true;
+            prop.heronFlushed = false;
+            prop.heronFlightT = 0;
           }
         }
+        prop.heronState = hState;
+        prop.heronStateTimer = hTimer;
+
+        this.lastHeronPuzzleState = {
+          heronState: hState,
+          heronWatching: hState === 'watch',
+          flushed: prop.heronFlushed ?? false,
+          spans: spanOffsets.map(([sx, sz]) => ({ x: prop.x + sx, z: prop.z + sz })),
+        };
 
         if (prop.airGfx) prop.airGfx.clear();
         if (prop.heronPresent) {
-          drawPerchedHeron(g, 9, -7, nowSec, prop.phase);
+          drawPerchedHeron(g, 9, -7, nowSec, prop.phase, hState, palette);
         } else if (
           (prop.heronFlightT ?? 0) > 0 &&
           (prop.heronFlightT ?? 0) < heronFlightMax &&
@@ -4810,16 +6598,20 @@ export class PondWorld {
         ) {
           const ft = prop.heronFlightT ?? 0;
           const dir = prop.heronFlightDir ?? 1;
-          // Graceful accelerating climb arcing away from the boat, fading softly near the end
           const climbProgress = clamp(ft / heronFlightMax, 0, 1);
           const horiz = dir * (10 + ft * 52 + ft * ft * 6.5);
           const alt = 24 + ft * 34 + Math.sin(climbProgress * Math.PI * 0.8) * 18;
           const fadeOut = clamp((heronFlightMax - ft) / 1.15, 0, 1);
 
-          // Gliding water shadow below the ascending heron (fades with altitude)
+          // Live inverted shimmering water reflection & shadow gliding under the flying heron
           const shadowAlpha = clamp(1 - alt / 160, 0, 1) * 0.22 * fadeOut;
           if (shadowAlpha > 0.01) {
+            const refSpan = 13 + Math.sin(ft * 14.2) * 5;
             g.ellipse(horiz, 6 + ft * 3, 14, 5.2).fill({ color: 0x060b10, alpha: shadowAlpha });
+            g.ellipse(horiz + Math.sin(nowSec * 3.2) * 1.8, 12 + ft * 3.4, refSpan, 3.6).fill({
+              color: mixColor(0x9ab0bf, palette.waveStroke, 0.4),
+              alpha: shadowAlpha * 0.82,
+            });
           }
 
           prop.airContainer.position.set(iso.x, iso.y);
@@ -4828,6 +6620,42 @@ export class PondWorld {
         break;
       }
       case 'sun_cairn': {
+        // Stamp 08: 3 submerged mossy slate waystones carved toward sun_cairn + glowing target lily cluster ~210u away
+        const clusterAngle = Math.atan2(0.42, 0.91);
+        const clusterX = prop.x + Math.cos(clusterAngle) * 210;
+        const clusterZ = prop.z + Math.sin(clusterAngle) * 210;
+        const markerAlpha = clamp(0.14 + jadeClarity * 0.78, 0.14, 0.92);
+        if (prop.surfaceGfx) {
+          const sg = prop.surfaceGfx;
+          sg.clear();
+          const cIso = worldToIso(clusterX, clusterZ);
+          const pulse = 1 + Math.sin(nowSec * 2.0) * 0.08;
+          sg.ellipse(cIso.x, cIso.y, 26 * pulse, 26 * ISO_SQUASH * pulse).stroke({
+            width: 1.3,
+            color: 0xa6e8d4,
+            alpha: clamp(0.2 + jadeClarity * 0.55, 0.2, 0.75),
+          });
+          sg.ellipse(cIso.x, cIso.y, 12, 7).fill({
+            color: lilyHex,
+            alpha: clamp(0.45 + jadeClarity * 0.45, 0.45, 0.9),
+          });
+          for (let mi = 0; mi < 3; mi++) {
+            const t = 0.26 + mi * 0.24;
+            const mx = lerp(prop.x, clusterX, t);
+            const mz = lerp(prop.z, clusterZ, t);
+            const mIso = worldToIso(mx, mz);
+            drawProceduralSubmergedSlate(
+              sg,
+              mIso.x,
+              mIso.y,
+              prop.x - mx,
+              (prop.z - mz) * ISO_SQUASH,
+              markerAlpha,
+              nowSec,
+              mi,
+            );
+          }
+        }
         g.ellipse(0, 2, 22, 11).stroke({ width: 0.95, color: rippleHex, alpha: 0.35 });
         g.ellipse(0, 0, 18, 9.2).fill(stoneTone).stroke({ width: 1.4, color: INK });
         g.ellipse(0, -6.5, 12.5, 6.0).fill(stoneHiTone).stroke({ width: 1.25, color: INK });
@@ -4840,14 +6668,25 @@ export class PondWorld {
         if (prop.surfaceGfx) {
           const sg = prop.surfaceGfx;
           sg.clear();
+          const mirrorLocked = isSlackTide && timeOfDay === 'midnight' && weather === 'still';
           sg.ellipse(iso.x, iso.y + 2, 54, 22).stroke({
-            width: 1.05,
-            color: rippleHex,
-            alpha: 0.4,
+            width: mirrorLocked ? 1.8 : 1.05,
+            color: mirrorLocked ? 0xebf4ff : rippleHex,
+            alpha: mirrorLocked ? 0.78 : 0.4,
           });
           sg.ellipse(iso.x, iso.y + 1, 44, 17).fill({
-            color: rgbToHex(palette.waveStroke),
-            alpha: 0.16,
+            color: mirrorLocked ? 0xdbeaff : rgbToHex(palette.waveStroke),
+            alpha: mirrorLocked ? 0.3 : 0.16,
+          });
+          // Shimmering crescent water reflection between twin pillars
+          const shimmer = mirrorLocked ? 0 : Math.sin(nowSec * 2.2) * 2.2;
+          sg.ellipse(iso.x + shimmer, iso.y + 1, 14, 7.5).fill({
+            color: 0xf4f7ff,
+            alpha: mirrorLocked ? 0.82 : 0.28,
+          });
+          sg.ellipse(iso.x + shimmer + 4.5, iso.y - 0.5, 11.5, 6.5).fill({
+            color: rgbToHex(palette.water),
+            alpha: mirrorLocked ? 0.92 : 0.55,
           });
         }
         const offset = SIGNATURE_PROP_PHYSICS.mirror_torii.pillarOffsetX ?? 62;

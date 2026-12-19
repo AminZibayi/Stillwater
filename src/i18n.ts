@@ -38,6 +38,11 @@ export interface BottleCopy {
   stampName: string;
 }
 
+export interface PondArtCopy {
+  title: string;
+  note: string;
+}
+
 const BIOME_NAMES: Record<BiomeId, () => string> = {
   whispering_reeds: m.biome_whispering_reeds_name,
   lantern_cove: m.biome_lantern_cove_name,
@@ -125,7 +130,7 @@ const CHIME_CLUES: Record<ChimeTimbreId, () => string> = {
   warm_kalimba: m.chime_warm_kalimba_clue,
 };
 
-const JOURNAL_NOTE_TITLES: Record<JournalNoteId, () => string> = {
+const JOURNAL_NOTE_TITLES: Record<JournalNoteId | 'breeze_reeds', () => string> = {
   whispering_reeds: m.note_whispering_reeds_title,
   lantern_cove: m.note_lantern_cove_title,
   mossy_shallows: m.note_mossy_shallows_title,
@@ -136,7 +141,7 @@ const JOURNAL_NOTE_TITLES: Record<JournalNoteId, () => string> = {
   dragonfly_reach: m.note_dragonfly_reach_title,
   moonlit_inlet: m.note_moonlit_inlet_title,
   cattail_hollow: m.note_cattail_hollow_title,
-  firefly_drift: m.note_firefly_drift_title,
+  breeze_reeds: m.note_breeze_reeds_title,
   morning_chorus: m.note_morning_chorus_title,
   lantern_tide: m.note_lantern_tide_title,
   raindrop_sanctuary: m.note_raindrop_sanctuary_title,
@@ -144,7 +149,7 @@ const JOURNAL_NOTE_TITLES: Record<JournalNoteId, () => string> = {
   silver_mist_veil: m.note_silver_mist_veil_title,
 };
 
-const JOURNAL_NOTE_BODIES: Record<JournalNoteId, () => string> = {
+const JOURNAL_NOTE_BODIES: Record<JournalNoteId | 'breeze_reeds', () => string> = {
   whispering_reeds: m.note_whispering_reeds_note,
   lantern_cove: m.note_lantern_cove_note,
   mossy_shallows: m.note_mossy_shallows_note,
@@ -155,7 +160,7 @@ const JOURNAL_NOTE_BODIES: Record<JournalNoteId, () => string> = {
   dragonfly_reach: m.note_dragonfly_reach_note,
   moonlit_inlet: m.note_moonlit_inlet_note,
   cattail_hollow: m.note_cattail_hollow_note,
-  firefly_drift: m.note_firefly_drift_note,
+  breeze_reeds: m.note_breeze_reeds_note,
   morning_chorus: m.note_morning_chorus_note,
   lantern_tide: m.note_lantern_tide_note,
   raindrop_sanctuary: m.note_raindrop_sanctuary_note,
@@ -163,7 +168,7 @@ const JOURNAL_NOTE_BODIES: Record<JournalNoteId, () => string> = {
   silver_mist_veil: m.note_silver_mist_veil_note,
 };
 
-const JOURNAL_NOTE_CLUES: Record<JournalNoteId, () => string> = {
+const JOURNAL_NOTE_CLUES: Record<JournalNoteId | 'breeze_reeds', () => string> = {
   whispering_reeds: m.note_whispering_reeds_clue,
   lantern_cove: m.note_lantern_cove_clue,
   mossy_shallows: m.note_mossy_shallows_clue,
@@ -174,7 +179,7 @@ const JOURNAL_NOTE_CLUES: Record<JournalNoteId, () => string> = {
   dragonfly_reach: m.note_dragonfly_reach_clue,
   moonlit_inlet: m.note_moonlit_inlet_clue,
   cattail_hollow: m.note_cattail_hollow_clue,
-  firefly_drift: m.note_firefly_drift_clue,
+  breeze_reeds: m.note_breeze_reeds_clue,
   morning_chorus: m.note_morning_chorus_clue,
   lantern_tide: m.note_lantern_tide_clue,
   raindrop_sanctuary: m.note_raindrop_sanctuary_clue,
@@ -234,8 +239,8 @@ const BOTTLE_STAMP_NAMES: Record<BottleId, () => string> = {
   bottle_10_nest: m.bottle_10_nest_stamp,
 };
 
-const SCENARIO_NAMES: Record<ScenarioId, () => string> = {
-  firefly_drift: m.scenario_firefly_drift_name,
+const SCENARIO_NAMES: Record<ScenarioId | 'breeze_reeds', () => string> = {
+  breeze_reeds: m.scenario_breeze_reeds_name,
   morning_chorus: m.scenario_morning_chorus_name,
   lantern_tide: m.scenario_lantern_tide_name,
   raindrop_sanctuary: m.scenario_raindrop_sanctuary_name,
@@ -253,12 +258,20 @@ const SCENARIO_NAMES: Record<ScenarioId, () => string> = {
   seed_fluff_drift: m.scenario_seed_fluff_drift_name,
 };
 
-const RITUAL_TITLES: Record<RitualId, () => string> = {
+const RITUAL_TITLES: Record<RitualId | 'current_dance', () => string> = {
   harmonic_lantern_chain: m.hud_ritual_harmonic_lantern_chain,
-  lantern_escort: m.hud_ritual_lantern_escort,
+  current_dance: m.hud_ritual_current_dance,
   lotus_awakening: m.hud_ritual_lotus_awakening,
   silent_oar: m.hud_ritual_silent_oar,
   stillness_encounter: m.hud_ritual_stillness_encounter,
+};
+
+const POND_ART_NOTES: Record<RitualId | 'current_dance', () => string> = {
+  harmonic_lantern_chain: m.pond_art_harmonic_lantern_chain_note,
+  current_dance: m.pond_art_current_dance_note,
+  lotus_awakening: m.pond_art_lotus_awakening_note,
+  silent_oar: m.pond_art_silent_oar_note,
+  stillness_encounter: m.pond_art_stillness_encounter_note,
 };
 
 export function getBiomeName(id: BiomeId): string {
@@ -288,7 +301,7 @@ export function getChimeCopy(id: ChimeTimbreId): ChimeCopy {
   };
 }
 
-export function getJournalNoteCopy(id: JournalNoteId): JournalNoteCopy {
+export function getJournalNoteCopy(id: JournalNoteId | 'breeze_reeds'): JournalNoteCopy {
   return {
     title: JOURNAL_NOTE_TITLES[id](),
     note: JOURNAL_NOTE_BODIES[id](),
@@ -305,12 +318,19 @@ export function getBottleCopy(id: BottleId): BottleCopy {
   };
 }
 
-export function getScenarioName(id: ScenarioId): string {
+export function getScenarioName(id: ScenarioId | 'breeze_reeds'): string {
   return SCENARIO_NAMES[id]();
 }
 
-export function getRitualTitle(id: RitualId): string {
+export function getRitualTitle(id: RitualId | 'current_dance'): string {
   return RITUAL_TITLES[id]();
+}
+
+export function getPondArtCopy(id: RitualId | 'current_dance'): PondArtCopy {
+  return {
+    title: RITUAL_TITLES[id](),
+    note: POND_ART_NOTES[id](),
+  };
 }
 
 const SPLASH_STAGE_COPY: Record<SplashVariant, [() => string, () => string, () => string]> = {
@@ -373,7 +393,6 @@ export const STATIC_MESSAGES = {
   hud_zen_aria: m.hud_zen_aria,
   hud_zen_tip: m.hud_zen_tip,
   hud_close_aria: m.hud_close_aria,
-  atmosphere_hour_label: m.atmosphere_hour_label,
   atmosphere_hour_midnight: m.atmosphere_hour_midnight,
   atmosphere_hour_dawn: m.atmosphere_hour_dawn,
   atmosphere_hour_jade: m.atmosphere_hour_jade,
@@ -383,10 +402,12 @@ export const STATIC_MESSAGES = {
   atmosphere_pace_swift: m.atmosphere_pace_swift,
   atmosphere_pace_standard: m.atmosphere_pace_standard,
   atmosphere_pace_deep: m.atmosphere_pace_deep,
-  atmosphere_weather_label: m.atmosphere_weather_label,
-  atmosphere_weather_calm: m.atmosphere_weather_calm,
+  atmosphere_weather_breeze: m.atmosphere_weather_breeze,
+  atmosphere_weather_mist: m.atmosphere_weather_mist,
   atmosphere_weather_rain: m.atmosphere_weather_rain,
-  atmosphere_weather_fireflies: m.atmosphere_weather_fireflies,
+  atmosphere_weather_still: m.atmosphere_weather_still,
+  instrument_clock_aria: m.instrument_clock_aria,
+  instrument_weather_aria: m.instrument_weather_aria,
   atmosphere_chime_title: m.atmosphere_chime_title,
   atmosphere_chime_group_aria: m.atmosphere_chime_group_aria,
   atmosphere_soundscape_label: m.atmosphere_soundscape_label,
@@ -435,11 +456,11 @@ export const STATIC_MESSAGES = {
   journal_title: m.journal_title,
   journal_tab_notes: m.journal_tab_notes,
   journal_tab_postcards: m.journal_tab_postcards,
+  journal_tab_pond_arts: m.journal_tab_pond_arts,
   journal_tab_chart: m.journal_tab_chart,
   journal_chart_minimal_parchment: m.journal_chart_minimal_parchment,
   hud_first_hint_desktop: m.hud_first_hint_desktop,
   hud_compass_aria: m.hud_compass_aria,
-  compass_north_short: m.compass_north_short,
   hud_wish_lantern_aria: m.hud_wish_lantern_aria,
   hud_wish_lantern_tip: m.hud_wish_lantern_tip,
   atmosphere_chime_tip: m.atmosphere_chime_tip,
