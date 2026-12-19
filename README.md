@@ -47,7 +47,7 @@ The brand web pack is installed in `public/`, so every file ships with the produ
 
 ## Architecture
 
-- `src/main.ts` — PixiJS v8 Application, Rapier2D initialization, and fixed-step game loop
+- `src/main.ts` — PixiJS v8 Application, Rapier2D initialization, and main game loop
 
 - `src/theme.ts` — 4 Time-of-Day palettes (Midnight, Dawn, Dusk, Jade) & `worldToIso` (ISO_SQUASH = 0.58)
 
@@ -57,7 +57,7 @@ The brand web pack is installed in `public/`, so every file ships with the produ
 
 - `src/world.ts` — Deterministic chunk streaming (simplex-noise + alea), Rapier2D static island colliders, wake-reactive lily pads & cattails, beckoning GlowFilter lanterns, breaching fish, and dragonflies
 
-- `src/vfx.ts` — Expanding V-shaped stern wake, concentric blade entry/exit ripples, gravity-arced droplets with impact rings, and PixiJS v8 ParticleContainer ambient fireflies & soft rain
+- `src/vfx.ts` — Expanding V-shaped stern wake, concentric blade entry/exit ripples, gravity-arced droplets with impact rings, and ambient fireflies & soft rain
 
 - `src/audio.ts` — Tone.js 3D HRTF spatial audio engine (Tone.Panner3D, Tone.Reverb, procedural synths & pink-noise water)
 
@@ -67,7 +67,6 @@ The brand web pack is installed in `public/`, so every file ships with the produ
 
 - `src/textures.ts` — Canvas2D radial-gradient textures for lantern glows, mist, and other soft light
 
-See `LIBRARY_RESEARCH.md` for the full external library evaluation and rationale.
 
 ## Internationalization
 

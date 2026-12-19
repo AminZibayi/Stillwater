@@ -21,7 +21,7 @@
 - Keep mooring slips (`slipX`, `slipZ`) at least `col.r + 56` away from every pier/island collider so `applyIslandAvoidance` and pointer shoreline projection never deflect click-to-steer away from docking.
 
 ## World, Map & Workflow Invariants
-- Treat the pond as a seamless closed-loop 12×6 rectangular torus (`[-6..5] × [-3..2]`); keep camera, Rapier bodies, VFX, audio, and navigation helpers (`toroidalDeltaX`/`toroidalDeltaZ`) wrap-consistent.
+- Treat the pond as a seamless closed-loop 16×8 rectangular torus (`[-8..7] × [-4..3]`, 128 chunks); keep camera, Rapier bodies, VFX, audio, and navigation helpers (`toroidalDeltaX`/`toroidalDeltaZ`) wrap-consistent.
 - Keep the Sanctuary Chart strictly fog-of-war driven: discovered chunks reveal watercolor washes, dotted biome borders, piers, and lanterns accurately, and must never display a live player GPS marker.
 - Guard biome discovery announcements with an interior chunk margin (`isWellInsideChunk`) so boundary skimming never misses or flickers biome titles.
 - Pause to summarize and ask for user feedback at phase boundaries, and prioritize design consistency across outfits, hulls, and UI.

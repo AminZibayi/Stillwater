@@ -40,13 +40,13 @@ pnpm exec vite --host 127.0.0.1 --port 5175 --force
 2. **Verify Run-1 Defaults**
    - Inspect `stillwater_save_v1` in `localStorage` and DOM state (e.g., `#wardrobeLaunchCard.locked`) before seeding late-game progress.
 3. **Seed Late-Game Toroidal State (When Testing Full Chart / Quiet Launch)**
-   - Populate `stillwater_save_v1` via `browser_evaluate` with all 72 rectangular chunks (`cx` in `-6..5`, `cz` in `-3..2`), valid sanctuary IDs, 3+ completed bottles, `boathouseRestored: true`, `quietLaunchUnlocked: true`, and `activeCraft: 'quiet_launch'`, then reload.
+   - Populate `stillwater_save_v1` via `browser_evaluate` with all 128 rectangular chunks (`cx` in `-8..7`, `cz` in `-4..3`), valid sanctuary IDs, 3+ completed bottles, `boathouseRestored: true`, `quietLaunchUnlocked: true`, and `activeCraft: 'quiet_launch'`, then reload.
 4. **Accurate Click-to-Steer & Docking Coordinates**
    - Never hardcode `1280×720`; read actual `window.innerWidth` and `window.innerHeight`.
    - Disable `#autoDriftBtn` if `.active` before testing stationary docking.
-   - Parse current world coordinates from `#coordsText` and convert target `(tx, tz)` using `ISO_SQUASH = 0.52`:
+   - Parse current world coordinates from `#coordsText` and convert target `(tx, tz)` using `ISO_SQUASH = 0.58`:
      - `screenX = window.innerWidth / 2 + (tx - curX)`
-     - `screenY = window.innerHeight / 2 + (tz - curZ) * 0.52`
+     - `screenY = window.innerHeight / 2 + (tz - curZ) * 0.58`
    - In `page.waitForFunction(fn, arg, options)`, pass `null` as the second argument before `{ timeout: ... }`.
 5. **Visual Inspection**
    - Call `browser_take_screenshot` with `scale: "css"` and **omit `filename`** so screenshots save safely to the offloaded output directory.

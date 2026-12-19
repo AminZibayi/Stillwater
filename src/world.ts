@@ -72,7 +72,7 @@ export interface ChunkTopology {
   hasPier: boolean;
 }
 
-/** Resolves render-space chunk coords onto the periodic 12x6 closed-loop torus. */
+/** Resolves render-space chunk coords onto the periodic 16x8 closed-loop torus. */
 export function resolveChunkTopology(cx: number, cz: number): ChunkTopology {
   const canonicalCx = wrapChunkX(cx);
   const canonicalCz = wrapChunkZ(cz);
