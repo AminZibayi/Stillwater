@@ -8,6 +8,7 @@ import {
 } from './app/systems/worldQueries';
 import { PondAtmosphere } from './atmosphere';
 import { type ChimeTimbre as AudioChimeTimbre, PondAudioEngine } from './audio';
+import { OriginShiftRegistry } from './core/originShift';
 import {
   WORLD_HALF_X,
   WORLD_HALF_Z,
@@ -1219,6 +1220,33 @@ async function bootstrap(): Promise<void> {
 
   // Viewport-aware toroidal chunk streaming, shared by frozen boot frames and
   // live frames so the origin pond is fully composed before the curtain lifts.
+  const originShiftRegistry = new OriginShiftRegistry();
+  originShiftRegistry.register({
+    shiftOrigin: (dx, dz) => {
+      boat.x += dx;
+      boat.z += dz;
+      boat.body?.setTranslation({ x: boat.x, y: boat.z }, true);
+      if (boat.lanternChoreo.stage === 'reclaim') {
+        boat.lanternChoreo.worldX += dx;
+        boat.lanternChoreo.worldZ += dz;
+      }
+      boat.shiftBottleApproach(dx, dz);
+      camX += dx;
+      camZ += dz;
+      if (clickTarget) {
+        clickTarget.x += dx;
+        clickTarget.z += dz;
+      }
+      if (hoverWorld) {
+        hoverWorld.x += dx;
+        hoverWorld.z += dz;
+      }
+    },
+  });
+  originShiftRegistry.register({ shiftOrigin: (dx, dz) => vfx.shiftOrigin(dx, dz) });
+  originShiftRegistry.register({ shiftOrigin: (dx, dz) => world.shiftForWrap(dx, dz) });
+  originShiftRegistry.register({ shiftOrigin: (dx, dz) => audio.shiftOrigin(dx, dz) });
+
   const streamChunks = (): void => {
     world.ensureChunks(
       boat.x,
@@ -1538,27 +1566,7 @@ async function bootstrap(): Promise<void> {
     else if (boat.z < -WORLD_HALF_Z) wrapShiftZ = WORLD_SIZE_Z;
 
     if (wrapShiftX !== 0 || wrapShiftZ !== 0) {
-      boat.x += wrapShiftX;
-      boat.z += wrapShiftZ;
-      boat.body?.setTranslation({ x: boat.x, y: boat.z }, true);
-      if (boat.lanternChoreo.stage === 'reclaim') {
-        boat.lanternChoreo.worldX += wrapShiftX;
-        boat.lanternChoreo.worldZ += wrapShiftZ;
-      }
-      boat.shiftBottleApproach(wrapShiftX, wrapShiftZ);
-      camX += wrapShiftX;
-      camZ += wrapShiftZ;
-      if (clickTarget) {
-        clickTarget.x += wrapShiftX;
-        clickTarget.z += wrapShiftZ;
-      }
-      if (hoverWorld) {
-        hoverWorld.x += wrapShiftX;
-        hoverWorld.z += wrapShiftZ;
-      }
-      vfx.shiftOrigin(wrapShiftX, wrapShiftZ);
-      world.shiftForWrap(wrapShiftX, wrapShiftZ);
-      audio.shiftOrigin(wrapShiftX, wrapShiftZ);
+      originShiftRegistry.shiftAll(wrapShiftX, wrapShiftZ);
     }
 
     const lens = scenarioDirector.getLensModifiers(targetTime, weather, biome.id);
