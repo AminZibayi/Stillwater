@@ -1,6 +1,6 @@
 {
   "project": "Stillwater",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "style_lock": {
     "ink": "#10161B",
     "dpi_scale": 2,
@@ -31,9 +31,11 @@
       "journal/09_moonlit_inlet.png",
       "journal/10_cattail_hollow.png",
       "journal/11_firefly_drift.png",
+      "journal/11_breeze_reeds.png",
       "journal/12_morning_chorus.png",
       "journal/13_lantern_tide.png",
       "journal/14_raindrop_sanctuary.png",
+      "journal/14_silver_mist.png",
       "journal/15_starlight_mirror.png",
       "journal/16_silver_mist_veil.png"
     ],
@@ -53,6 +55,37 @@
       "map/sanctuary_chart_illustrated.webp",
       "map/sanctuary_chart_parchment.png",
       "map/sanctuary_chart_parchment.webp"
+    ],
+    "ui": [
+      "ui/compass_bow_pointer.png",
+      "ui/compass_clue_star.png",
+      "ui/compass_rose.png",
+      "ui/ink_clock_dial.png",
+      "ui/ink_clock_hand.png",
+      "ui/pier_lantern_glyph.png",
+      "ui/weather_glass_dial.png",
+      "ui/weather_glass_hand.png"
+    ],
+    "props": [
+      "props/bow_wish_lantern.png",
+      "props/shrine_weather_vane.png",
+      "props/stone_sundial.png",
+      "props/submerged_slate_marker.png",
+      "props/three_flame_plinth.png"
+    ],
+    "wildlife": [
+      "wildlife/grey_heron_flight.png",
+      "wildlife/grey_heron_idle.png",
+      "wildlife/grey_heron_sheet.png",
+      "wildlife/grey_heron_watch.png",
+      "wildlife/gunwale_frog.png"
+    ],
+    "rituals": [
+      "rituals/01_silent_oar.png",
+      "rituals/02_still_water.png",
+      "rituals/03_lotus_awakening.png",
+      "rituals/04_lantern_chain.png",
+      "rituals/05_current_dance.png"
     ]
   }
 }
