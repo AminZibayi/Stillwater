@@ -1,26 +1,31 @@
 import gsap from 'gsap';
 import type { ChimeTimbre as AudioChimeTimbre, VolumeChannel } from './audio';
-import type { BiomeId } from './biomes';
+import { type BiomeId, getWaterChunks } from './biomes';
 import {
+  ARC_BOTTLE_IDS,
   BOAT_SKINS,
+  type BottleArcId,
+  type BottleId,
   COSTUMES,
   DRIFT_BOTTLE_CATALOG,
   JOURNAL_NOTES,
+  POND_ARTS_CATALOG,
   QUIET_LAUNCH_MILESTONES,
-  type BottleId,
 } from './cosmetics';
 import {
   formatNumber,
+  getArcCopy,
   getBiomeName,
   getBoatSkinCopy,
   getBottleCopy,
   getChimeCopy,
   getCostumeCopy,
   getJournalNoteCopy,
+  getPondArtCopy,
   m,
 } from './i18n';
 import { CHIME_TIMBRES } from './missions';
-import type { CraftType, StillwaterSaveV1 } from './persistence';
+import type { CraftType, StillwaterSaveV1, UnlockedTools } from './persistence';
 import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
 import type { DiurnalPace } from './scenarios';
 import type { RGB, TimeOfDay, WeatherMode } from './theme';
@@ -47,6 +52,7 @@ export interface HudCallbacks {
   onOpenBottleLetter?: () => void;
   onCloseBottleLetter?: () => void;
   onJournalReceipt?: () => void;
+  onInteractWorldInstrument?: () => void;
 }
 
 export interface PondJournalStats {
@@ -58,6 +64,11 @@ export interface PondJournalStats {
 
 export interface MooringPierStatus {
   kind: 'boathouse' | 'outpost';
+  biomeId: BiomeId;
+}
+
+export interface WorldInstrumentStatus {
+  kind: 'sundial' | 'weather_vane';
   biomeId: BiomeId;
 }
 
@@ -79,10 +90,30 @@ type UnlockRitualTask = {
   start: (complete: () => void) => void;
 };
 
+/** Exact verified clockwise quadrant angles (0° = 12 o'clock / top). */
+const TIME_ANGLES: Readonly<Record<TimeOfDay, number>> = {
+  jade: 45,
+  dusk: 135,
+  midnight: 225,
+  dawn: 315,
+};
+
+const WEATHER_ANGLES: Readonly<Record<WeatherMode, number>> = {
+  breeze: 45,
+  mist: 135,
+  rain: 225,
+  still: 315,
+};
+
+const ARC_ORDER: readonly BottleArcId[] = ['arc_1', 'arc_2', 'arc_3', 'finale'];
+
+const COMPASS_STAR_RADIUS_PX = 25;
+
 interface GuideEntry {
   label: () => string;
   desktop: () => string;
   touch: () => string;
+  requiresTool?: keyof UnlockedTools;
 }
 
 const GUIDE_ENTRIES: readonly GuideEntry[] = [
@@ -100,16 +131,19 @@ const GUIDE_ENTRIES: readonly GuideEntry[] = [
     label: m.guide_row_reclaim,
     desktop: m.guide_row_reclaim_desktop,
     touch: m.guide_row_reclaim_touch,
+    requiresTool: 'wishLanterns',
   },
   {
     label: m.guide_row_chime,
     desktop: m.guide_row_chime_desktop,
     touch: m.guide_row_chime_touch,
+    requiresTool: 'waterBell',
   },
   {
     label: m.guide_row_lantern,
     desktop: m.guide_row_lantern_desktop,
     touch: m.guide_row_lantern_touch,
+    requiresTool: 'wishLanterns',
   },
   {
     label: m.guide_row_zoom,
@@ -125,6 +159,7 @@ const GUIDE_ENTRIES: readonly GuideEntry[] = [
     label: m.guide_row_journal,
     desktop: m.guide_row_journal_desktop,
     touch: m.guide_row_journal_touch,
+    requiresTool: 'journalCompass',
   },
   {
     label: m.guide_row_wardrobe,
@@ -142,6 +177,41 @@ const GUIDE_ENTRIES: readonly GuideEntry[] = [
     touch: m.guide_row_close_touch,
   },
 ];
+
+function getTimeLabel(time: TimeOfDay): string {
+  if (time === 'dawn') return m.atmosphere_hour_dawn();
+  if (time === 'jade') return m.atmosphere_hour_jade();
+  if (time === 'dusk') return m.atmosphere_hour_dusk();
+  return m.atmosphere_hour_midnight();
+}
+
+function getWeatherLabel(weather: WeatherMode): string {
+  if (weather === 'breeze') return m.atmosphere_weather_breeze();
+  if (weather === 'mist') return m.atmosphere_weather_mist();
+  if (weather === 'rain') return m.atmosphere_weather_rain();
+  return m.atmosphere_weather_still();
+}
+
+function pointerToClockDeg(clientX: number, clientY: number, el: HTMLElement): number {
+  const rect = el.getBoundingClientRect();
+  const dx = clientX - (rect.left + rect.width * 0.5);
+  const dy = clientY - (rect.top + rect.height * 0.5);
+  return ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+}
+
+function degToTime(deg: number): TimeOfDay {
+  if (deg < 90) return 'jade';
+  if (deg < 180) return 'dusk';
+  if (deg < 270) return 'midnight';
+  return 'dawn';
+}
+
+function degToWeather(deg: number): WeatherMode {
+  if (deg < 90) return 'breeze';
+  if (deg < 180) return 'mist';
+  if (deg < 270) return 'rain';
+  return 'still';
+}
 
 export class HudController {
   private readonly hudTop = document.getElementById('hudTop') as HTMLElement | null;
@@ -161,6 +231,9 @@ export class HudController {
   private readonly helpBtn = document.getElementById('helpBtn') as HTMLButtonElement;
   private readonly zenBtn = document.getElementById('zenBtn') as HTMLButtonElement;
   private readonly settingsDrawer = document.getElementById('settingsDrawer') as HTMLElement;
+  private readonly chimeSettingGroup = document.getElementById(
+    'chimeSettingGroup',
+  ) as HTMLElement | null;
   private readonly helpDrawer = document.getElementById('helpDrawer') as HTMLElement;
   private readonly guideList = document.getElementById('guideList') as HTMLElement | null;
   private readonly wardrobeDrawer = document.getElementById('wardrobeDrawer') as HTMLElement;
@@ -182,7 +255,9 @@ export class HudController {
   ) as HTMLElement;
   private readonly bottleLetterWrap = document.getElementById('bottleLetterWrap') as HTMLElement;
   private readonly bottleLetterSheet = document.getElementById('bottleLetterSheet') as HTMLElement;
-  private readonly bottleLetterOrigin = document.getElementById('bottleLetterOrigin') as HTMLElement;
+  private readonly bottleLetterOrigin = document.getElementById(
+    'bottleLetterOrigin',
+  ) as HTMLElement;
   private readonly bottleLetterTitle = document.getElementById('bottleLetterTitle') as HTMLElement;
   private readonly bottleLetterBody = document.getElementById('bottleLetterBody') as HTMLElement;
   private letterCloseTimer = 0;
@@ -190,6 +265,9 @@ export class HudController {
   private readonly journalNotesGrid = document.getElementById('journalNotesGrid') as HTMLElement;
   private readonly journalTallyBar = document.getElementById('journalTallyBar') as HTMLElement;
   private readonly journalStampsGrid = document.getElementById('journalStampsGrid') as HTMLElement;
+  private readonly journalPondArtsGrid = document.getElementById(
+    'journalPondArtsGrid',
+  ) as HTMLElement | null;
   private readonly postcardDetail = document.getElementById('postcardDetail') as HTMLElement;
   private readonly chartMapImg = document.getElementById('chartMapImg') as HTMLImageElement;
   private readonly chartModeToggle = document.getElementById(
@@ -199,21 +277,78 @@ export class HudController {
     'sanctuaryMapOverlay',
   ) as HTMLElement;
   private readonly zoomWhisper = document.getElementById('zoomWhisper') as HTMLElement | null;
+  private readonly gentleWhisper = document.getElementById('gentleWhisper') as HTMLElement | null;
+  private readonly pierUnlockWhisper = document.getElementById(
+    'pierUnlockWhisper',
+  ) as HTMLElement | null;
+  private readonly pierUnlockWhisperText = document.getElementById(
+    'pierUnlockWhisperText',
+  ) as HTMLElement | null;
+  private readonly mooringWhisper = document.getElementById(
+    'mooringWhisper',
+  ) as HTMLButtonElement | null;
+  private readonly mooringWhisperText = document.getElementById(
+    'mooringWhisperText',
+  ) as HTMLElement | null;
+  private readonly worldInstrumentWhisper = document.getElementById(
+    'worldInstrumentWhisper',
+  ) as HTMLButtonElement | null;
+  private readonly worldInstrumentWhisperText = document.getElementById(
+    'worldInstrumentWhisperText',
+  ) as HTMLElement | null;
   private readonly firstHint = document.getElementById('firstHint') as HTMLElement;
   private readonly compassWrap = document.getElementById('compassWrap') as HTMLElement;
   private readonly compassBtn = document.getElementById('compassBtn') as HTMLButtonElement;
   private readonly compassNeedle = document.getElementById('compassNeedle') as HTMLElement;
+  private readonly compassClueStar = document.getElementById(
+    'compassClueStar',
+  ) as HTMLElement | null;
   private readonly coordsText = document.getElementById('coordsText') as HTMLElement;
   private readonly speedText = document.getElementById('speedText') as HTMLElement;
   private readonly btnChime = document.getElementById('btnChime') as HTMLButtonElement;
   private readonly btnWishLantern = document.getElementById('btnWishLantern') as HTMLButtonElement;
   private readonly zenRestoreBtn = document.getElementById('zenRestoreBtn') as HTMLButtonElement;
+  private readonly inkClockWrap = document.getElementById('inkClockWrap') as HTMLElement | null;
+  private readonly inkClockBtn = document.getElementById('inkClockBtn') as HTMLButtonElement | null;
+  private readonly inkClockHand = document.getElementById('inkClockHand') as HTMLElement | null;
+  private readonly inkClockPopover = document.getElementById(
+    'inkClockPopover',
+  ) as HTMLElement | null;
+  private readonly inkClockDialFace = document.getElementById(
+    'inkClockDialFace',
+  ) as HTMLElement | null;
+  private readonly inkClockPopoverHand = document.getElementById(
+    'inkClockPopoverHand',
+  ) as HTMLElement | null;
+  private readonly inkClockCaption = document.getElementById(
+    'inkClockCaption',
+  ) as HTMLElement | null;
+  private readonly weatherGlassWrap = document.getElementById(
+    'weatherGlassWrap',
+  ) as HTMLElement | null;
+  private readonly weatherGlassBtn = document.getElementById(
+    'weatherGlassBtn',
+  ) as HTMLButtonElement | null;
+  private readonly weatherGlassHand = document.getElementById(
+    'weatherGlassHand',
+  ) as HTMLElement | null;
+  private readonly weatherGlassPopover = document.getElementById(
+    'weatherGlassPopover',
+  ) as HTMLElement | null;
+  private readonly weatherGlassDialFace = document.getElementById(
+    'weatherGlassDialFace',
+  ) as HTMLElement | null;
+  private readonly weatherGlassPopoverHand = document.getElementById(
+    'weatherGlassPopoverHand',
+  ) as HTMLElement | null;
+  private readonly weatherGlassCaption = document.getElementById(
+    'weatherGlassCaption',
+  ) as HTMLElement | null;
   private readonly dayCycleToggle = document.getElementById('dayCycleToggle') as HTMLButtonElement;
   private readonly chimeGroup = document.getElementById('chimeGroup') as HTMLElement;
   private readonly resetJourneyBtn = document.getElementById(
     'resetJourneyBtn',
   ) as HTMLButtonElement;
-  private readonly mooringPill = document.getElementById('mooringPill') as HTMLButtonElement;
 
   private readonly statFrogs = document.getElementById('statFrogs') as HTMLElement;
   private readonly statFish = document.getElementById('statFish') as HTMLElement;
@@ -224,7 +359,17 @@ export class HudController {
   private dayCycleActive = false;
   private bannerTween: gsap.core.Tween | null = null;
   private latestSave: StillwaterSaveV1 | null = null;
+  private currentTools: UnlockedTools = {
+    waterBell: false,
+    wishLanterns: false,
+    journalCompass: false,
+    fixedSundials: false,
+    fixedWeatherVanes: false,
+    portableClock: false,
+    portableWeatherGlass: false,
+  };
   private mooredPier: MooringPierStatus | null = null;
+  private nearbyWorldInstrument: WorldInstrumentStatus | null = null;
   private selectedBottleIdx = 0;
   private chartParchmentMode = false;
   private audioOn = true;
@@ -235,6 +380,8 @@ export class HudController {
   private unlockRitualActive = false;
   private unlockPumpTimer = 0;
   private zoomWhisperTimer = 0;
+  private gentleWhisperTimer = 0;
+  private pierUnlockWhisperTimer = 0;
 
   constructor(private readonly cb: HudCallbacks) {
     this.journalUnreadPip.className = 'journal-unread-pip hidden';
@@ -243,6 +390,9 @@ export class HudController {
     this.detectPointerMode();
     this.chartMapImg.alt = m.journal_chart_alt();
     this.wireControls();
+    this.setTimeButton('dusk');
+    this.setWeatherButton('still');
+    this.syncUnlockedTools(this.currentTools, 0);
     this.syncInputCopy();
     this.syncHudTopInset();
   }
@@ -269,20 +419,25 @@ export class HudController {
         ? m.hud_first_hint_touch()
         : m.hud_first_hint_desktop();
     }
-    if (this.guideList) {
-      this.guideList.replaceChildren();
-      for (const entry of GUIDE_ENTRIES) {
-        const li = document.createElement('li');
-        const label = document.createElement('span');
-        label.textContent = entry.label();
-        const badge = document.createElement('em');
-        badge.textContent = this.isTouchDevice ? entry.touch() : entry.desktop();
-        li.append(label, badge);
-        this.guideList.appendChild(li);
-      }
-    }
-    this.syncMooringPillText();
+    this.renderGuideEntries();
+    this.syncMooringWhisperText();
+    this.syncWorldInstrumentWhisperText();
     this.syncMuteTipText();
+  }
+
+  private renderGuideEntries(): void {
+    if (!this.guideList) return;
+    this.guideList.replaceChildren();
+    for (const entry of GUIDE_ENTRIES) {
+      if (entry.requiresTool && !this.currentTools[entry.requiresTool]) continue;
+      const li = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = entry.label();
+      const badge = document.createElement('em');
+      badge.textContent = this.isTouchDevice ? entry.touch() : entry.desktop();
+      li.append(label, badge);
+      this.guideList.appendChild(li);
+    }
   }
 
   private formatMooringPierName(pier: MooringPierStatus): string {
@@ -291,12 +446,24 @@ export class HudController {
       : m.hud_pier_outpost({ biomeName: getBiomeName(pier.biomeId) });
   }
 
-  private syncMooringPillText(): void {
-    if (!this.mooredPier) return;
+  private syncMooringWhisperText(): void {
+    if (!this.mooredPier || !this.mooringWhisperText) return;
     const pierName = this.formatMooringPierName(this.mooredPier);
-    this.mooringPill.textContent = this.isTouchDevice
-      ? m.hud_mooring_pill_touch({ pierName })
-      : m.hud_mooring_pill_desktop({ pierName });
+    this.mooringWhisperText.textContent = this.isTouchDevice
+      ? m.hud_mooring_whisper_touch({ pierName })
+      : m.hud_mooring_whisper_desktop({ pierName });
+  }
+
+  private syncWorldInstrumentWhisperText(): void {
+    if (!this.nearbyWorldInstrument || !this.worldInstrumentWhisperText) return;
+    const isSundial = this.nearbyWorldInstrument.kind === 'sundial';
+    this.worldInstrumentWhisperText.textContent = isSundial
+      ? this.isTouchDevice
+        ? m.hud_sundial_whisper_touch()
+        : m.hud_sundial_whisper_desktop()
+      : this.isTouchDevice
+        ? m.hud_vane_whisper_touch()
+        : m.hud_vane_whisper_desktop();
   }
 
   private syncMuteTipText(): void {
@@ -368,9 +535,20 @@ export class HudController {
 
     window.addEventListener('resize', () => this.syncHudTopInset());
 
-    this.mooringPill.addEventListener('click', () => {
+    this.mooringWhisper?.addEventListener('click', () => {
       if (this.mooredPier) {
         this.toggleWardrobe();
+      }
+    });
+
+    this.worldInstrumentWhisper?.addEventListener('click', () => {
+      if (!this.nearbyWorldInstrument) return;
+      if (this.cb.onInteractWorldInstrument) {
+        this.cb.onInteractWorldInstrument();
+      } else if (this.nearbyWorldInstrument.kind === 'sundial') {
+        this.openLocalClockPopover();
+      } else {
+        this.openLocalWeatherPopover();
       }
     });
 
@@ -378,6 +556,7 @@ export class HudController {
     const panes: Record<string, HTMLElement | null> = {
       notes: document.getElementById('tabFieldNotes'),
       postcards: document.getElementById('tabPostcards'),
+      arts: document.getElementById('tabPondArts'),
       chart: document.getElementById('tabSanctuary'),
     };
     for (const tabBtn of journalTabs) {
@@ -426,36 +605,65 @@ export class HudController {
       this.cb.onReleaseWishLantern();
     });
 
-    this.dayCycleToggle.addEventListener('click', () => {
+    this.inkClockBtn?.addEventListener('click', () => {
+      this.toggleDialPopover('clock', false);
+    });
+    this.weatherGlassBtn?.addEventListener('click', () => {
+      this.toggleDialPopover('weather', false);
+    });
+
+    this.dayCycleToggle?.addEventListener('click', () => {
       this.dayCycleActive = !this.dayCycleActive;
       this.dayCycleToggle.classList.toggle('active', this.dayCycleActive);
       this.dayCycleToggle.setAttribute('aria-pressed', String(this.dayCycleActive));
       this.cb.onToggleDayCycle(this.dayCycleActive);
     });
 
-    const timeBtns = document.querySelectorAll<HTMLButtonElement>('#timeGroup .glyph-choice');
+    const selectTime = (time: TimeOfDay): void => {
+      this.setTimeButton(time);
+      this.dayCycleActive = false;
+      this.dayCycleToggle?.classList.remove('active');
+      this.dayCycleToggle?.setAttribute('aria-pressed', 'false');
+      this.cb.onToggleDayCycle(false);
+      this.cb.onChangeTime(time);
+    };
+
+    const selectWeather = (weather: WeatherMode): void => {
+      this.setWeatherButton(weather);
+      this.cb.onChangeWeather(weather);
+    };
+
+    const timeBtns = document.querySelectorAll<HTMLButtonElement>(
+      '#inkClockPopover .dial-quadrant',
+    );
     for (const btn of timeBtns) {
       btn.addEventListener('click', () => {
         const time = btn.dataset.time as TimeOfDay | undefined;
         if (!time) return;
-        this.setTimeButton(time);
-        this.dayCycleActive = false;
-        this.dayCycleToggle.classList.remove('active');
-        this.dayCycleToggle.setAttribute('aria-pressed', 'false');
-        this.cb.onToggleDayCycle(false);
-        this.cb.onChangeTime(time);
+        selectTime(time);
       });
     }
 
-    const weatherBtns = document.querySelectorAll<HTMLButtonElement>('#weatherGroup .glyph-choice');
+    const weatherBtns = document.querySelectorAll<HTMLButtonElement>(
+      '#weatherGlassPopover .dial-quadrant',
+    );
     for (const btn of weatherBtns) {
       btn.addEventListener('click', () => {
         const weather = btn.dataset.weather as WeatherMode | undefined;
         if (!weather) return;
-        for (const other of weatherBtns) other.classList.remove('active');
-        btn.classList.add('active');
-        this.cb.onChangeWeather(weather);
+        selectWeather(weather);
       });
+    }
+
+    if (this.inkClockDialFace && this.inkClockPopoverHand) {
+      this.wireDialDrag(this.inkClockDialFace, this.inkClockPopoverHand, (deg) =>
+        selectTime(degToTime(deg)),
+      );
+    }
+    if (this.weatherGlassDialFace && this.weatherGlassPopoverHand) {
+      this.wireDialDrag(this.weatherGlassDialFace, this.weatherGlassPopoverHand, (deg) =>
+        selectWeather(degToWeather(deg)),
+      );
     }
 
     const paceBtns = document.querySelectorAll<HTMLButtonElement>('#diurnalPaceGroup .pace-btn');
@@ -536,6 +744,70 @@ export class HudController {
     });
   }
 
+  private wireDialDrag(face: HTMLElement, hand: HTMLElement, onSnap: (deg: number) => void): void {
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    let lastDeg = 0;
+
+    face.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      lastDeg = pointerToClockDeg(e.clientX, e.clientY, face);
+      face.setPointerCapture(e.pointerId);
+    });
+    face.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
+      moved = true;
+      hand.classList.add('is-dragging');
+      lastDeg = pointerToClockDeg(e.clientX, e.clientY, face);
+      hand.style.transform = `rotate(${lastDeg.toFixed(1)}deg)`;
+    });
+    const finish = (): void => {
+      if (!dragging) return;
+      dragging = false;
+      hand.classList.remove('is-dragging');
+      if (moved) {
+        onSnap(lastDeg);
+      }
+    };
+    face.addEventListener('pointerup', finish);
+    face.addEventListener('pointercancel', finish);
+  }
+
+  private toggleDialPopover(which: 'clock' | 'weather', local: boolean): void {
+    const target = which === 'clock' ? this.inkClockPopover : this.weatherGlassPopover;
+    const targetBtn = which === 'clock' ? this.inkClockBtn : this.weatherGlassBtn;
+    if (!target) return;
+    const willOpen = !target.classList.contains('open');
+    this.closeDrawers();
+    if (!willOpen) return;
+    target.classList.toggle('is-local', local);
+    target.classList.add('open');
+    target.setAttribute('aria-hidden', 'false');
+    targetBtn?.setAttribute('aria-expanded', 'true');
+    if (this.nearbyWorldInstrument && local) {
+      this.worldInstrumentWhisper?.setAttribute('aria-expanded', 'true');
+    }
+    gsap.fromTo(
+      target,
+      { opacity: 0, scale: 0.94 },
+      { opacity: 1, scale: 1, duration: 0.22, ease: 'power2.out', clearProps: 'transform,opacity' },
+    );
+  }
+
+  public openLocalClockPopover(): void {
+    this.toggleDialPopover('clock', true);
+  }
+
+  public openLocalWeatherPopover(): void {
+    this.toggleDialPopover('weather', true);
+  }
+
   public setAutoDriftActive(active: boolean): void {
     this.autoDriftBtn.classList.toggle('active', active);
     this.autoDriftBtn.setAttribute('aria-pressed', String(active));
@@ -549,10 +821,42 @@ export class HudController {
   }
 
   public setTimeButton(time: TimeOfDay): void {
-    const timeBtns = document.querySelectorAll<HTMLButtonElement>('#timeGroup .glyph-choice');
-    for (const b of timeBtns) {
-      b.classList.toggle('active', b.dataset.time === time);
+    const angle = TIME_ANGLES[time] ?? 135;
+    if (this.inkClockHand) {
+      this.inkClockHand.style.transform = `rotate(${angle}deg)`;
     }
+    if (this.inkClockPopoverHand) {
+      this.inkClockPopoverHand.style.transform = `rotate(${angle}deg)`;
+    }
+    if (this.inkClockCaption) {
+      this.inkClockCaption.textContent = getTimeLabel(time);
+    }
+  }
+
+  public setWeatherButton(weather: WeatherMode): void {
+    const angle = WEATHER_ANGLES[weather] ?? 315;
+    if (this.weatherGlassHand) {
+      this.weatherGlassHand.style.transform = `rotate(${angle}deg)`;
+    }
+    if (this.weatherGlassPopoverHand) {
+      this.weatherGlassPopoverHand.style.transform = `rotate(${angle}deg)`;
+    }
+    if (this.weatherGlassCaption) {
+      this.weatherGlassCaption.textContent = getWeatherLabel(weather);
+    }
+  }
+
+  public syncUnlockedTools(tools: UnlockedTools, carriedLanterns: number): void {
+    this.currentTools = { ...tools };
+    this.btnChime.classList.toggle('hidden', !tools.waterBell);
+    this.chimeSettingGroup?.classList.toggle('hidden', !tools.waterBell);
+    this.btnWishLantern.classList.toggle('hidden', !tools.wishLanterns);
+    this.btnWishLantern.classList.toggle('is-empty', tools.wishLanterns && carriedLanterns <= 0);
+    this.journalBtn.classList.toggle('hidden', !tools.journalCompass);
+    this.compassWrap.classList.toggle('hidden', !tools.journalCompass);
+    this.inkClockWrap?.classList.toggle('hidden', !tools.portableClock);
+    this.weatherGlassWrap?.classList.toggle('hidden', !tools.portableWeatherGlass);
+    this.renderGuideEntries();
   }
 
   public updateBiomeLabel(name: string): void {
@@ -563,18 +867,33 @@ export class HudController {
   public setMooringStatus(pier: MooringPierStatus | null): void {
     this.mooredPier = pier;
     if (pier) {
-      this.syncMooringPillText();
-      this.mooringPill.classList.remove('hidden');
+      this.syncMooringWhisperText();
+      this.mooringWhisper?.classList.remove('hidden');
     } else {
-      this.mooringPill.textContent = '';
-      this.mooringPill.classList.add('hidden');
+      if (this.mooringWhisperText) this.mooringWhisperText.textContent = '';
+      this.mooringWhisper?.classList.add('hidden');
       this.closeWardrobe();
     }
     this.syncHudTopInset();
   }
 
+  public setWorldInstrumentStatus(inst: WorldInstrumentStatus | null): void {
+    this.nearbyWorldInstrument = inst;
+    if (inst) {
+      this.syncWorldInstrumentWhisperText();
+      this.worldInstrumentWhisper?.classList.remove('hidden');
+    } else {
+      if (this.worldInstrumentWhisperText) this.worldInstrumentWhisperText.textContent = '';
+      this.worldInstrumentWhisper?.classList.add('hidden');
+      this.worldInstrumentWhisper?.setAttribute('aria-expanded', 'false');
+    }
+  }
+
   public syncSaveView(save: StillwaterSaveV1): void {
     this.latestSave = save;
+    this.syncUnlockedTools(save.tools, save.carriedWishLanterns);
+    this.setTimeButton(save.currentTime);
+    this.setWeatherButton(save.currentWeather);
     this.renderChimeSelector(save);
     this.renderWardrobe(save);
     this.renderJournal(save);
@@ -586,6 +905,21 @@ export class HudController {
     this.compassNeedle.style.filter = active
       ? `drop-shadow(0 0 ${(4 + intensity * 7).toFixed(1)}px rgba(242, 194, 124, ${(0.55 + intensity * 0.45).toFixed(2)}))`
       : '';
+  }
+
+  public setCompassTarget(bearingRad: number | null, alignmentIntensity: number): void {
+    this.setCompassGlint(alignmentIntensity);
+    if (!this.compassClueStar) return;
+    if (bearingRad === null || !Number.isFinite(bearingRad)) {
+      this.compassClueStar.classList.add('hidden');
+      this.compassClueStar.classList.remove('aligned');
+      return;
+    }
+    const sx = Math.cos(bearingRad) * COMPASS_STAR_RADIUS_PX;
+    const sy = Math.sin(bearingRad) * COMPASS_STAR_RADIUS_PX;
+    this.compassClueStar.classList.remove('hidden');
+    this.compassClueStar.classList.toggle('aligned', alignmentIntensity > 0.05);
+    this.compassClueStar.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
   }
 
   private renderChimeSelector(save: StillwaterSaveV1): void {
@@ -636,7 +970,7 @@ export class HudController {
     this.wardrobePierName.textContent = this.formatMooringPierName(this.mooredPier);
     if (this.latestSave) this.renderWardrobe(this.latestSave);
     this.wardrobeDrawer.classList.add('open');
-    this.mooringPill.setAttribute('aria-expanded', 'true');
+    this.mooringWhisper?.setAttribute('aria-expanded', 'true');
     gsap.fromTo(
       this.wardrobeDrawer,
       { opacity: 0, y: -6 },
@@ -646,14 +980,11 @@ export class HudController {
 
   public closeWardrobe(): void {
     this.wardrobeDrawer.classList.remove('open');
-    this.mooringPill.setAttribute('aria-expanded', 'false');
+    this.mooringWhisper?.setAttribute('aria-expanded', 'false');
     this.cb.onClearPreviewCosmetics?.();
   }
 
-  private getBottleLetterPaper(
-    biomeId: BiomeId,
-    time: TimeOfDay,
-  ): { asset: string; ink: string } {
+  private getBottleLetterPaper(biomeId: BiomeId, time: TimeOfDay): { asset: string; ink: string } {
     if (time === 'dawn') {
       return { asset: '/assets/postcards/02_dawn_blush.png', ink: '#1E242B' };
     }
@@ -833,7 +1164,9 @@ export class HudController {
       this.wardrobeDrawer.classList.contains('open') ||
       this.journalDrawer.classList.contains('open') ||
       this.bottleLetterBackdrop.classList.contains('is-open') ||
-      this.bottleLetterBackdrop.classList.contains('is-closing')
+      this.bottleLetterBackdrop.classList.contains('is-closing') ||
+      Boolean(this.inkClockPopover?.classList.contains('open')) ||
+      Boolean(this.weatherGlassPopover?.classList.contains('open'))
     );
   }
 
@@ -1080,45 +1413,92 @@ export class HudController {
       this.journalTallyBar.appendChild(span);
     }
 
-    // Tab 2: Drift-Bottle Postcards & Stamps (10 entries)
+    // Tab 2: Drift-Bottle Postcards & Stamps grouped into 4 Arc bands with 3-state progression
     this.journalStampsGrid.replaceChildren();
-    DRIFT_BOTTLE_CATALOG.forEach((bottle, idx) => {
-      const found =
-        save.bottlesFound.includes(bottle.id) || save.bottlesCompleted.includes(bottle.id);
-      const isTracked =
-        save.activeBottleId === bottle.id && !save.bottlesCompleted.includes(bottle.id);
-      const bottleCopy = getBottleCopy(bottle.id);
-      const bottleBiomeName = getBiomeName(bottle.biomeId);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = idx === this.selectedBottleIdx ? 'stamp-btn active' : 'stamp-btn';
-      if (isTracked) btn.classList.add('tracked');
+    for (const arcId of ARC_ORDER) {
+      const arcCopy = getArcCopy(arcId);
+      const band = document.createElement('div');
+      band.className = 'stamp-arc-band';
 
-      const img = document.createElement('img');
-      img.className = found ? 'stamp-img' : 'stamp-img locked';
-      img.src = bottle.stampImage;
-      img.alt = bottleCopy.stampName;
-      img.loading = 'lazy';
+      const header = document.createElement('div');
+      header.className = 'stamp-arc-header';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'stamp-arc-title';
+      titleEl.textContent = arcCopy.title;
+      const voiceEl = document.createElement('span');
+      voiceEl.className = 'stamp-arc-voice';
+      voiceEl.textContent = arcCopy.voice;
+      header.append(titleEl, voiceEl);
+      band.appendChild(header);
 
-      const lbl = document.createElement('span');
-      lbl.className = 'stamp-label';
-      lbl.textContent = found
-        ? bottleCopy.title
-        : m.journal_stamp_locked_label({ number: bottle.number, biomeName: bottleBiomeName });
+      const row = document.createElement('div');
+      row.className = arcId === 'finale' ? 'stamp-arc-row stamp-arc-finale' : 'stamp-arc-row';
 
-      btn.append(img, lbl);
-      btn.addEventListener('click', () => {
-        this.selectedBottleIdx = idx;
-        this.renderJournal(save);
-      });
-      this.journalStampsGrid.appendChild(btn);
-    });
+      for (const bottleId of ARC_BOTTLE_IDS[arcId]) {
+        const idx = DRIFT_BOTTLE_CATALOG.findIndex((b) => b.id === bottleId);
+        const bottle = DRIFT_BOTTLE_CATALOG[idx];
+        if (!bottle) continue;
+        const completed = save.bottlesCompleted.includes(bottle.id);
+        const found = completed || save.bottlesFound.includes(bottle.id);
+        const stateClass = completed
+          ? 'state-sealed'
+          : found
+            ? 'state-unsealed'
+            : 'state-undiscovered';
+        const isTracked = save.activeBottleId === bottle.id && !completed;
+        const bottleCopy = getBottleCopy(bottle.id);
+        const bottleBiomeName = getBiomeName(bottle.biomeId);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `stamp-btn ${stateClass}`;
+        if (idx === this.selectedBottleIdx) btn.classList.add('active');
+        if (isTracked) btn.classList.add('tracked');
+
+        const img = document.createElement('img');
+        img.className = `stamp-img ${stateClass}`;
+        img.src = bottle.stampImage;
+        img.alt = bottleCopy.stampName;
+        img.loading = 'lazy';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'stamp-label';
+        lbl.textContent = found
+          ? bottleCopy.title
+          : m.journal_stamp_locked_label({ number: bottle.number, biomeName: bottleBiomeName });
+
+        btn.append(img, lbl);
+        if (completed) {
+          const pill = document.createElement('span');
+          pill.className = 'stamp-status-pill is-sealed';
+          pill.textContent = m.stamp_status_sealed();
+          btn.appendChild(pill);
+        } else if (found) {
+          const pill = document.createElement('span');
+          pill.className = 'stamp-status-pill is-unsealed';
+          pill.textContent = m.stamp_status_unsealed();
+          btn.appendChild(pill);
+        }
+
+        btn.addEventListener('click', () => {
+          this.selectedBottleIdx = idx;
+          this.renderJournal(save);
+        });
+        row.appendChild(btn);
+      }
+
+      band.appendChild(row);
+      this.journalStampsGrid.appendChild(band);
+    }
 
     const activeBottle = DRIFT_BOTTLE_CATALOG[this.selectedBottleIdx] ?? DRIFT_BOTTLE_CATALOG[0];
-    const activeFound =
-      save.bottlesFound.includes(activeBottle.id) ||
-      save.bottlesCompleted.includes(activeBottle.id);
     const activeCompleted = save.bottlesCompleted.includes(activeBottle.id);
+    const activeFound = activeCompleted || save.bottlesFound.includes(activeBottle.id);
+    const activeStateClass = activeCompleted
+      ? 'state-sealed'
+      : activeFound
+        ? 'state-unsealed'
+        : 'state-undiscovered';
     const activeCopy = getBottleCopy(activeBottle.id);
     const activeBiomeName = getBiomeName(activeBottle.biomeId);
 
@@ -1129,9 +1509,7 @@ export class HudController {
       : 'none';
 
     const stampPreview = document.createElement('img');
-    stampPreview.className = activeFound
-      ? 'postcard-stamp-preview'
-      : 'postcard-stamp-preview locked';
+    stampPreview.className = `postcard-stamp-preview ${activeStateClass}`;
     stampPreview.src = activeBottle.stampImage;
     stampPreview.alt = activeCopy.stampName;
 
@@ -1139,11 +1517,16 @@ export class HudController {
     copy.className = 'postcard-copy';
     const pTitle = document.createElement('div');
     pTitle.className = 'postcard-title';
-    pTitle.textContent = m.journal_postcard_title({
-      number: activeBottle.number,
-      title: activeCopy.title,
-      biomeName: activeBiomeName,
-    });
+    pTitle.textContent = activeFound
+      ? m.journal_postcard_title({
+          number: activeBottle.number,
+          title: activeCopy.title,
+          biomeName: activeBiomeName,
+        })
+      : m.journal_stamp_locked_label({
+          number: activeBottle.number,
+          biomeName: activeBiomeName,
+        });
 
     const pQuote = document.createElement('div');
     pQuote.className = 'postcard-quote';
@@ -1151,16 +1534,17 @@ export class HudController {
       ? m.journal_postcard_quote({ quote: activeCopy.quote })
       : m.journal_postcard_locked_quote({ biomeName: activeBiomeName });
 
-    const pHint = document.createElement('div');
-    pHint.className = 'postcard-hint';
-    pHint.textContent = activeCompleted
-      ? m.journal_postcard_stamp_earned({ stampName: activeCopy.stampName })
-      : activeFound
-        ? activeCopy.hint
-        : m.journal_postcard_explore_hint();
-
-    copy.append(pTitle, pQuote, pHint);
-    if (activeFound && !activeCompleted) {
+    copy.append(pTitle, pQuote);
+    if (activeCompleted) {
+      const pHint = document.createElement('div');
+      pHint.className = 'postcard-hint';
+      pHint.textContent = m.journal_postcard_stamp_earned({ stampName: activeCopy.stampName });
+      copy.appendChild(pHint);
+    } else if (activeFound) {
+      const pHint = document.createElement('div');
+      pHint.className = 'postcard-hint';
+      pHint.textContent = activeCopy.hint;
+      copy.appendChild(pHint);
       const isTracked = save.activeBottleId === activeBottle.id;
       const trackBtn = document.createElement('button');
       trackBtn.type = 'button';
@@ -1172,6 +1556,44 @@ export class HudController {
       copy.appendChild(trackBtn);
     }
     this.postcardDetail.append(copy, stampPreview);
+
+    // Tab 3: Pond Arts (5 gold-leaf watercolor seals)
+    if (this.journalPondArtsGrid) {
+      this.journalPondArtsGrid.replaceChildren();
+      const totalWildLotuses = getWaterChunks('lotus_basin').length;
+      for (const art of POND_ARTS_CATALOG) {
+        const discovered = save.completedRituals.includes(art.id);
+        const artCopy = getPondArtCopy(art.id);
+        const card = document.createElement('article');
+        card.className = discovered ? 'pond-art-card discovered' : 'pond-art-card';
+
+        const seal = document.createElement('img');
+        seal.className = 'pond-art-seal';
+        seal.src = art.image;
+        seal.alt = artCopy.title;
+        seal.loading = 'lazy';
+
+        const title = document.createElement('div');
+        title.className = 'pond-art-title';
+        title.textContent = artCopy.title;
+
+        const note = document.createElement('div');
+        note.className = 'pond-art-note';
+        note.textContent = discovered ? artCopy.note : m.pond_art_undiscovered();
+
+        card.append(seal, title, note);
+        if (art.id === 'lotus_awakening' && totalWildLotuses > 0) {
+          const prog = document.createElement('div');
+          prog.className = 'pond-art-progress';
+          prog.textContent = m.pond_art_lotus_progress({
+            count: formatNumber(save.bloomedLotusAltars.length),
+            total: formatNumber(totalWildLotuses),
+          });
+          card.appendChild(prog);
+        }
+        this.journalPondArtsGrid.appendChild(card);
+      }
+    }
 
     // Tab 3: Accurate Fog-of-War Dead-Reckoning Sanctuary Chart (SVG cartography)
     this.sanctuaryMapOverlay.replaceChildren();
@@ -1384,13 +1806,20 @@ export class HudController {
     this.wardrobeDrawer.classList.remove('open');
     this.journalBackdrop?.classList.remove('open');
     this.journalDrawer.classList.remove('open');
+    this.inkClockPopover?.classList.remove('open', 'is-local');
+    this.weatherGlassPopover?.classList.remove('open', 'is-local');
+    this.inkClockPopover?.setAttribute('aria-hidden', 'true');
+    this.weatherGlassPopover?.setAttribute('aria-hidden', 'true');
     this.settingsBtn.classList.remove('active');
     this.helpBtn.classList.remove('active');
     this.journalBtn.classList.remove('active');
     this.settingsBtn.setAttribute('aria-expanded', 'false');
     this.helpBtn.setAttribute('aria-expanded', 'false');
     this.journalBtn.setAttribute('aria-expanded', 'false');
-    this.mooringPill.setAttribute('aria-expanded', 'false');
+    this.inkClockBtn?.setAttribute('aria-expanded', 'false');
+    this.weatherGlassBtn?.setAttribute('aria-expanded', 'false');
+    this.mooringWhisper?.setAttribute('aria-expanded', 'false');
+    this.worldInstrumentWhisper?.setAttribute('aria-expanded', 'false');
     this.cb.onClearPreviewCosmetics?.();
     this.scheduleUnlockRitualPump();
   }
@@ -1412,6 +1841,39 @@ export class HudController {
     this.zoomWhisperTimer = window.setTimeout(() => {
       this.zoomWhisper?.classList.remove('visible');
     }, 1150);
+  }
+
+  private showGentleWhisper(text: string, durationMs = 3600): void {
+    if (!this.gentleWhisper) return;
+    this.gentleWhisper.textContent = text;
+    this.gentleWhisper.classList.add('visible');
+    window.clearTimeout(this.gentleWhisperTimer);
+    this.gentleWhisperTimer = window.setTimeout(() => {
+      this.gentleWhisper?.classList.remove('visible');
+    }, durationMs);
+  }
+
+  /** Quiet 3.2s bottom whisper for cosmetic unlocks — never pulses journalUnreadPip. */
+  public showCosmeticPierWhisper(itemName: string): void {
+    if (!this.pierUnlockWhisper || !this.pierUnlockWhisperText) return;
+    this.pierUnlockWhisperText.textContent = m.hud_pier_waiting({ name: itemName });
+    this.pierUnlockWhisper.classList.add('visible');
+    window.clearTimeout(this.pierUnlockWhisperTimer);
+    this.pierUnlockWhisperTimer = window.setTimeout(() => {
+      this.pierUnlockWhisper?.classList.remove('visible');
+    }, 3200);
+  }
+
+  public showPondArtDiscovery(title: string): void {
+    this.showGentleWhisper(title, 3800);
+  }
+
+  public showPhenomenonNote(title: string): void {
+    this.showGentleWhisper(title, 3400);
+  }
+
+  public showToolUnlockWhisper(text: string): void {
+    this.showGentleWhisper(text, 4000);
   }
 
   public dismissFirstHint(): void {
