@@ -14,7 +14,7 @@ import {
 } from './scenarios';
 import { TIME_ORDER, type TimeOfDay, type WeatherMode } from './theme';
 
-const WEATHERS: WeatherMode[] = ['calm', 'rain', 'fireflies'];
+const WEATHERS: WeatherMode[] = ['still', 'breeze', 'mist', 'rain'];
 
 describe('Scenarios & Living World Matrix', () => {
   it('exports DIURNAL_INTERVALS with swift, standard, and deep intervals', () => {
@@ -38,12 +38,12 @@ describe('Scenarios & Living World Matrix', () => {
   it('evaluates Global Phenomenon eligibility predicates accurately across all time/weather pairs', () => {
     const director = new ScenarioDirector();
     const expectedMap: Record<GlobalPhenomenonId, (t: TimeOfDay, w: WeatherMode) => boolean> = {
-      firefly_drift: (_t, w) => w === 'fireflies',
-      morning_chorus: (t, w) => t === 'dawn' && w === 'calm',
-      lantern_tide: (t, w) => t === 'dusk' && w === 'calm',
+      breeze_reeds: (_t, w) => w === 'breeze',
+      morning_chorus: (t, w) => t === 'dawn' && w === 'still',
+      lantern_tide: (t, w) => t === 'dusk' && w === 'still',
       raindrop_sanctuary: (_t, w) => w === 'rain',
-      starlight_mirror: (t, w) => t === 'midnight' && w === 'calm',
-      silver_mist_veil: (t, w) => t === 'dawn' && w === 'rain',
+      starlight_mirror: (t, w) => t === 'midnight' && w === 'still',
+      silver_mist_veil: (_t, w) => w === 'mist',
     };
 
     for (const time of TIME_ORDER) {
@@ -65,11 +65,11 @@ describe('Scenarios & Living World Matrix', () => {
     > = {
       whispering_reeds: {
         id: 'reed_pipe_breeze',
-        match: (t) => t === 'dawn' || t === 'dusk',
+        match: (t, w) => t === 'dawn' || t === 'dusk' || w === 'breeze',
       },
       lantern_cove: {
         id: 'echoing_ring',
-        match: (t, w) => t === 'midnight' || w === 'fireflies',
+        match: (t, w) => t === 'midnight' || w === 'mist',
       },
       mossy_shallows: {
         id: 'stepping_stone_congregation',
@@ -81,7 +81,7 @@ describe('Scenarios & Living World Matrix', () => {
       },
       lotus_basin: {
         id: 'the_unfurling',
-        match: (t, w) => t === 'dawn' || w === 'fireflies',
+        match: (t, w) => t === 'dawn' || w === 'mist',
       },
       silver_bend: {
         id: 'silver_run',
@@ -89,19 +89,19 @@ describe('Scenarios & Living World Matrix', () => {
       },
       quiet_marsh: {
         id: 'patient_heron',
-        match: (t, w) => t === 'dawn' || w === 'calm',
+        match: (t, w) => t === 'dawn' || w === 'still',
       },
       dragonfly_reach: {
         id: 'iridescent_halo',
-        match: (t, w) => t === 'jade' || w === 'calm',
+        match: (t, w) => t === 'jade' || w === 'still',
       },
       moonlit_inlet: {
         id: 'tidal_resonance',
-        match: (t, w) => t === 'midnight' || w === 'calm',
+        match: (t, w) => t === 'midnight' || w === 'still',
       },
       cattail_hollow: {
         id: 'seed_fluff_drift',
-        match: (t, w) => t === 'dusk' || w === 'fireflies',
+        match: (t, w) => t === 'dusk' || w === 'breeze',
       },
     };
 
@@ -133,7 +133,7 @@ describe('Scenarios & Living World Matrix', () => {
 
       const input = {
         time: 'jade' as TimeOfDay,
-        weather: 'calm' as WeatherMode,
+        weather: 'still' as WeatherMode,
         biomeId: 'dragonfly_reach' as BiomeId,
         speed: 15,
         motorActive: false,
@@ -202,16 +202,16 @@ describe('Scenarios & Living World Matrix', () => {
         onPhenomenonWitnessed: (id) => witnessed.push(id),
       });
 
-      // Dawn + Calm in Quiet Marsh -> both 'patient_heron' (resonant) and 'morning_chorus' are eligible
+      // Dawn + Still in Quiet Marsh -> both 'patient_heron' (resonant) and 'morning_chorus' are eligible
       const input = {
         time: 'dawn' as TimeOfDay,
-        weather: 'calm' as WeatherMode,
+        weather: 'still' as WeatherMode,
         biomeId: 'quiet_marsh' as BiomeId,
         speed: 12,
         motorActive: false,
       };
 
-      const initialScores = director.scoreCandidates('dawn', 'calm', 'quiet_marsh');
+      const initialScores = director.scoreCandidates('dawn', 'still', 'quiet_marsh');
       expect(initialScores).toHaveLength(2);
       expect(initialScores.every((c) => c.resonant)).toBe(true);
 
@@ -240,10 +240,49 @@ describe('Scenarios & Living World Matrix', () => {
       expect(witnessed).toContain('morning_chorus');
     });
 
+    it('witnesses breeze_reeds and silver_mist_veil passively on spotlight completion', () => {
+      const witnessed: GlobalPhenomenonId[] = [];
+      const breezeDirector = new ScenarioDirector({
+        primingDurationSec: 1,
+        activeDurationSec: 2,
+        onPhenomenonWitnessed: (id) => witnessed.push(id),
+      });
+      const breezeInput = {
+        time: 'jade' as TimeOfDay,
+        weather: 'breeze' as WeatherMode,
+        biomeId: 'lantern_cove' as BiomeId,
+        speed: 12,
+        motorActive: false,
+      };
+      breezeDirector.tick(0.5, breezeInput);
+      expect(breezeDirector.getActiveSpotlight()?.id).toBe('breeze_reeds');
+      breezeDirector.tick(1, breezeInput);
+      breezeDirector.tick(2, breezeInput);
+      expect(witnessed).toContain('breeze_reeds');
+
+      const mistDirector = new ScenarioDirector({
+        primingDurationSec: 1,
+        activeDurationSec: 2,
+        onPhenomenonWitnessed: (id) => witnessed.push(id),
+      });
+      const mistInput = {
+        time: 'jade' as TimeOfDay,
+        weather: 'mist' as WeatherMode,
+        biomeId: 'mossy_shallows' as BiomeId,
+        speed: 12,
+        motorActive: false,
+      };
+      mistDirector.tick(0.5, mistInput);
+      expect(mistDirector.getActiveSpotlight()?.id).toBe('silver_mist_veil');
+      mistDirector.tick(1, mistInput);
+      mistDirector.tick(2, mistInput);
+      expect(witnessed).toContain('silver_mist_veil');
+    });
+
     it('ranks resonant biome moments above non-resonant ones', () => {
       const director = new ScenarioDirector();
       const resonant = director.scoreCandidates('dusk', 'rain', 'willow_drift');
-      const nonResonant = director.scoreCandidates('jade', 'calm', 'willow_drift');
+      const nonResonant = director.scoreCandidates('jade', 'still', 'willow_drift');
       expect(resonant[0].id).toBe('curtain_of_leaves');
       expect(resonant[0].resonant).toBe(true);
       expect(nonResonant[0].id).toBe('curtain_of_leaves');
@@ -256,13 +295,16 @@ describe('Scenarios & Living World Matrix', () => {
     it('computes base time, weather, and biome modifiers accurately', () => {
       const director = new ScenarioDirector();
 
-      expect(director.getLensModifiers('jade', 'calm', 'lantern_cove')).toEqual({
+      expect(director.getLensModifiers('jade', 'still', 'lantern_cove')).toEqual({
         lanternRadiusMul: 1.0,
         fishVisibilityMul: 1.3,
         fishBreachFreqMul: 1.0,
         chimeEchoRangeMul: 1.0,
         willowRainBaffle: false,
-        fireflyGuideActive: false,
+        jadeClarity: 1.0,
+        breezeActive: false,
+        mistActive: false,
+        fireflyAmbientActive: false,
       });
 
       expect(director.getLensModifiers('midnight', 'rain', 'willow_drift')).toEqual({
@@ -271,27 +313,43 @@ describe('Scenarios & Living World Matrix', () => {
         fishBreachFreqMul: 1.6,
         chimeEchoRangeMul: 1.4,
         willowRainBaffle: true,
-        fireflyGuideActive: false,
+        jadeClarity: 0.15,
+        breezeActive: false,
+        mistActive: false,
+        fireflyAmbientActive: true,
       });
 
-      expect(director.getLensModifiers('dusk', 'fireflies', 'cattail_hollow')).toEqual({
+      expect(director.getLensModifiers('dusk', 'breeze', 'cattail_hollow')).toEqual({
         lanternRadiusMul: 1.0,
         fishVisibilityMul: 1.0,
         fishBreachFreqMul: 1.0,
         chimeEchoRangeMul: 1.0,
         willowRainBaffle: false,
-        fireflyGuideActive: true,
+        jadeClarity: 0.15,
+        breezeActive: true,
+        mistActive: false,
+        fireflyAmbientActive: true,
+      });
+
+      expect(director.getLensModifiers('dawn', 'mist', 'lotus_basin')).toEqual({
+        lanternRadiusMul: 1.0,
+        fishVisibilityMul: 1.0,
+        fishBreachFreqMul: 1.0,
+        chimeEchoRangeMul: 1.2,
+        willowRainBaffle: false,
+        jadeClarity: 0.15,
+        breezeActive: false,
+        mistActive: true,
+        fireflyAmbientActive: false,
       });
     });
 
-    it('elevates modifiers when raindrop_sanctuary, tidal_resonance, or firefly_drift is ACTIVE', () => {
+    it('elevates modifiers when raindrop_sanctuary or tidal_resonance is ACTIVE', () => {
       // 1. Active raindrop_sanctuary -> fishBreachFreqMul = 2.0
       const rainDirector = new ScenarioDirector({
         primingDurationSec: 1,
         activeDurationSec: 5,
       });
-      // In willow_drift at jade + rain, raindrop_sanctuary and curtain_of_leaves compete;
-      // use a biome without rain resonance (lantern_cove) so raindrop_sanctuary wins immediately.
       const rainInput = {
         time: 'jade' as TimeOfDay,
         weather: 'rain' as WeatherMode,
@@ -316,42 +374,22 @@ describe('Scenarios & Living World Matrix', () => {
       });
       const tidalInput = {
         time: 'midnight' as TimeOfDay,
-        weather: 'fireflies' as WeatherMode,
+        weather: 'mist' as WeatherMode,
         biomeId: 'moonlit_inlet' as BiomeId,
         speed: 12,
         motorActive: false,
       };
-      // In moonlit_inlet at midnight+fireflies: tidal_resonance has +0.6 resonance, firefly_drift has +0.4
       tidalDirector.tick(0.5, tidalInput); // PRIMING tidal_resonance
       expect(tidalDirector.getActiveSpotlight()?.id).toBe('tidal_resonance');
       tidalDirector.tick(1, tidalInput); // ACTIVE tidal_resonance
       expect(
-        tidalDirector.getLensModifiers('midnight', 'fireflies', 'moonlit_inlet').chimeEchoRangeMul,
+        tidalDirector.getLensModifiers('midnight', 'mist', 'moonlit_inlet').chimeEchoRangeMul,
       ).toBe(2.0);
-
-      // 3. Active firefly_drift -> fireflyGuideActive = true even if weather switches to calm
-      const fireflyDirector = new ScenarioDirector({
-        primingDurationSec: 1,
-        activeDurationSec: 5,
-      });
-      const fireflyInput = {
-        time: 'jade' as TimeOfDay,
-        weather: 'fireflies' as WeatherMode,
-        biomeId: 'whispering_reeds' as BiomeId,
-        speed: 12,
-        motorActive: false,
-      };
-      fireflyDirector.tick(0.5, fireflyInput); // PRIMING firefly_drift
-      expect(fireflyDirector.getActiveSpotlight()?.id).toBe('firefly_drift');
-      fireflyDirector.tick(1, fireflyInput); // ACTIVE firefly_drift
-      expect(
-        fireflyDirector.getLensModifiers('jade', 'calm', 'whispering_reeds').fireflyGuideActive,
-      ).toBe(true);
     });
   });
 
   describe('Stillness Encounters & Action Witnessing', () => {
-    it('triggers after 8.0s continuous stillness in Calm/Fireflies and 12.0s in Rain', () => {
+    it('triggers after 8.0s continuous stillness in Still/Breeze/Mist and 12.0s in Rain', () => {
       const encounters: Array<{ encounter: StillnessEncounterType; biomeId: BiomeId }> = [];
       const resets: Array<{ encounter: StillnessEncounterType; biomeId: BiomeId }> = [];
       const witnessed: GlobalPhenomenonId[] = [];
@@ -363,9 +401,9 @@ describe('Scenarios & Living World Matrix', () => {
         onPhenomenonWitnessed: (id) => witnessed.push(id),
       });
 
-      const calmStill = {
+      const stillInput = {
         time: 'dawn' as TimeOfDay,
-        weather: 'calm' as WeatherMode,
+        weather: 'still' as WeatherMode,
         biomeId: 'dragonfly_reach' as BiomeId,
         speed: 4,
         motorActive: false,
@@ -373,25 +411,25 @@ describe('Scenarios & Living World Matrix', () => {
       };
 
       // 7.5s is not enough
-      director.tick(7.5, calmStill);
+      director.tick(7.5, stillInput);
       expect(encounters).toHaveLength(0);
 
-      // +0.5s reaches 8.0s -> triggers resting_dragonfly and morning_chorus (dawn+calm)
-      director.tick(0.5, calmStill);
+      // +0.5s reaches 8.0s -> triggers resting_dragonfly and morning_chorus (dawn+still)
+      director.tick(0.5, stillInput);
       expect(encounters).toEqual([{ encounter: 'resting_dragonfly', biomeId: 'dragonfly_reach' }]);
       expect(witnessed).toContain('morning_chorus');
       expect(director.getStillnessCooldown()).toBe(45);
 
       // Moving resets active encounter and resets cooldown to 45s
-      director.tick(5, calmStill); // cooldown at 40s
+      director.tick(5, stillInput); // cooldown at 40s
       expect(director.getStillnessCooldown()).toBe(40);
-      director.tick(0.5, { ...calmStill, speed: 12 });
+      director.tick(0.5, { ...stillInput, speed: 12 });
       expect(resets).toEqual([{ encounter: 'resting_dragonfly', biomeId: 'dragonfly_reach' }]);
       expect(director.getActiveStillnessEncounter()).toBeNull();
       expect(director.getStillnessCooldown()).toBe(45);
 
       // Wait out 45s cooldown while sailing
-      director.tick(45, { ...calmStill, speed: 15 });
+      director.tick(45, { ...stillInput, speed: 15 });
       expect(director.getStillnessCooldown()).toBe(0);
 
       // Rain requires 12.0s continuous stillness
@@ -409,7 +447,18 @@ describe('Scenarios & Living World Matrix', () => {
       expect(encounters).toHaveLength(2);
       expect(encounters[1]).toEqual({ encounter: 'golden_koi', biomeId: 'silver_bend' });
       expect(witnessed).toContain('raindrop_sanctuary');
+
+      // Mist stillness emits silver_mist_veil
+      director.tick(0.5, { ...stillInput, speed: 15 });
+      director.tick(45, { ...stillInput, speed: 15 });
+      director.tick(8.0, { ...stillInput, weather: 'mist' });
       expect(witnessed).toContain('silver_mist_veil');
+
+      // Breeze stillness emits breeze_reeds
+      director.tick(0.5, { ...stillInput, speed: 15 });
+      director.tick(45, { ...stillInput, speed: 15 });
+      director.tick(8.0, { ...stillInput, weather: 'breeze' });
+      expect(witnessed).toContain('breeze_reeds');
     });
 
     it('breaks stillness accumulation on speed >= 10, motorActive, or steeringActive', () => {
@@ -421,7 +470,7 @@ describe('Scenarios & Living World Matrix', () => {
 
       const base = {
         time: 'jade' as TimeOfDay,
-        weather: 'calm' as WeatherMode,
+        weather: 'still' as WeatherMode,
         biomeId: 'mossy_shallows' as BiomeId,
         speed: 0,
         motorActive: false,
@@ -452,19 +501,19 @@ describe('Scenarios & Living World Matrix', () => {
       expect(onStillness).toHaveBeenCalledWith('gunwale_frog', 'mossy_shallows');
     });
 
-    it('witnesses starlight_mirror on chime in midnight+calm and lantern_tide on wish lantern in dusk+calm', () => {
+    it('witnesses starlight_mirror on chime in midnight+still and lantern_tide on wish lantern in dusk+still', () => {
       const witnessed: GlobalPhenomenonId[] = [];
       const director = new ScenarioDirector({
         onPhenomenonWitnessed: (id) => witnessed.push(id),
       });
 
-      expect(director.notifyChime('dawn', 'calm')).toBe(false);
+      expect(director.notifyChime('dawn', 'still')).toBe(false);
       expect(director.notifyChime('midnight', 'rain')).toBe(false);
-      expect(director.notifyChime('midnight', 'calm')).toBe(true);
+      expect(director.notifyChime('midnight', 'still')).toBe(true);
 
-      expect(director.notifyWishLanternReleased('jade', 'calm')).toBe(false);
-      expect(director.notifyWishLanternReleased('dusk', 'fireflies')).toBe(false);
-      expect(director.notifyWishLanternReleased('dusk', 'calm')).toBe(true);
+      expect(director.notifyWishLanternReleased('jade', 'still')).toBe(false);
+      expect(director.notifyWishLanternReleased('dusk', 'breeze')).toBe(false);
+      expect(director.notifyWishLanternReleased('dusk', 'still')).toBe(true);
 
       expect(witnessed).toEqual(['starlight_mirror', 'lantern_tide']);
     });
@@ -474,7 +523,7 @@ describe('Scenarios & Living World Matrix', () => {
       const director = new ScenarioDirector({ onStillnessEncounter: onStillness });
       const input = {
         time: 'jade' as TimeOfDay,
-        weather: 'fireflies' as WeatherMode,
+        weather: 'breeze' as WeatherMode,
         biomeId: 'lantern_cove' as BiomeId,
         speed: 2,
         motorActive: false,
