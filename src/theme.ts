@@ -1,5 +1,4 @@
-export const ISO_SQUASH = 0.58;
-export const CHUNK_SIZE = 940;
+export { CHUNK_SIZE, ISO_SQUASH, isoToWorld, isoToWorldInto, worldToIso, worldToIsoInto } from './core/iso';
 
 export type TimeOfDay = 'midnight' | 'dawn' | 'jade' | 'dusk';
 export type WeatherMode = 'still' | 'breeze' | 'mist' | 'rain';
@@ -448,10 +447,4 @@ export function blendPalette(cur: PondPalette, target: PondPalette, t: number): 
   cur.cloudTint = lerpRgb(cur.cloudTint, target.cloudTint, t);
 }
 
-export function worldToIso(wx: number, wz: number): { x: number; y: number } {
-  return { x: wx, y: wz * ISO_SQUASH };
-}
 
-export function isoToWorld(ix: number, iy: number): { x: number; z: number } {
-  return { x: ix, z: iy / ISO_SQUASH };
-}
