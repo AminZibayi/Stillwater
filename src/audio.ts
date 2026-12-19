@@ -1,4 +1,5 @@
 import * as Tone from 'tone';
+import { ParamRampGuard } from './audio/paramRampGuard';
 import type { BiomeId } from './biomes';
 import type { TimeOfDay, WeatherMode } from './theme';
 
@@ -193,6 +194,11 @@ export class PondAudioEngine {
   private breezeGain!: Tone.Gain;
   private breezeFilter!: Tone.Filter;
   private breezeLfoPhase = 0;
+  private readonly hullGainGuard = new ParamRampGuard(0.002, 50);
+  private readonly hullFilterGuard = new ParamRampGuard(4, 50);
+  private readonly breezeGainGuard = new ParamRampGuard(0.0015, 65);
+  private readonly breezeFilterGuard = new ParamRampGuard(6, 80);
+  private readonly rainGainGuard = new ParamRampGuard(0.002, 80);
   private themeMood: TimeOfDay = 'midnight';
   private themeBreezeFreq = 640;
   private activeTimbre: ChimeTimbre = 'default_bell';
@@ -289,35 +295,49 @@ export class PondAudioEngine {
   /** Gently unlocks audio on the player's first click/key unless explicitly muted. */
   public async unlockOnFirstGesture(): Promise<boolean> {
     if (this.userMuted) return false;
-    if (!this.initialized) {
-      this.setupGraph();
-      this.initialized = true;
+    try {
+      if (!this.initialized) {
+        this.setupGraph();
+        this.initialized = true;
+      }
+      this.enabled = true;
+      if (Tone.getContext().state !== 'running') {
+        await Tone.start();
+      }
+      this.applyMix();
+      return this.enabled;
+    } catch {
+      return false;
     }
-    this.enabled = true;
-    if (Tone.getContext().state !== 'running') {
-      await Tone.start();
-    }
-    this.applyMix();
-    return this.enabled;
   }
 
   public async toggle(): Promise<boolean> {
-    if (!this.initialized) {
-      this.userMuted = false;
-      this.setupGraph();
-      this.initialized = true;
-      this.enabled = true;
-      await Tone.start();
+    try {
+      if (!this.initialized) {
+        this.userMuted = false;
+        this.setupGraph();
+        this.initialized = true;
+        this.enabled = true;
+        await Tone.start();
+        this.applyMix();
+        return true;
+      }
+      this.enabled = !this.enabled;
+      this.userMuted = !this.enabled;
+      const rawCtx = Tone.getContext().rawContext;
+      if (this.enabled && Tone.getContext().state !== 'running') {
+        await Tone.start();
+        if (rawCtx.state === 'suspended') {
+          await rawCtx.resume();
+        }
+      } else if (!this.enabled && rawCtx.state === 'running') {
+        void rawCtx.suspend();
+      }
       this.applyMix();
-      return true;
+      return this.enabled;
+    } catch {
+      return this.enabled;
     }
-    this.enabled = !this.enabled;
-    this.userMuted = !this.enabled;
-    if (this.enabled && Tone.getContext().state !== 'running') {
-      await Tone.start();
-    }
-    this.applyMix();
-    return this.enabled;
   }
 
   private createPanner(target: Tone.ToneAudioNode): Tone.Panner3D {
@@ -690,10 +710,12 @@ export class PondAudioEngine {
     listener.positionY.value = 0.5;
     listener.positionZ.value = listenerZ / 95;
 
-    // Velocity-scaled bow-lap & hull glide loop
+    const nowMs = performance.now();
+
+    // Velocity-scaled bow-lap & hull glide loop (guarded against 60fps rampTo storms)
     const normSpeed = Math.min(1, boatSpeed / 120);
-    this.hullGain.gain.rampTo(normSpeed * 0.11, 0.15);
-    this.hullFilter.frequency.rampTo(240 + normSpeed * 540, 0.15);
+    this.hullGainGuard.update(this.hullGain.gain, normSpeed * 0.11, 0.15, nowMs);
+    this.hullFilterGuard.update(this.hullFilter.frequency, 240 + normSpeed * 540, 0.15, nowMs);
 
     // Living undulating reed breeze modulated by weather mode
     this.breezeLfoPhase += dt * (weather === 'breeze' ? 0.42 : 0.28);
@@ -707,11 +729,11 @@ export class PondAudioEngine {
       breezeLevel = 0.012 + lfoWave * 0.012;
       breezeFreqTarget = this.themeBreezeFreq * 0.58;
     }
-    this.breezeGain.gain.rampTo(breezeLevel, 0.4);
-    this.breezeFilter.frequency.rampTo(breezeFreqTarget, 0.85);
+    this.breezeGainGuard.update(this.breezeGain.gain, breezeLevel, 0.4, nowMs);
+    this.breezeFilterGuard.update(this.breezeFilter.frequency, breezeFreqTarget, 0.85, nowMs);
 
     // Crossfade soft rain bed (respects willow canopy baffle via setRainBaffle)
-    this.rainGain.gain.rampTo(weather === 'rain' ? 0.14 : 0, 0.6);
+    this.rainGainGuard.update(this.rainGain.gain, weather === 'rain' ? 0.14 : 0, 0.6, nowMs);
 
     const activeScale = this.getActiveScale();
 
