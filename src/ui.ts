@@ -1119,12 +1119,22 @@ export class HudController {
     if (!task) return;
     this.unlockRitualActive = true;
     let completed = false;
+    let watchdogTimer = 0;
     const complete = (): void => {
       if (completed) return;
       completed = true;
+      window.clearTimeout(watchdogTimer);
       this.unlockRitualActive = false;
       this.scheduleUnlockRitualPump();
     };
+
+    // Escape hatch so a dropped Pixi mote ribbon (e.g. hidden tab) never deadlocks future rituals
+    watchdogTimer = window.setTimeout(() => {
+      if (!completed) {
+        this.receiveUnlockInJournal();
+        complete();
+      }
+    }, 6000);
 
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.receiveUnlockInJournal();
