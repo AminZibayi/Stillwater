@@ -1,12 +1,4 @@
-import {
-  Container,
-  Graphics,
-  Particle,
-  ParticleContainer,
-  Sprite,
-  Text,
-  type Texture,
-} from 'pixi.js';
+import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { toroidalDeltaX, toroidalDeltaZ } from './biomes';
 import { clamp, lerp } from './rowing';
 import { createRadialGlowTexture, loadGoldenLineArtStampTexture } from './textures';
@@ -18,6 +10,12 @@ import {
   rgbToHex,
   worldToIso,
 } from './theme';
+
+export interface FireflyAnchor {
+  x: number;
+  z: number;
+  kind: 'shrine' | 'reed' | 'willow' | 'bank';
+}
 
 export interface WakeSample {
   x: number;
@@ -117,12 +115,36 @@ interface ScreenRainDrop {
   alpha: number;
 }
 
-interface FireflySlot {
-  particle: Particle;
-  gridOffX: number;
-  gridOffZ: number;
+interface FireflyTrailPoint {
+  x: number;
+  z: number;
+  h: number;
+}
+
+type FireflyFlashState = 'rest' | 'rise' | 'decay';
+
+interface AutonomousFirefly {
+  x: number;
+  z: number;
+  h: number;
+  vx: number;
+  vz: number;
+  vh: number;
+  anchorX: number;
+  anchorZ: number;
+  anchorKind: FireflyAnchor['kind'];
+  wanderAngle: number;
+  wanderTimer: number;
+  flashState: FireflyFlashState;
+  flashAge: number;
+  flashDuration: number;
+  restDuration: number;
+  prev1: FireflyTrailPoint;
+  prev2: FireflyTrailPoint;
+  hueVariant: number;
+  orbitDir: number;
   phase: number;
-  driftFreq: number;
+  haloSprite: Sprite;
 }
 
 interface AwakeningMote {
@@ -234,6 +256,12 @@ interface ScreenJournalMote {
 }
 
 const SILENT_OAR_SILVER = 0xd8e8f2;
+const FIREFLY_COUNT = 34;
+const FIREFLY_RECYCLE_DIST = 980;
+const FIREFLY_RISE_SEC = 0.18;
+const FIREFLY_PEAK_CHARTREUSE = 0xe8f078;
+const FIREFLY_WARM_GOLD = 0xf4cf76;
+const FIREFLY_SUMI_CORE = 0x10161b;
 
 function lerpHexColor(a: number, b: number, t: number): number {
   const k = clamp(t, 0, 1);
@@ -253,7 +281,7 @@ function lerpHexColor(a: number, b: number, t: number): number {
  * Quiet, editorial fluid VFX engine:
  * - Delicate tapering curved crescent wake ripples (no harsh continuous rails)
  * - Tiny logarithmic spiral vortex right at oar entry
- * - Smooth continuous radial-gradient fireflies dispersed across a full-viewport spatial grid
+ * - 34 autonomous world-space fireflies anchored to shrines, reeds, willows, and banks
  * - Two-layer rain overhaul: screen-space diagonal falling streaks + overcast wash + world-space surface rings
  */
 export class PondVfx {
@@ -267,14 +295,16 @@ export class PondVfx {
   private readonly shimmerGfx = new Graphics();
   private readonly underGfx = new Graphics();
   private readonly underMistLayer = new Container();
+  private readonly fireflyReflectGfx = new Graphics();
   private readonly waterStampGfx = new Graphics();
   private readonly waterStampLayer = new Container();
   private readonly overGfx = new Graphics();
   private readonly overMistLayer = new Container();
   private readonly awakeningLayer = new Container();
   private readonly convergenceLayer = new Container();
+  private readonly fireflyHaloLayer = new Container();
+  private readonly fireflyBodyGfx = new Graphics();
   private readonly screenRainGfx = new Graphics();
-  private readonly fireflyLayer: ParticleContainer;
   private readonly glowTex: Texture;
 
   private readonly ripples: Ripple[] = [];
@@ -287,7 +317,7 @@ export class PondVfx {
   private readonly petals: FloatingPetal[] = [];
   private readonly propBubbles: PropBubble[] = [];
   private readonly screenRain: ScreenRainDrop[] = [];
-  private readonly fireflies: FireflySlot[] = [];
+  private readonly fireflies: AutonomousFirefly[] = [];
   private readonly awakeningMotes: AwakeningMote[] = [];
   private readonly breezeWisps: BreezeWisp[] = [];
   private readonly mistPools: MistPool[] = [];
@@ -301,57 +331,73 @@ export class PondVfx {
   private breezeAlpha = 0;
   private mistAlpha = 0;
   private fireflyAmbientAlpha = 0;
+  private firefliesSeeded = false;
+  private firefliesSeededWithAnchors = false;
+  private fireflyTrailTimer = 0;
   private currentSilentGlideAlpha = 0;
 
   constructor() {
     this.shimmerLayer.addChild(this.shimmerGfx);
-    this.underLayer.addChild(this.underMistLayer, this.underGfx);
+    this.underLayer.addChild(this.underMistLayer, this.underGfx, this.fireflyReflectGfx);
     this.underLayer.addChild(this.waterStampGfx, this.waterStampLayer);
     this.overLayer.addChild(
       this.overMistLayer,
       this.overGfx,
       this.awakeningLayer,
       this.convergenceLayer,
+      this.fireflyHaloLayer,
+      this.fireflyBodyGfx,
     );
     this.screenRainLayer.addChild(this.screenRainGfx);
 
     // True continuous exponential-falloff radial glow texture (zero banding!)
     this.glowTex = createRadialGlowTexture(48);
 
-    this.fireflyLayer = new ParticleContainer({
-      dynamicProperties: {
-        position: true,
-        scale: true,
-        rotation: false,
-        color: true,
-      },
-    });
-    this.overLayer.addChild(this.fireflyLayer);
+    // 34 autonomous world-space fireflies with radial glow halos and staggered natural flash cycles
+    for (let i = 0; i < FIREFLY_COUNT; i++) {
+      const haloSprite = new Sprite(this.glowTex);
+      haloSprite.anchor.set(0.5);
+      haloSprite.blendMode = 'screen';
+      haloSprite.alpha = 0;
+      haloSprite.visible = false;
+      this.fireflyHaloLayer.addChild(haloSprite);
 
-    // 6x6 jittered spatial grid so fireflies stay evenly dispersed across the viewport
-    const cols = 6;
-    const rows = 6;
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const p = new Particle({
-          texture: this.glowTex,
-          x: 0,
-          y: 0,
-          anchorX: 0.5,
-          anchorY: 0.5,
-          scaleX: 0.4,
-          scaleY: 0.4,
-          alpha: 0,
-        });
-        this.fireflyLayer.addParticle(p);
-        this.fireflies.push({
-          particle: p,
-          gridOffX: ((c + 0.5) / cols - 0.5) * 1280 + (Math.random() - 0.5) * 140,
-          gridOffZ: ((r + 0.5) / rows - 0.5) * 960 + (Math.random() - 0.5) * 110,
-          phase: Math.random() * Math.PI * 2,
-          driftFreq: 0.35 + Math.random() * 0.45,
-        });
+      const flashDuration = 0.57 + Math.random() * 0.16;
+      const restDuration = 1.5 + Math.random() * 3.0;
+      const roll = Math.random();
+      let flashState: FireflyFlashState = 'rest';
+      let flashAge = Math.random() * restDuration;
+      if (roll < 0.08) {
+        flashState = 'rise';
+        flashAge = Math.random() * FIREFLY_RISE_SEC;
+      } else if (roll < 0.28) {
+        flashState = 'decay';
+        flashAge = Math.random() * flashDuration;
       }
+
+      this.fireflies.push({
+        x: 0,
+        z: 0,
+        h: 16 + Math.random() * 24,
+        vx: 0,
+        vz: 0,
+        vh: 0,
+        anchorX: 0,
+        anchorZ: 0,
+        anchorKind: 'reed',
+        wanderAngle: Math.random() * Math.PI * 2,
+        wanderTimer: 0.4 + Math.random() * 1.8,
+        flashState,
+        flashAge,
+        flashDuration,
+        restDuration,
+        prev1: { x: 0, z: 0, h: 16 },
+        prev2: { x: 0, z: 0, h: 16 },
+        hueVariant: Math.random(),
+        orbitDir: i % 2 === 0 ? 1 : -1,
+        phase: Math.random() * Math.PI * 2,
+        haloSprite,
+      });
     }
 
     // Soft low silver mist pools (radial-gradient textures, never hard-edged stacked circles)
@@ -645,6 +691,7 @@ export class PondVfx {
     count = 5,
     energy = 1,
   ): void {
+    this.scatterFirefliesNear(wx, wz);
     const silverTint = this.currentSilentGlideAlpha > 0.05 ? SILENT_OAR_SILVER : undefined;
     this.spawnRipple(wx, wz, 32 + energy * 14, 1.4, 1.2, 0.68, silverTint);
     this.spawnRipple(wx, wz, 19 + energy * 8, 0.95, 0.9, 0.46, silverTint);
@@ -665,6 +712,96 @@ export class PondVfx {
         maxAge: (vh * 2) / 195 + 0.1,
         size: 1.2 + Math.random() * 1.1,
         tint: silverTint,
+      });
+    }
+  }
+
+  /** Scatters nearby world-space fireflies upward and outward when oars splash or disturb the water. */
+  public scatterFirefliesNear(wx: number, wz: number, radius = 120): void {
+    if (!this.firefliesSeeded || radius <= 0) return;
+    for (const ff of this.fireflies) {
+      const dx = toroidalDeltaX(wx, ff.x);
+      const dz = toroidalDeltaZ(wz, ff.z);
+      const dist = Math.hypot(dx, dz);
+      if (dist >= radius) continue;
+
+      const strength = clamp(1 - dist / radius, 0.2, 1);
+      let ox: number;
+      let oz: number;
+      if (dist > 0.001) {
+        ox = dx / dist;
+        oz = dz / dist;
+      } else {
+        const a = Math.random() * Math.PI * 2;
+        ox = Math.cos(a);
+        oz = Math.sin(a);
+      }
+      const impulse = (60 + Math.random() * 56) * strength;
+      ff.vx += ox * impulse + (Math.random() - 0.5) * 18;
+      ff.vz += oz * impulse + (Math.random() - 0.5) * 14;
+      ff.vh += (28 + Math.random() * 28) * strength;
+      ff.wanderAngle = Math.atan2(oz, ox) + (Math.random() - 0.5) * 0.55;
+      ff.wanderTimer = 0.65 + Math.random() * 0.65;
+      if (ff.flashState === 'rest' && Math.random() < 0.65) {
+        ff.flashState = 'rise';
+        ff.flashAge = 0;
+      }
+    }
+  }
+
+  /**
+   * Spawns 1–2 gentle golden drifting motes + a soft guiding water ripple
+   * drifting from the boat toward Lantern Cove's first unlit Shrine.
+   */
+  public spawnOpeningPullMote(fromX: number, fromZ: number, toX: number, toZ: number): void {
+    const dx = toroidalDeltaX(fromX, toX);
+    const dz = toroidalDeltaZ(fromZ, toZ);
+    const dist = Math.hypot(dx, dz);
+    const dirX = dist > 0.001 ? dx / dist : 1;
+    const dirZ = dist > 0.001 ? dz / dist : 0;
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const travelDist = clamp(dist * 0.58, 120, 360);
+    const endX = fromX + dirX * travelDist;
+    const endZ = fromZ + dirZ * travelDist;
+
+    this.spawnSoftWaterRing(fromX + dirX * 26, fromZ + dirZ * 26, {
+      startRadius: 10,
+      endRadius: 58,
+      duration: 2.3,
+      maxAlpha: 0.36,
+      color: 0xf4d88c,
+      width: 1.15,
+    });
+
+    const bowSign = Math.random() < 0.5 ? 1 : -1;
+    const moteCount = 2;
+    for (let i = 0; i < moteCount; i++) {
+      const sprite = new Sprite(this.glowTex);
+      sprite.anchor.set(0.5);
+      sprite.blendMode = 'screen';
+      const tint = i === 0 ? 0xf8e29c : FIREFLY_PEAK_CHARTREUSE;
+      sprite.tint = tint;
+      sprite.alpha = 0;
+      this.awakeningLayer.addChild(sprite);
+
+      const bow = (24 + i * 16) * (i === 0 ? bowSign : -bowSign * 0.65);
+      this.awakeningMotes.push({
+        sprite,
+        startX: fromX + dirX * (10 + i * 8) + perpX * (i === 0 ? -5 : 7),
+        startZ: fromZ + dirZ * (10 + i * 8) + perpZ * (i === 0 ? -4 : 6),
+        ctrlX: fromX + dirX * travelDist * 0.52 + perpX * bow,
+        ctrlZ: fromZ + dirZ * travelDist * 0.52 + perpZ * bow,
+        targetX: endX + perpX * (i === 0 ? 0 : bow * 0.35),
+        targetZ: endZ + perpZ * (i === 0 ? 0 : bow * 0.35),
+        delay: i * 0.24,
+        age: 0,
+        duration: 3.4 + i * 0.45,
+        baseScale: i === 0 ? 0.56 : 0.4,
+        swayAmp: 9 + i * 5,
+        swayPhase: i * 1.45,
+        peakHeight: 24 - i * 4,
+        tint,
       });
     }
   }
@@ -983,6 +1120,115 @@ export class PondVfx {
       cm.x += shiftX;
       cm.z += shiftZ;
     }
+    for (const ff of this.fireflies) {
+      ff.x += shiftX;
+      ff.z += shiftZ;
+      ff.anchorX += shiftX;
+      ff.anchorZ += shiftZ;
+      ff.prev1.x += shiftX;
+      ff.prev1.z += shiftZ;
+      ff.prev2.x += shiftX;
+      ff.prev2.z += shiftZ;
+    }
+  }
+
+  private pickFireflyAnchor(
+    camX: number,
+    camZ: number,
+    anchors: readonly FireflyAnchor[] | undefined,
+    idx: number,
+    preferEdge: boolean,
+  ): { x: number; z: number; kind: FireflyAnchor['kind'] } {
+    if (anchors && anchors.length > 0) {
+      const nearby: { x: number; z: number; kind: FireflyAnchor['kind']; weight: number }[] = [];
+      let totalWeight = 0;
+      for (const a of anchors) {
+        const dx = toroidalDeltaX(camX, a.x);
+        const dz = toroidalDeltaZ(camZ, a.z);
+        const d = Math.hypot(dx, dz);
+        if (d > 920) continue;
+        if (preferEdge && d < 280) continue;
+        const weight =
+          a.kind === 'shrine' ? 2.4 : a.kind === 'willow' ? 1.5 : a.kind === 'reed' ? 1.35 : 1.0;
+        nearby.push({ x: camX + dx, z: camZ + dz, kind: a.kind, weight });
+        totalWeight += weight;
+      }
+      if (nearby.length === 0) {
+        for (const a of anchors) {
+          const dx = toroidalDeltaX(camX, a.x);
+          const dz = toroidalDeltaZ(camZ, a.z);
+          if (Math.hypot(dx, dz) > 940) continue;
+          const weight =
+            a.kind === 'shrine' ? 2.4 : a.kind === 'willow' ? 1.5 : a.kind === 'reed' ? 1.35 : 1.0;
+          nearby.push({ x: camX + dx, z: camZ + dz, kind: a.kind, weight });
+          totalWeight += weight;
+        }
+      }
+      if (nearby.length > 0) {
+        let r = Math.random() * totalWeight;
+        for (const item of nearby) {
+          r -= item.weight;
+          if (r <= 0) {
+            return { x: item.x, z: item.z, kind: item.kind };
+          }
+        }
+        const last = nearby[nearby.length - 1];
+        return { x: last.x, z: last.z, kind: last.kind };
+      }
+    }
+
+    // World-space fallback distribution when no anchors are currently nearby
+    const angle = preferEdge
+      ? Math.random() * Math.PI * 2
+      : ((idx + 0.5) / FIREFLY_COUNT) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+    const radius = preferEdge
+      ? 560 + Math.random() * 280
+      : 110 + Math.sqrt(((idx + Math.random()) % FIREFLY_COUNT) / FIREFLY_COUNT) * 690;
+    const kind: FireflyAnchor['kind'] = idx % 4 === 0 ? 'willow' : idx % 3 === 0 ? 'bank' : 'reed';
+    return {
+      x: camX + Math.cos(angle) * radius,
+      z: camZ + Math.sin(angle) * radius * 0.88,
+      kind,
+    };
+  }
+
+  private placeFireflyAtAnchor(
+    ff: AutonomousFirefly,
+    anchorX: number,
+    anchorZ: number,
+    kind: FireflyAnchor['kind'],
+  ): void {
+    const angle = Math.random() * Math.PI * 2;
+    const spread =
+      kind === 'shrine'
+        ? 30 + Math.random() * 52
+        : kind === 'willow'
+          ? 18 + Math.random() * 70
+          : 16 + Math.random() * 82;
+    const h =
+      kind === 'shrine'
+        ? 18 + Math.random() * 24
+        : kind === 'willow'
+          ? 16 + Math.random() * 26
+          : 10 + Math.random() * 22;
+
+    ff.anchorX = anchorX;
+    ff.anchorZ = anchorZ;
+    ff.anchorKind = kind;
+    ff.x = anchorX + Math.cos(angle) * spread;
+    ff.z = anchorZ + Math.sin(angle) * spread * 0.85;
+    ff.h = h;
+    ff.vx = (Math.random() - 0.5) * 14;
+    ff.vz = (Math.random() - 0.5) * 12;
+    ff.vh = (Math.random() - 0.5) * 4;
+    ff.wanderAngle = Math.random() * Math.PI * 2;
+    ff.wanderTimer = 0.5 + Math.random() * 1.6;
+    ff.prev1.x = ff.x;
+    ff.prev1.z = ff.z;
+    ff.prev1.h = ff.h;
+    ff.prev2.x = ff.x;
+    ff.prev2.z = ff.z;
+    ff.prev2.h = ff.h;
   }
 
   public updateAndRender(
@@ -1006,6 +1252,7 @@ export class PondVfx {
     cameraZoom = 1.0,
     timeOfDay: TimeOfDay = 'dusk',
     silentGlideAlpha = 0,
+    fireflyAnchors?: readonly FireflyAnchor[],
   ): void {
     this.currentSilentGlideAlpha = clamp(silentGlideAlpha, 0, 1);
     const safeZoom = Math.max(0.25, cameraZoom);
@@ -1540,44 +1787,277 @@ export class PondVfx {
       mp.sprite.alpha = mp.baseAlpha * breathe * this.mistAlpha;
     }
 
-    // 8. Ambient Fireflies (D-08): naturally emitted during dusk & midnight (NOT weather!)
-    const targetFireflyAlpha = timeOfDay === 'midnight' ? 0.86 : timeOfDay === 'dusk' ? 0.62 : 0;
-    this.fireflyAmbientAlpha = lerp(
-      this.fireflyAmbientAlpha,
-      targetFireflyAlpha,
-      Math.min(1, dt * 1.4),
-    );
-    let guideDirX = 0;
-    let guideDirZ = 0;
-    if (fireflyTarget) {
-      const gdx = toroidalDeltaX(camX, fireflyTarget.x);
-      const gdz = toroidalDeltaZ(camZ, fireflyTarget.z);
-      const gd = Math.hypot(gdx, gdz);
-      if (gd > 24) {
-        guideDirX = gdx / gd;
-        guideDirZ = gdz / gd;
+    // 8. World-space autonomous fireflies: anchored to shrines, reeds, willows & banks (zero camera lock)
+    const targetFireflyAlpha =
+      (timeOfDay === 'midnight' ? 0.92 : timeOfDay === 'dusk' ? 0.68 : 0) *
+      (weather === 'rain' ? 0.48 : 1.0);
+    const hasAnchors = Boolean(fireflyAnchors && fireflyAnchors.length > 0);
+    if (!this.firefliesSeeded || (hasAnchors && !this.firefliesSeededWithAnchors)) {
+      for (let idx = 0; idx < this.fireflies.length; idx++) {
+        const picked = this.pickFireflyAnchor(camX, camZ, fireflyAnchors, idx, false);
+        this.placeFireflyAtAnchor(this.fireflies[idx], picked.x, picked.z, picked.kind);
       }
+      if (!this.firefliesSeeded) {
+        this.fireflyAmbientAlpha = targetFireflyAlpha;
+      }
+      this.firefliesSeeded = true;
+      if (hasAnchors) {
+        this.firefliesSeededWithAnchors = true;
+      }
+    } else {
+      this.fireflyAmbientAlpha = lerp(
+        this.fireflyAmbientAlpha,
+        targetFireflyAlpha,
+        Math.min(1, dt * 1.4),
+      );
     }
+
+    this.fireflyReflectGfx.clear();
+    this.fireflyBodyGfx.clear();
+
+    this.fireflyTrailTimer += dt;
+    const captureTrail = this.fireflyTrailTimer >= 0.045;
+    if (captureTrail) {
+      this.fireflyTrailTimer %= 0.045;
+    }
+
+    const boatIsStill = speed < 10;
+    const stillnessFactor = boatIsStill ? clamp(1 - speed / 10, 0, 1) : 0;
+    const cullHalfW = worldViewW * 0.72;
+    const cullHalfH = (worldViewH / ISO_SQUASH) * 0.72;
+    const fbg = this.fireflyBodyGfx;
+    const frg = this.fireflyReflectGfx;
+
     for (let idx = 0; idx < this.fireflies.length; idx++) {
       const ff = this.fireflies[idx];
-      let wx = camX + ff.gridOffX + Math.sin(nowSec * ff.driftFreq + ff.phase) * 46;
-      let wz = camZ + ff.gridOffZ + Math.cos(nowSec * ff.driftFreq * 0.8 + ff.phase) * 34;
-      if (fireflyTarget && (guideDirX !== 0 || guideDirZ !== 0) && idx % 3 === 0) {
-        // Gentle luminous ribbon drifting softly near fireflyTarget / lit areas
-        const flowPhase = ((nowSec * 0.24 + (idx % 12) / 12) % 1) * 180 - 40;
-        const ribbonWave = Math.sin(nowSec * 1.4 + idx) * 26;
-        wx += guideDirX * flowPhase - guideDirZ * ribbonWave;
-        wz += guideDirZ * flowPhase + guideDirX * ribbonWave;
+
+      // Recycle fireflies strictly in world space once beyond 980u toroidal distance from camera
+      let camDx = toroidalDeltaX(camX, ff.x);
+      let camDz = toroidalDeltaZ(camZ, ff.z);
+      if (Math.hypot(camDx, camDz) > FIREFLY_RECYCLE_DIST) {
+        const picked = this.pickFireflyAnchor(camX, camZ, fireflyAnchors, idx, true);
+        this.placeFireflyAtAnchor(ff, picked.x, picked.z, picked.kind);
+        camDx = toroidalDeltaX(camX, ff.x);
+        camDz = toroidalDeltaZ(camZ, ff.z);
       }
-      const iso = worldToIso(wx, wz);
-      ff.particle.x = iso.x;
-      ff.particle.y = iso.y - 26 - Math.sin(nowSec * 1.2 + ff.phase) * 10;
-      ff.particle.tint = fireflyHex;
-      const pulse = 0.45 + 0.55 * Math.sin(nowSec * 2.1 + ff.phase);
-      const sc = 0.34 + pulse * 0.24;
-      ff.particle.scaleX = sc;
-      ff.particle.scaleY = sc;
-      ff.particle.alpha = pulse * this.fireflyAmbientAlpha;
+
+      if (captureTrail) {
+        ff.prev2.x = ff.prev1.x;
+        ff.prev2.z = ff.prev1.z;
+        ff.prev2.h = ff.prev1.h;
+        ff.prev1.x = ff.x;
+        ff.prev1.z = ff.z;
+        ff.prev1.h = ff.h;
+      }
+
+      // Natural bioluminescent flash curve: 0.18s chartreuse rise -> ~0.65s warm golden decay -> 1.5-4.5s dark rest
+      ff.flashAge += dt;
+      let flashIntensity = 0;
+      let flashWarmth = 0;
+      if (ff.flashState === 'rest') {
+        if (ff.flashAge >= ff.restDuration) {
+          ff.flashState = 'rise';
+          ff.flashAge = 0;
+          ff.flashDuration = 0.57 + Math.random() * 0.16;
+        }
+      } else if (ff.flashState === 'rise') {
+        const p = clamp(ff.flashAge / FIREFLY_RISE_SEC, 0, 1);
+        flashIntensity = 1 - (1 - p) ** 2;
+        flashWarmth = p * 0.22;
+        if (ff.flashAge >= FIREFLY_RISE_SEC) {
+          ff.flashState = 'decay';
+          ff.flashAge = 0;
+        }
+      } else {
+        const p = clamp(ff.flashAge / Math.max(0.25, ff.flashDuration), 0, 1);
+        flashIntensity = (1 - p) ** 1.85;
+        flashWarmth = 0.22 + p * 0.78;
+        if (ff.flashAge >= ff.flashDuration) {
+          ff.flashState = 'rest';
+          ff.flashAge = 0;
+          ff.restDuration = 1.5 + Math.random() * 3.0;
+          flashIntensity = 0;
+        }
+      }
+
+      // Independent wander steering
+      ff.wanderTimer -= dt;
+      if (ff.wanderTimer <= 0) {
+        ff.wanderAngle += (Math.random() - 0.5) * 1.95;
+        ff.wanderTimer = 0.75 + Math.random() * 1.75;
+      }
+      const weave = Math.sin(nowSec * 1.45 + ff.phase) * 0.45;
+      let ax = Math.cos(ff.wanderAngle + weave) * 18;
+      let az = Math.sin(ff.wanderAngle + weave) * 15;
+
+      // Ecological anchoring: softly orbit shrines or weave around reeds, willows & banks
+      const adx = toroidalDeltaX(ff.x, ff.anchorX);
+      const adz = toroidalDeltaZ(ff.z, ff.anchorZ);
+      const adist = Math.hypot(adx, adz);
+      if (ff.anchorKind === 'shrine') {
+        const orbitR = 52;
+        if (adist > 1) {
+          const nx = adx / adist;
+          const nz = adz / adist;
+          const radialErr = clamp((adist - orbitR) * 0.42, -16, 26);
+          ax += nx * radialErr - nz * ff.orbitDir * 15;
+          az += nz * radialErr + nx * ff.orbitDir * 13;
+        }
+      } else if (adist > 118) {
+        const pull = clamp((adist - 118) * 0.3, 0, 32);
+        ax += (adx / adist) * pull;
+        az += (adz / adist) * pull;
+      }
+
+      // Gentle curiosity toward the boat hull when resting still (speed < 10) within 220u
+      let prefH =
+        ff.anchorKind === 'shrine'
+          ? 28 + Math.sin(nowSec * 1.05 + ff.phase) * 9
+          : 18 + Math.sin(nowSec * 1.35 + ff.phase) * 7;
+      if (boatIsStill) {
+        const bdx = toroidalDeltaX(ff.x, boatX);
+        const bdz = toroidalDeltaZ(ff.z, boatZ);
+        const bdist = Math.hypot(bdx, bdz);
+        if (bdist < 220 && bdist > 1) {
+          const proximity = (1 - bdist / 220) * stillnessFactor;
+          const bnx = bdx / bdist;
+          const bnz = bdz / bdist;
+          if (bdist > 48) {
+            ax += bnx * 24 * proximity;
+            az += bnz * 20 * proximity;
+          } else if (bdist < 26) {
+            ax -= bnx * 18 * proximity;
+            az -= bnz * 15 * proximity;
+          }
+          // Soft tangential hover around the lantern-lit hull
+          ax += -bnz * ff.orbitDir * 11 * proximity;
+          az += bnx * ff.orbitDir * 9 * proximity;
+          prefH = lerp(prefH, 16 + Math.sin(nowSec * 1.6 + ff.phase) * 5, proximity * 0.65);
+        }
+      }
+
+      // Subtle world-space curiosity toward fireflyTarget when already nearby (never camera-locked)
+      if (fireflyTarget) {
+        const tdx = toroidalDeltaX(ff.x, fireflyTarget.x);
+        const tdz = toroidalDeltaZ(ff.z, fireflyTarget.z);
+        const tdist = Math.hypot(tdx, tdz);
+        if (tdist > 36 && tdist < 320) {
+          const tWeight = (1 - tdist / 320) * 9;
+          ax += (tdx / tdist) * tWeight;
+          az += (tdz / tdist) * tWeight;
+        }
+      }
+
+      ff.vx += ax * dt;
+      ff.vz += az * dt;
+      ff.vh += (prefH - ff.h) * 2.2 * dt;
+
+      const drag = Math.exp(-1.75 * dt);
+      ff.vx *= drag;
+      ff.vz *= drag;
+      ff.vh *= Math.exp(-2.6 * dt);
+
+      const spd = Math.hypot(ff.vx, ff.vz);
+      if (spd > 145) {
+        const scale = 145 / spd;
+        ff.vx *= scale;
+        ff.vz *= scale;
+      }
+
+      ff.x += ff.vx * dt;
+      ff.z += ff.vz * dt;
+      ff.h = clamp(ff.h + ff.vh * dt, 6, 74);
+
+      // Hide and skip drawing when fireflies are dormant in full daylight
+      if (this.fireflyAmbientAlpha <= 0.005) {
+        ff.haloSprite.visible = false;
+        ff.haloSprite.alpha = 0;
+        continue;
+      }
+
+      const onScreen = Math.abs(camDx) < cullHalfW && Math.abs(camDz) < cullHalfH;
+      if (!onScreen) {
+        ff.haloSprite.visible = false;
+        ff.haloSprite.alpha = 0;
+        continue;
+      }
+
+      const iso = worldToIso(ff.x, ff.z);
+      const py = iso.y - ff.h;
+      const peakColor = lerpHexColor(FIREFLY_PEAK_CHARTREUSE, fireflyHex, ff.hueVariant * 0.25);
+      const glowColor = lerpHexColor(peakColor, FIREFLY_WARM_GOLD, flashWarmth);
+
+      // Soft radial halo Sprite on overLayer
+      const haloAlpha = flashIntensity * this.fireflyAmbientAlpha * 0.84;
+      if (haloAlpha > 0.006) {
+        ff.haloSprite.visible = true;
+        ff.haloSprite.position.set(iso.x, py);
+        const sc = 0.24 + flashIntensity * 0.44;
+        ff.haloSprite.scale.set(sc, sc);
+        ff.haloSprite.tint = glowColor;
+        ff.haloSprite.alpha = haloAlpha;
+      } else {
+        ff.haloSprite.visible = false;
+        ff.haloSprite.alpha = 0;
+      }
+
+      // Faint 2-step motion trail while bioluminescent
+      if (flashIntensity > 0.05) {
+        const d1 = Math.hypot(ff.x - ff.prev1.x, ff.z - ff.prev1.z);
+        const d2 = Math.hypot(ff.prev1.x - ff.prev2.x, ff.prev1.z - ff.prev2.z);
+        if (d1 < 60 && d2 < 60 && d1 + d2 > 0.4) {
+          const p1 = worldToIso(ff.prev1.x, ff.prev1.z);
+          const p2 = worldToIso(ff.prev2.x, ff.prev2.z);
+          const p1y = p1.y - ff.prev1.h;
+          const p2y = p2.y - ff.prev2.h;
+          fbg
+            .moveTo(p2.x, p2y)
+            .lineTo(p1.x, p1y)
+            .stroke({
+              width: 0.85,
+              color: glowColor,
+              alpha: flashIntensity * this.fireflyAmbientAlpha * 0.16,
+              cap: 'round',
+            });
+          fbg
+            .moveTo(p1.x, p1y)
+            .lineTo(iso.x, py)
+            .stroke({
+              width: 1.15,
+              color: glowColor,
+              alpha: flashIntensity * this.fireflyAmbientAlpha * 0.3,
+              cap: 'round',
+            });
+        }
+      }
+
+      // Tiny dark sumi-ink insect core (#10161b) + luminous abdomen pinpoint
+      const bodyAlpha = clamp(this.fireflyAmbientAlpha * (0.3 + flashIntensity * 0.55), 0, 0.82);
+      if (bodyAlpha > 0.04) {
+        fbg
+          .ellipse(iso.x, py - 0.6, 1.35, 0.95)
+          .fill({ color: FIREFLY_SUMI_CORE, alpha: bodyAlpha });
+      }
+      if (flashIntensity > 0.04) {
+        fbg.circle(iso.x, py + 0.5, 0.85 + flashIntensity * 0.8).fill({
+          color: glowColor,
+          alpha: clamp(flashIntensity * this.fireflyAmbientAlpha * 0.95, 0, 0.95),
+        });
+      }
+
+      // Subtle dim water reflection glint directly on the water surface below low-flying fireflies
+      if (flashIntensity > 0.05 && ff.h < 42) {
+        const lowFactor = clamp(1 - (ff.h - 6) / 36, 0, 1);
+        const reflAlpha = flashIntensity * this.fireflyAmbientAlpha * lowFactor * 0.24;
+        if (reflAlpha > 0.008) {
+          const rx = 3.0 + flashIntensity * 4.6 * lowFactor;
+          const ry = Math.max(1.1, rx * ISO_SQUASH * 0.52);
+          frg.ellipse(iso.x, iso.y, rx, ry).fill({ color: glowColor, alpha: reflAlpha });
+          frg
+            .ellipse(iso.x, iso.y, rx * 0.45, ry * 0.48)
+            .fill({ color: 0xfff8d6, alpha: reflAlpha * 0.65 });
+        }
+      }
     }
 
     // 8.5 Region Awakening Firefly Thread (D-06): curved golden ribbon across world space
