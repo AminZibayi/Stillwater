@@ -22,7 +22,8 @@
     "pixi-filters": "^6.1.5",
     "pixi.js": "~8.23.0",
     "simplex-noise": "^4.0.3",
-    "tone": "^15.0.4"
+    "tone": "^15.0.4",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

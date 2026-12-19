@@ -1,7 +1,40 @@
+import { z } from 'zod';
 import type { BiomeId } from './biomes';
 import type { TimeOfDay, WeatherMode } from './theme';
 
 export const SAVE_STORAGE_KEY = 'stillwater_save_v1';
+export const SAVE_BACKUP_KEY = 'stillwater_save_backup';
+
+const SaveEnvelopeSchema = z
+  .object({
+    version: z.number().int().optional(),
+  })
+  .passthrough();
+
+function backupRawSave(
+  storage: Pick<Storage, 'getItem'> & Partial<Pick<Storage, 'setItem'>>,
+  raw: string,
+): void {
+  if (typeof storage.setItem !== 'function') return;
+  try {
+    storage.setItem(SAVE_BACKUP_KEY, raw);
+  } catch {
+    // Ignore storage quota/access errors during backup preservation.
+  }
+}
+
+/**
+ * Migrates parsed save objects to the v1 schema shape.
+ * Returns null for unrecognized future versions so callers preserve a backup instead of wiping silently.
+ */
+function migrateSaveRecord(raw: Record<string, unknown>): Record<string, unknown> | null {
+  const version = typeof raw.version === 'number' ? raw.version : 0;
+  if (version === 1) return raw;
+  if (version === 0) {
+    return { ...raw, version: 1 };
+  }
+  return null;
+}
 
 export const LEGACY_BIOME_NAME_TO_ID: Readonly<Record<string, BiomeId>> = {
   'Whispering Reeds': 'whispering_reeds',
@@ -338,16 +371,22 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
   try {
     parsedUnknown = JSON.parse(raw);
   } catch {
+    backupRawSave(targetStorage, raw);
     return defaults;
   }
 
-  if (typeof parsedUnknown !== 'object' || parsedUnknown === null || Array.isArray(parsedUnknown)) {
+  const envelope = SaveEnvelopeSchema.safeParse(parsedUnknown);
+  if (!envelope.success) {
+    backupRawSave(targetStorage, raw);
     return defaults;
   }
-  const parsed = parsedUnknown as Record<string, unknown>;
-  if (parsed.version !== 1) {
+
+  const migrated = migrateSaveRecord(envelope.data as Record<string, unknown>);
+  if (!migrated) {
+    backupRawSave(targetStorage, raw);
     return defaults;
   }
+  const parsed = migrated;
 
   const litSanctuaries = resolveStringArray(parsed.litSanctuaries, defaults.litSanctuaries);
   const discoveredBiomes = resolveDiscoveredBiomes(
