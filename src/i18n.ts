@@ -1,8 +1,8 @@
 import type { BiomeId } from './biomes';
 import type { BoatSkinId, BottleId, CostumeId, JournalNoteId } from './cosmetics';
 import type { ChimeTimbreId, RitualId } from './missions';
-import { m } from './paraglide/messages.js';
-import { getLocale } from './paraglide/runtime.js';
+import { m } from '../generated/paraglide/messages.js';
+import { getLocale } from '../generated/paraglide/runtime.js';
 import type { ScenarioId } from './scenarios';
 import type { SplashStrings, SplashVariant } from './splashScreen';
 

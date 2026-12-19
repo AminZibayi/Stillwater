@@ -6,7 +6,7 @@ dist/
 *.tsbuildinfo
 
 # Paraglide generated output
-src/paraglide/
+generated/paraglide/
 project.inlang/cache/
 
 # Logs & local env

@@ -1,0 +1,71 @@
+/** @type {import('dependency-cruiser').IConfiguration} */
+module.exports = {
+  forbidden: [
+    {
+      name: 'no-circular',
+      severity: 'error',
+      comment: 'Zero circular dependencies across the entire codebase.',
+      from: {},
+      to: { circular: true },
+    },
+    {
+      name: 'core-is-pure',
+      severity: 'error',
+      comment: 'src/core/ may not import upper layers or runtime engines.',
+      from: { path: '^src/core/' },
+      to: {
+        path: [
+          '^src/(content|sim|render|audio|ui|platform|app)/',
+          '^node_modules/(pixi\\.js|pixi-filters|tone|gsap|@dimforge/rapier2d-compat)',
+        ],
+      },
+    },
+    {
+      name: 'content-no-runtime-engines',
+      severity: 'error',
+      comment: 'src/content/ may not depend on sim, render, audio, ui, app, or runtime engines.',
+      from: { path: '^src/content/' },
+      to: {
+        path: [
+          '^src/(sim|render|audio|ui|app)/',
+          '^node_modules/(pixi\\.js|pixi-filters|tone|gsap|@dimforge/rapier2d-compat)',
+        ],
+      },
+    },
+    {
+      name: 'sim-is-headless',
+      severity: 'error',
+      comment: 'src/sim/ must remain 100% Pixi-free, Tone-free, GSAP-free, and UI-free.',
+      from: { path: '^src/sim/' },
+      to: {
+        path: [
+          '^src/(render|audio|ui|platform|app)/',
+          '^node_modules/(pixi\\.js|pixi-filters|tone|gsap)',
+        ],
+      },
+    },
+    {
+      name: 'render-isolated-from-audio-ui-app',
+      severity: 'error',
+      from: { path: '^src/render/' },
+      to: { path: '^src/(audio|ui|app)/' },
+    },
+    {
+      name: 'audio-isolated-from-render-ui-app',
+      severity: 'error',
+      from: { path: '^src/audio/' },
+      to: { path: '^src/(render|ui|app)/' },
+    },
+    {
+      name: 'ui-isolated-from-render-audio-sim',
+      severity: 'error',
+      from: { path: '^src/ui/' },
+      to: { path: '^src/(render|audio|sim|app)/' },
+    },
+  ],
+  options: {
+    tsPreCompilationDeps: true,
+    tsConfig: { fileName: 'tsconfig.json' },
+    exclude: { path: '^(generated|dist|node_modules)/' },
+  },
+};
