@@ -34,3 +34,8 @@
 ## Verification
 - After changing shaders, visual rendering, lighting, or creature visuals, visually verify in Playwright (`browser_navigate` + `browser_console_messages` + `browser_take_screenshot`) before claiming the fix works — `typecheck`, `vitest`, and `vite build` alone cannot catch WebGPU bind-group black screens or visual regressions.
 - Run `pnpm exec biome check src` (not `.`) if any temporary worktree or scratch directory exists in the repo root.
+
+## Layered Architecture & CI Gates
+- **Layers**: `src/core/` (pure math, 16×8 torus, zero-alloc iso, `EventBus`, `OriginShiftRegistry`, `SeededRng`, `saveTypes`) → `src/content/` (biomes, palettes, cosmetics, scenarios) → `src/sim/` (100% Pixi-free headless simulation: `rowingSim`, `missionController`, `chunkTopology`, `SimTimerQueue`) → `src/render/` (PixiJS v8 views, shaders, `GraphicsContextRegistry`) → `src/audio/` (`ParamRampGuard`, Tone.js engine) → `src/ui/` (`OverlayManager`, dirty-checked HUD) → `src/platform/` (`zod` persistence, input, i18n, `assetUrl`) → `src/app/` (orchestration systems).
+- **PixiJS v8.24+ safety**: Keep `pixi.js` pinned to `~8.23.0` until all shared `GraphicsContext` templates are owned by `GraphicsContextRegistry` (releasing instances via `{ context: false }`).
+- **Full verification gate**: Run `pnpm run verify:all` (`lint` + `typecheck` + `arch:check` via `dependency-cruiser` + `test` + `build`).
