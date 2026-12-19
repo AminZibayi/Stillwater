@@ -378,6 +378,11 @@ export class HudController {
   private readonly seenUnlockKeys = new Set<string>();
   private unlockRitualActive = false;
   private unlockPumpTimer = 0;
+  private lastVignetteRgb = '';
+  private lastVignetteAlpha = '';
+  private lastCompassTransform = '';
+  private lastCoordsText = '';
+  private lastSpeedText = '';
   private zoomWhisperTimer = 0;
   private gentleWhisperTimer = 0;
   private pierUnlockWhisperTimer = 0;
@@ -1758,12 +1763,17 @@ export class HudController {
   }
 
   public updateVignette(rgb: RGB, strength: number): void {
+    const rgbStr = `${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}`;
+    const alphaStr = strength.toFixed(3);
     const root = document.documentElement.style;
-    root.setProperty(
-      '--vignette-rgb',
-      `${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}`,
-    );
-    root.setProperty('--vignette-alpha', strength.toFixed(3));
+    if (rgbStr !== this.lastVignetteRgb) {
+      this.lastVignetteRgb = rgbStr;
+      root.setProperty('--vignette-rgb', rgbStr);
+    }
+    if (alphaStr !== this.lastVignetteAlpha) {
+      this.lastVignetteAlpha = alphaStr;
+      root.setProperty('--vignette-alpha', alphaStr);
+    }
   }
 
   public pulseChimeButton(): void {
@@ -1985,7 +1995,11 @@ export class HudController {
     motorActive = false,
   ): void {
     const deg = (heading * 180) / Math.PI + 90;
-    this.compassNeedle.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    const transform = `rotate(${deg.toFixed(1)}deg)`;
+    if (transform !== this.lastCompassTransform) {
+      this.lastCompassTransform = transform;
+      this.compassNeedle.style.transform = transform;
+    }
 
     const ns =
       z <= 0
@@ -2007,7 +2021,11 @@ export class HudController {
             meters: formatNumber(Math.round(-x / 10)),
             dir: m.compass_west_short(),
           });
-    this.coordsText.textContent = m.compass_coords({ ns, ew });
+    const coordsStr = m.compass_coords({ ns, ew });
+    if (coordsStr !== this.lastCoordsText) {
+      this.lastCoordsText = coordsStr;
+      this.coordsText.textContent = coordsStr;
+    }
 
     const kt = formatNumber(speed / 28, {
       minimumFractionDigits: 1,
@@ -2020,6 +2038,10 @@ export class HudController {
         : speed > 14
           ? m.compass_verb_gliding()
           : m.compass_verb_resting();
-    this.speedText.textContent = m.compass_speed({ verb, kt });
+    const speedStr = m.compass_speed({ verb, kt });
+    if (speedStr !== this.lastSpeedText) {
+      this.lastSpeedText = speedStr;
+      this.speedText.textContent = speedStr;
+    }
   }
 }
