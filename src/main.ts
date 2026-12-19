@@ -1631,7 +1631,6 @@ async function bootstrap(): Promise<void> {
       palette,
       weather,
       targetTime,
-      waterAwakening,
     );
     const camIsoForShader = worldToIso(unwrappedCamX, unwrappedCamZ);
     waterFilter.update(
