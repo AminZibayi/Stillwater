@@ -4,10 +4,8 @@ import rawMessages from '../messages/en.json?raw';
 import { BIOME_LIST } from './biomes';
 import { BOAT_SKINS, COSTUMES, DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES } from './cosmetics';
 import {
-  type BottleArcId,
   STATIC_MESSAGES,
   formatNumber,
-  getArcCopy,
   getBiomeName,
   getBoatSkinCopy,
   getBottleCopy,
@@ -89,13 +87,6 @@ describe('i18n facade', () => {
     expect(getScenarioName('breeze_reeds')).toBe('Breeze Through the Reeds');
     expect(getRitualTitle('current_dance')).toBe('Current Dance');
     expect(getPondArtCopy('current_dance').note.trim().length).toBeGreaterThan(0);
-
-    const arcs: BottleArcId[] = ['arc_1', 'arc_2', 'arc_3', 'finale'];
-    for (const arc of arcs) {
-      const copy = getArcCopy(arc);
-      expect(copy.title.trim().length).toBeGreaterThan(0);
-      expect(copy.voice.trim().length).toBeGreaterThan(0);
-    }
   });
 
   it('enforces unified canonical Stamp names (U-01) across all 10 Drift Bottles', () => {
@@ -128,6 +119,8 @@ describe('i18n facade', () => {
       { pattern: /\blit lanterns\b/i, reason: 'use lit Shrines instead of lit lanterns' },
       { pattern: /\bmooring pill\b/i, reason: 'retired yellow mooring pill; use dock whisper' },
       { pattern: /\bbottle stor(y|ies)\b/i, reason: 'use Stamps instead of bottle stories' },
+      { pattern: /\bArc (I|II|III)\b/, reason: 'remove internal Arc I/II/III jargon' },
+      { pattern: /\bAct (I|II)\b/, reason: 'remove internal Act I/II jargon' },
     ];
 
     for (const [key, value] of Object.entries(messages)) {

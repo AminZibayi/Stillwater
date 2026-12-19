@@ -31,8 +31,6 @@ export interface JournalNoteCopy {
   clue: string;
 }
 
-export type BottleArcId = 'arc_1' | 'arc_2' | 'arc_3' | 'finale';
-
 export interface BottleCopy {
   title: string;
   quote: string;
@@ -43,11 +41,6 @@ export interface BottleCopy {
 export interface PondArtCopy {
   title: string;
   note: string;
-}
-
-export interface ArcCopy {
-  title: string;
-  voice: string;
 }
 
 const BIOME_NAMES: Record<BiomeId, () => string> = {
@@ -281,20 +274,6 @@ const POND_ART_NOTES: Record<RitualId | 'current_dance', () => string> = {
   stillness_encounter: m.pond_art_stillness_encounter_note,
 };
 
-const ARC_TITLES: Record<BottleArcId, () => string> = {
-  arc_1: m.arc_1_title,
-  arc_2: m.arc_2_title,
-  arc_3: m.arc_3_title,
-  finale: m.arc_finale_title,
-};
-
-const ARC_VOICES: Record<BottleArcId, () => string> = {
-  arc_1: m.arc_1_voice,
-  arc_2: m.arc_2_voice,
-  arc_3: m.arc_3_voice,
-  finale: m.arc_finale_voice,
-};
-
 export function getBiomeName(id: BiomeId): string {
   return BIOME_NAMES[id]();
 }
@@ -351,13 +330,6 @@ export function getPondArtCopy(id: RitualId | 'current_dance'): PondArtCopy {
   return {
     title: RITUAL_TITLES[id](),
     note: POND_ART_NOTES[id](),
-  };
-}
-
-export function getArcCopy(arc: BottleArcId): ArcCopy {
-  return {
-    title: ARC_TITLES[arc](),
-    voice: ARC_VOICES[arc](),
   };
 }
 

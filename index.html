@@ -192,13 +192,14 @@
         <span class="motif-tip" data-i18n="hud_journal_tip">Field Journal (J)</span>
       </button>
 
-      <button type="button" class="motif-btn" id="settingsBtn" aria-label="Sky &amp; Water" aria-expanded="false" data-i18n-aria="atmosphere_aria">
+      <button type="button" class="motif-btn" id="settingsBtn" aria-label="Settings" aria-expanded="false" data-i18n-aria="atmosphere_aria">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path class="moon-body" d="M15.8 5.2 A6.2 6.2 0 1 0 19.4 14.2 A5.2 5.2 0 0 1 15.8 5.2 Z"/>
-          <path d="M4.5 18.2 Q8.5 16.8 12.5 18.2 T19.5 18.2" stroke-width="1.35"/>
-          <path d="M7.5 21 Q11 19.9 15.5 21" stroke-width="1.2" opacity="0.7"/>
+          <path d="M5 7 H19 M5 12 H19 M5 17 H19" stroke-width="1.35" stroke-linecap="round"/>
+          <circle cx="9" cy="7" r="2.1" fill="#18222a" stroke="currentColor" stroke-width="1.35"/>
+          <circle cx="15" cy="12" r="2.1" fill="#18222a" stroke="currentColor" stroke-width="1.35"/>
+          <circle cx="10.5" cy="17" r="2.1" fill="#18222a" stroke="currentColor" stroke-width="1.35"/>
         </svg>
-        <span class="motif-tip" data-i18n="atmosphere_title">Sky &amp; Water</span>
+        <span class="motif-tip" data-i18n="atmosphere_title">Settings</span>
       </button>
 
       <button type="button" class="motif-btn tip-right" id="helpBtn" aria-label="Field Guide" aria-expanded="false" data-i18n-aria="guide_title">
@@ -219,10 +220,10 @@
     </div>
   </header>
 
-  <!-- Diegetic Ink & Paper Water-Wash Scrim: Sky & Water -->
-  <aside class="ink-sheet" id="settingsDrawer" aria-label="Sky and Water" data-i18n-aria="atmosphere_aria">
+  <!-- Diegetic Ink & Paper Water-Wash Scrim: Settings -->
+  <aside class="ink-sheet" id="settingsDrawer" aria-label="Settings" data-i18n-aria="atmosphere_aria">
     <div class="sheet-header">
-      <span class="sheet-title" data-i18n="atmosphere_title">Sky &amp; Water</span>
+      <span class="sheet-title" data-i18n="atmosphere_title">Settings</span>
       <button type="button" class="sheet-close" id="closeSettingsBtn" aria-label="Close" data-i18n-aria="hud_close_aria">&times;</button>
     </div>
 
@@ -360,7 +361,7 @@
       </div>
 
       <div class="journal-pane" id="tabPostcards">
-        <div class="stamps-arcs" id="journalStampsGrid"></div>
+        <div class="stamps-grid" id="journalStampsGrid"></div>
         <div class="postcard-stage" id="postcardDetail"></div>
       </div>
 
@@ -481,6 +482,7 @@
           <path d="M12 10.2 C10.8 11.8 11.2 13.4 12 13.8 C12.8 13.4 13.2 11.8 12 10.2 Z" fill="currentColor"/>
           <path d="M5.5 19 Q12 17.2 18.5 19" stroke-width="1.35"/>
         </svg>
+        <span class="lantern-count-badge" id="wishLanternBadge" aria-hidden="true">3</span>
         <span class="motif-tip" data-i18n="hud_wish_lantern_tip">Release Lantern (L)</span>
       </button>
 

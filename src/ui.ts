@@ -2,9 +2,7 @@ import gsap from 'gsap';
 import type { ChimeTimbre as AudioChimeTimbre, VolumeChannel } from './audio';
 import { type BiomeId, getWaterChunks } from './biomes';
 import {
-  ARC_BOTTLE_IDS,
   BOAT_SKINS,
-  type BottleArcId,
   type BottleId,
   COSTUMES,
   DRIFT_BOTTLE_CATALOG,
@@ -14,7 +12,6 @@ import {
 } from './cosmetics';
 import {
   formatNumber,
-  getArcCopy,
   getBiomeName,
   getBoatSkinCopy,
   getBottleCopy,
@@ -104,8 +101,6 @@ const WEATHER_ANGLES: Readonly<Record<WeatherMode, number>> = {
   rain: 225,
   still: 315,
 };
-
-const ARC_ORDER: readonly BottleArcId[] = ['arc_1', 'arc_2', 'arc_3', 'finale'];
 
 const COMPASS_STAR_RADIUS_PX = 25;
 
@@ -307,6 +302,9 @@ export class HudController {
   private readonly speedText = document.getElementById('speedText') as HTMLElement;
   private readonly btnChime = document.getElementById('btnChime') as HTMLButtonElement;
   private readonly btnWishLantern = document.getElementById('btnWishLantern') as HTMLButtonElement;
+  private readonly wishLanternBadge = document.getElementById(
+    'wishLanternBadge',
+  ) as HTMLElement | null;
   private readonly zenRestoreBtn = document.getElementById('zenRestoreBtn') as HTMLButtonElement;
   private readonly inkClockWrap = document.getElementById('inkClockWrap') as HTMLElement | null;
   private readonly inkClockBtn = document.getElementById('inkClockBtn') as HTMLButtonElement | null;
@@ -848,15 +846,31 @@ export class HudController {
 
   public syncUnlockedTools(tools: UnlockedTools, carriedLanterns: number): void {
     this.currentTools = { ...tools };
+    const count = Math.max(0, Math.min(3, Math.round(carriedLanterns)));
     this.btnChime.classList.toggle('hidden', !tools.waterBell);
     this.chimeSettingGroup?.classList.toggle('hidden', !tools.waterBell);
     this.btnWishLantern.classList.toggle('hidden', !tools.wishLanterns);
-    this.btnWishLantern.classList.toggle('is-empty', tools.wishLanterns && carriedLanterns <= 0);
+    this.btnWishLantern.classList.toggle('is-empty', tools.wishLanterns && count <= 0);
+    if (this.wishLanternBadge) {
+      this.wishLanternBadge.textContent = String(count);
+      this.wishLanternBadge.classList.toggle('is-empty', count <= 0);
+    }
     this.journalBtn.classList.toggle('hidden', !tools.journalCompass);
     this.compassWrap.classList.toggle('hidden', !tools.journalCompass);
     this.inkClockWrap?.classList.toggle('hidden', !tools.portableClock);
     this.weatherGlassWrap?.classList.toggle('hidden', !tools.portableWeatherGlass);
     this.renderGuideEntries();
+  }
+
+  public pulseWishLanternRefill(): void {
+    const badge = this.wishLanternBadge;
+    if (!badge) return;
+    badge.classList.remove('is-refilled');
+    void badge.offsetWidth;
+    badge.classList.add('is-refilled');
+    window.setTimeout(() => {
+      badge.classList.remove('is-refilled');
+    }, 950);
   }
 
   public updateBiomeLabel(name: string): void {
@@ -1413,82 +1427,57 @@ export class HudController {
       this.journalTallyBar.appendChild(span);
     }
 
-    // Tab 2: Drift-Bottle Postcards & Stamps grouped into 4 Arc bands with 3-state progression
+    // Tab 2: Drift-Bottle Postcards & Stamps as one continuous 5×2 keepsake spread
     this.journalStampsGrid.replaceChildren();
-    for (const arcId of ARC_ORDER) {
-      const arcCopy = getArcCopy(arcId);
-      const band = document.createElement('div');
-      band.className = 'stamp-arc-band';
+    for (let idx = 0; idx < DRIFT_BOTTLE_CATALOG.length; idx++) {
+      const bottle = DRIFT_BOTTLE_CATALOG[idx];
+      const completed = save.bottlesCompleted.includes(bottle.id);
+      const found = completed || save.bottlesFound.includes(bottle.id);
+      const stateClass = completed
+        ? 'state-sealed'
+        : found
+          ? 'state-unsealed'
+          : 'state-undiscovered';
+      const isTracked = save.activeBottleId === bottle.id && !completed;
+      const bottleCopy = getBottleCopy(bottle.id);
+      const bottleBiomeName = getBiomeName(bottle.biomeId);
 
-      const header = document.createElement('div');
-      header.className = 'stamp-arc-header';
-      const titleEl = document.createElement('span');
-      titleEl.className = 'stamp-arc-title';
-      titleEl.textContent = arcCopy.title;
-      const voiceEl = document.createElement('span');
-      voiceEl.className = 'stamp-arc-voice';
-      voiceEl.textContent = arcCopy.voice;
-      header.append(titleEl, voiceEl);
-      band.appendChild(header);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `stamp-btn ${stateClass}`;
+      if (idx === this.selectedBottleIdx) btn.classList.add('active');
+      if (isTracked) btn.classList.add('tracked');
 
-      const row = document.createElement('div');
-      row.className = arcId === 'finale' ? 'stamp-arc-row stamp-arc-finale' : 'stamp-arc-row';
+      const img = document.createElement('img');
+      img.className = `stamp-img ${stateClass}`;
+      img.src = bottle.stampImage;
+      img.alt = bottleCopy.stampName;
+      img.loading = 'lazy';
 
-      for (const bottleId of ARC_BOTTLE_IDS[arcId]) {
-        const idx = DRIFT_BOTTLE_CATALOG.findIndex((b) => b.id === bottleId);
-        const bottle = DRIFT_BOTTLE_CATALOG[idx];
-        if (!bottle) continue;
-        const completed = save.bottlesCompleted.includes(bottle.id);
-        const found = completed || save.bottlesFound.includes(bottle.id);
-        const stateClass = completed
-          ? 'state-sealed'
-          : found
-            ? 'state-unsealed'
-            : 'state-undiscovered';
-        const isTracked = save.activeBottleId === bottle.id && !completed;
-        const bottleCopy = getBottleCopy(bottle.id);
-        const bottleBiomeName = getBiomeName(bottle.biomeId);
+      const lbl = document.createElement('span');
+      lbl.className = 'stamp-label';
+      lbl.textContent = found
+        ? bottleCopy.title
+        : m.journal_stamp_locked_label({ number: bottle.number, biomeName: bottleBiomeName });
 
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `stamp-btn ${stateClass}`;
-        if (idx === this.selectedBottleIdx) btn.classList.add('active');
-        if (isTracked) btn.classList.add('tracked');
-
-        const img = document.createElement('img');
-        img.className = `stamp-img ${stateClass}`;
-        img.src = bottle.stampImage;
-        img.alt = bottleCopy.stampName;
-        img.loading = 'lazy';
-
-        const lbl = document.createElement('span');
-        lbl.className = 'stamp-label';
-        lbl.textContent = found
-          ? bottleCopy.title
-          : m.journal_stamp_locked_label({ number: bottle.number, biomeName: bottleBiomeName });
-
-        btn.append(img, lbl);
-        if (completed) {
-          const pill = document.createElement('span');
-          pill.className = 'stamp-status-pill is-sealed';
-          pill.textContent = m.stamp_status_sealed();
-          btn.appendChild(pill);
-        } else if (found) {
-          const pill = document.createElement('span');
-          pill.className = 'stamp-status-pill is-unsealed';
-          pill.textContent = m.stamp_status_unsealed();
-          btn.appendChild(pill);
-        }
-
-        btn.addEventListener('click', () => {
-          this.selectedBottleIdx = idx;
-          this.renderJournal(save);
-        });
-        row.appendChild(btn);
+      btn.append(img, lbl);
+      if (completed) {
+        const pill = document.createElement('span');
+        pill.className = 'stamp-status-pill is-sealed';
+        pill.textContent = m.stamp_status_sealed();
+        btn.appendChild(pill);
+      } else if (found) {
+        const pill = document.createElement('span');
+        pill.className = 'stamp-status-pill is-unsealed';
+        pill.textContent = m.stamp_status_unsealed();
+        btn.appendChild(pill);
       }
 
-      band.appendChild(row);
-      this.journalStampsGrid.appendChild(band);
+      btn.addEventListener('click', () => {
+        this.selectedBottleIdx = idx;
+        this.renderJournal(save);
+      });
+      this.journalStampsGrid.appendChild(btn);
     }
 
     const activeBottle = DRIFT_BOTTLE_CATALOG[this.selectedBottleIdx] ?? DRIFT_BOTTLE_CATALOG[0];

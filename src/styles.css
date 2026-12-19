@@ -191,6 +191,58 @@ body,
   opacity: 0.42;
 }
 
+.lantern-count-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #f1e6c9;
+  color: #161c22;
+  border: 1.5px solid #10161b;
+  box-shadow: 0 1px 4px rgba(8, 12, 16, 0.45);
+  font-family: "Inter", sans-serif;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 0.24s ease, background 0.24s ease, transform 0.24s ease;
+}
+
+.lantern-count-badge.is-empty {
+  background: #313a42;
+  color: rgba(238, 236, 226, 0.62);
+  border-color: rgba(16, 22, 27, 0.85);
+  opacity: 0.82;
+}
+
+.lantern-count-badge.is-refilled {
+  animation: lanternBadgeRefill 0.9s ease-out;
+}
+
+@keyframes lanternBadgeRefill {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(242, 194, 124, 0.85);
+    background: #f8e4a8;
+  }
+  40% {
+    transform: scale(1.24);
+    box-shadow: 0 0 10px 4px rgba(242, 194, 124, 0.62);
+    background: #fae9b7;
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 1px 4px rgba(8, 12, 16, 0.45);
+    background: #f1e6c9;
+  }
+}
+
 .top-controls,
 .bottom-actions {
   display: flex;
@@ -1511,49 +1563,10 @@ body,
   gap: 12px;
 }
 
-.stamps-arcs {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.stamp-arc-band {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.stamp-arc-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  border-bottom: 1px solid rgba(226, 221, 208, 0.1);
-  padding-bottom: 3px;
-}
-
-.stamp-arc-title {
-  font-family: "Newsreader", Georgia, serif;
-  font-size: 0.8rem;
-  color: var(--text-soft);
-  letter-spacing: 0.02em;
-}
-
-.stamp-arc-voice {
-  font-family: "Newsreader", Georgia, serif;
-  font-style: italic;
-  font-size: 0.72rem;
-  color: var(--text-muted);
-}
-
-.stamp-arc-row {
+.stamps-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.stamp-arc-row.stamp-arc-finale {
-  grid-template-columns: minmax(0, 220px);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .stamp-btn {
@@ -1955,12 +1968,9 @@ body,
     gap: 10px;
   }
 
-  .stamp-arc-row {
+  .stamps-grid {
     grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
-  }
-
-  .stamp-arc-row.stamp-arc-finale {
-    grid-template-columns: 1fr;
+    gap: 8px;
   }
 
   .postcard-stage {
