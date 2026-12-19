@@ -10,6 +10,7 @@ import {
   wrapChunkZ,
 } from './biomes';
 import { CHUNK_SIZE, ISO_SQUASH } from './theme';
+import signaturePropViewSrc from './render/world/signaturePropView.ts?raw';
 import worldSrc from './world.ts?raw';
 
 describe('Phase 0 characterization baselines', () => {
@@ -34,8 +35,9 @@ describe('Phase 0 characterization baselines', () => {
     // Intentional pre-retune characterization: world.ts currently iterates dense wake
     // samples with += 3 across 5 prop-coupling loops. Keep behavior identical during
     // structural refactoring and update only in a dedicated feel-tuning PR.
+    const combined = `${worldSrc}\n${signaturePropViewSrc}`;
     const strideMatches =
-      worldSrc.match(/for \(let \w+ = 0; \w+ < wake\.length; \w+ \+= 3\)/g) ?? [];
+      combined.match(/for \(let \w+ = 0; \w+ < wake\.length; \w+ \+= 3\)/g) ?? [];
     expect(strideMatches.length).toBe(5);
   });
 });
