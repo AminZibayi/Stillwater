@@ -24,7 +24,7 @@ export interface SplashStrings {
 }
 
 export interface SplashOptions {
-  /** Base path where lotus.webp, lantern.webp, boat.webp are served (default: '/assets/splash') */
+  /** Base path where lotus.webp, lantern.webp, boat.webp are served (default: relative to vite base) */
   assetBaseUrl?: string;
   /** Initial TimeOfDay palette matching saved game state (default: 'midnight') */
   palette?: SplashPaletteId;
@@ -158,7 +158,10 @@ function rgbStr(c: Rgb, a = 1): string {
 }
 
 export function mountSplashScreen(options: SplashOptions = {}): SplashController {
-  const assetBaseUrl = (options.assetBaseUrl ?? '/assets/splash').replace(/\/+$/, '');
+  const assetBaseUrl = (options.assetBaseUrl ?? `${import.meta.env.BASE_URL}assets/splash`).replace(
+    /\/+$/,
+    '',
+  );
   const variant: SplashVariant = options.variant ?? pickNextVariant();
   const minGraceSec = (options.minGraceMs ?? 950) / 1000;
   const entryMode: SplashEntryMode = options.entryMode ?? 'tap';
@@ -243,6 +246,7 @@ export function mountSplashScreen(options: SplashOptions = {}): SplashController
   type State = 'booting' | 'ready_wait' | 'dissolving' | 'done';
   let state: State = 'booting';
   let isReadyFlag = false;
+  let artAlpha = 0;
   let bootElapsed = 0;
   let elapsed = 0;
   let dissolveT = 0;
@@ -406,7 +410,10 @@ export function mountSplashScreen(options: SplashOptions = {}): SplashController
       ctx.translate(cx, cy);
       ctx.rotate(sway);
       ctx.scale(lerp(0.86, 1.0, open) + breathe, lerp(0.82, 1.0, open) + breathe * 0.7);
-      if (ready) ctx.drawImage(artImg, -size * 0.5, -size * 0.5, size, size);
+      if (ready && artAlpha > 0.001) {
+        ctx.globalAlpha = alpha * artAlpha;
+        ctx.drawImage(artImg, -size * 0.5, -size * 0.5, size, size);
+      }
 
       ctx.globalCompositeOperation = 'screen';
       const stR = lerp(24, 52, open) * s * (0.78 + 0.22 * Math.sin(elapsed * 2.1 * m));
@@ -459,7 +466,10 @@ export function mountSplashScreen(options: SplashOptions = {}): SplashController
       ctx.rotate(sway);
       const bScale = 1 + Math.sin(elapsed * 1.4 * m) * 0.012;
       ctx.scale(bScale, bScale);
-      if (ready) ctx.drawImage(artImg, -size * 0.5, -size * 0.5, size, size);
+      if (ready && artAlpha > 0.001) {
+        ctx.globalAlpha = alpha * artAlpha;
+        ctx.drawImage(artImg, -size * 0.5, -size * 0.5, size, size);
+      }
 
       ctx.globalCompositeOperation = 'screen';
       const flameR = lerp(32, 68, kindle) * s * flicker;
@@ -503,7 +513,10 @@ export function mountSplashScreen(options: SplashOptions = {}): SplashController
       ctx.save();
       ctx.translate(cx + driftX, cy + bob);
       ctx.rotate(pitch);
-      if (ready) ctx.drawImage(artImg, -size * 0.5, -size * 0.5, size, size);
+      if (ready && artAlpha > 0.001) {
+        ctx.globalAlpha = alpha * artAlpha;
+        ctx.drawImage(artImg, -size * 0.5, -size * 0.5, size, size);
+      }
       ctx.restore();
     }
 
@@ -555,6 +568,12 @@ export function mountSplashScreen(options: SplashOptions = {}): SplashController
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     elapsed += dt;
+
+    // Ease the watercolor illustration in once its source has loaded
+    // (0 → 1 over ~0.33s) instead of popping in on the first frame.
+    if (artImg.complete && artImg.naturalWidth > 0 && artAlpha < 1) {
+      artAlpha = Math.min(1, artAlpha + dt * 3.0);
+    }
 
     const tgt = PALETTES[targetPalette];
     const bt = Math.min(1, dt * 3.0);
@@ -695,7 +714,7 @@ export function mountSplashScreen(options: SplashOptions = {}): SplashController
 
   function onEnterKey(e: KeyboardEvent): void {
     if (state !== 'ready_wait') return;
-    if (e.key !== 'Enter' && e.code !== 'NumpadEnter') return;
+    if (e.key !== 'Enter' && e.code !== 'NumpadEnter' && e.key !== ' ') return;
     e.preventDefault();
     options.onUserGesture?.();
     triggerDissolve();

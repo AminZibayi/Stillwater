@@ -83,8 +83,10 @@ async function bootstrap(): Promise<void> {
   // arrive before the audio engine exists are replayed through unlockAudioFromSplash.
   let splashActive = true;
   let unlockAudioFromSplash: (() => void) | null = null;
+  // Respect vite's relative base (base: './') so splash art resolves on subpath deploys
+  const splashAssetBase = `${import.meta.env.BASE_URL}assets/splash`;
   const splash = mountSplashScreen({
-    assetBaseUrl: '/assets/splash',
+    assetBaseUrl: splashAssetBase,
     // The pond always boots at the midnight TimeOfDay (mood is not persisted yet).
     palette: 'midnight',
     entryMode: 'tap',
@@ -93,9 +95,7 @@ async function bootstrap(): Promise<void> {
     onUserGesture: () => {
       // The entering gesture is the moment the pond wakes: lift the simulation
       // freeze, restore auto-drift, and bring up ambience beneath the curtain.
-      // unlockAudioFromSplash replays taps that land before the audio engine
-      // exists and also covers keyboard (Enter) entry, which skips the global
-      // pointerdown unlock.
+      // unlockAudioFromSplash starts the audio engine from this gesture.
       splashActive = false;
       boat.autoDrift = true;
       hud.setAutoDriftActive(true);
@@ -635,6 +635,9 @@ async function bootstrap(): Promise<void> {
   };
 
   const handleGlobalUnlock = (e: Event): void => {
+    // While the splash curtain is up, taps belong to the splash; audio and
+    // gameplay unlock on the actual entry gesture (onUserGesture).
+    if (splashActive) return;
     if (e.target instanceof Element && e.target.closest('#muteBtn')) return;
     ensureAudioUnlocked();
   };
@@ -731,6 +734,8 @@ async function bootstrap(): Promise<void> {
   window.addEventListener(
     'wheel',
     (e) => {
+      // Hold the camera while the splash curtain is up
+      if (splashActive) return;
       if (hud.isOverlayOpen()) {
         // Keep plain wheel scrolling native, but never let ctrl/meta-wheel pinch zoom leak to the page.
         if (resolveOverlayWheelAction(e) === 'block-browser-zoom' && e.cancelable) {
@@ -756,6 +761,8 @@ async function bootstrap(): Promise<void> {
   window.addEventListener(
     'gesturestart',
     (e) => {
+      // Hold the camera while the splash curtain is up
+      if (splashActive) return;
       if (e.cancelable) e.preventDefault();
       if (hud.isOverlayOpen()) return;
       gestureStartZoom = targetZoom;
@@ -765,6 +772,8 @@ async function bootstrap(): Promise<void> {
   window.addEventListener(
     'gesturechange',
     (e) => {
+      // Hold the camera while the splash curtain is up
+      if (splashActive) return;
       if (e.cancelable) e.preventDefault();
       if (hud.isOverlayOpen()) return;
       const scale = (e as Event & { scale?: number }).scale;
@@ -814,6 +823,8 @@ async function bootstrap(): Promise<void> {
   });
 
   app.canvas.addEventListener('pointerdown', (e) => {
+    // Hold the audio unlock while the splash curtain is up
+    if (splashActive) return;
     ensureAudioUnlocked();
     const overlayOpen = hud.isOverlayOpen();
     if (e.pointerType === 'touch' && !overlayOpen) {
@@ -894,6 +905,8 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('pointermove', (e) => {
+    // Hold all pointer interaction while the splash curtain is up
+    if (splashActive) return;
     if (hud.isOverlayOpen()) {
       resetTouchPinch();
       return;
