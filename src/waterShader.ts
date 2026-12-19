@@ -27,8 +27,10 @@ void main(void) {
 const GL_FRAG = `in vec2 vTextureCoord;
 out vec4 finalColor;
 
-uniform vec4 uResolution;   // xy = viewport px, zw = camera world xy
-uniform vec4 uWaterColor;   // rgb 0..1, a = time seconds
+uniform highp vec4 uInputSize;
+uniform highp vec4 uOutputFrame;
+uniform highp vec4 uResolution;   // xy = viewport px, zw = camera world xy
+uniform highp vec4 uWaterColor;   // rgb 0..1, a = time seconds
 uniform vec4 uDeepColor;    // rgb 0..1, a = waveSpeed
 uniform vec4 uSheenColor;   // rgb 0..1, a = sheenIntensity
 uniform vec4 uParams;       // x = waveScale, y = causticStrength, z = horizonBandY, w = cameraZoom
@@ -44,7 +46,12 @@ float waveField(vec2 p, float t) {
 
 void main(void) {
   vec4 _src = texture(uTexture, vTextureCoord);
-  vec2 fragPx = vTextureCoord * uResolution.xy;
+  vec2 screenUv = clamp(
+    (vTextureCoord * uInputSize.xy) / max(uOutputFrame.zw, vec2(1.0)),
+    0.0,
+    1.0
+  );
+  vec2 fragPx = screenUv * uResolution.xy;
   float zoom = max(uParams.w, 0.25);
   vec2 worldPos = (fragPx - uResolution.xy * 0.5) / zoom + uResolution.zw;
   float t = uWaterColor.a * uDeepColor.a;
@@ -178,7 +185,12 @@ fn waveField(p: vec2<f32>, t: f32) -> f32 {
 @fragment
 fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let _src = textureSample(uTexture, uSampler, uvIn);
-  let fragPx = uvIn * waterUniforms.uResolution.xy;
+  let screenUv = clamp(
+    (uvIn * gfu.uInputSize.xy) / max(gfu.uOutputFrame.zw, vec2<f32>(1.0)),
+    vec2<f32>(0.0),
+    vec2<f32>(1.0)
+  );
+  let fragPx = screenUv * waterUniforms.uResolution.xy;
   let zoom = max(waterUniforms.uParams.w, 0.25);
   let worldPos = (fragPx - waterUniforms.uResolution.xy * 0.5) / zoom + waterUniforms.uResolution.zw;
   let t = waterUniforms.uWaterColor.a * waterUniforms.uDeepColor.a;
