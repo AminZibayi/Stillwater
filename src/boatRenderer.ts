@@ -12,6 +12,7 @@ import {
   solveTwoBoneIK,
 } from './rowing';
 import { type PondPalette, rgbToHex, worldToIso } from './theme';
+import { drawWishLanternGeometry } from './wishLanternArt';
 
 const INK = 0x10161b;
 const CREAM = 0xeeece2;
@@ -905,26 +906,16 @@ export class BoatRenderer {
     lanHex: number,
     nowSec: number,
   ): void {
-    const flicker = 0.92 + Math.sin(nowSec * 8) * 0.08;
-    if (warmth > 0.05) {
-      gOver.circle(pLantern.x, pLantern.y - 4, 16 * warmth).fill({
-        color: lanHex,
-        alpha: warmth * 0.22 * flicker,
-      });
-    }
-    gOver
-      .ellipse(pLantern.x, pLantern.y + 1.5, 6.8, 3.0)
-      .fill(0x8a5b3b)
-      .stroke({ width: 1.1, color: INK });
-    gOver
-      .roundRect(pLantern.x - 4.8, pLantern.y - 9.5, 9.6, 10.5, 2.2)
-      .fill({ color: lanHex, alpha: 0.45 + warmth * 0.55 })
-      .stroke({ width: 1.2, color: INK });
-    if (warmth > 0.15) {
-      gOver
-        .circle(pLantern.x, pLantern.y - 4.2, 2.5 * warmth * flicker)
-        .fill({ color: 0xfff8df, alpha: warmth * 0.95 });
-    }
+    drawWishLanternGeometry(gOver, {
+      mode: 'held',
+      x: pLantern.x,
+      y: pLantern.y,
+      scale: 0.84,
+      warmth,
+      nowSec,
+      phase: 0.6,
+      lanHex,
+    });
   }
 
   private drawCostumeTorso(

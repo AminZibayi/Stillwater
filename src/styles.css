@@ -193,17 +193,19 @@ body,
 
 .lantern-count-badge {
   position: absolute;
-  top: -5px;
-  right: -5px;
-  width: 18px;
-  height: 18px;
+  top: -2px;
+  right: -2px;
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  padding: 0;
   border-radius: 50%;
   background: #f1e6c9;
   color: #161c22;
-  border: 1.5px solid #10161b;
-  box-shadow: 0 1px 4px rgba(8, 12, 16, 0.45);
+  border: 1px solid rgba(16, 22, 27, 0.88);
+  box-shadow: 0 1px 3px rgba(8, 12, 16, 0.42);
   font-family: "Inter", sans-serif;
-  font-size: 0.66rem;
+  font-size: 9px;
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -218,11 +220,11 @@ body,
   background: #313a42;
   color: rgba(238, 236, 226, 0.62);
   border-color: rgba(16, 22, 27, 0.85);
-  opacity: 0.82;
+  opacity: 0.8;
 }
 
 .lantern-count-badge.is-refilled {
-  animation: lanternBadgeRefill 0.9s ease-out;
+  animation: lanternBadgeRefill 0.85s ease-out;
 }
 
 @keyframes lanternBadgeRefill {

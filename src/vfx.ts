@@ -335,6 +335,8 @@ export class PondVfx {
   private firefliesSeededWithAnchors = false;
   private fireflyTrailTimer = 0;
   private currentSilentGlideAlpha = 0;
+  private readonly shrineFireflyCharge = new Map<string, number>();
+  private lastShrineAnchors: readonly FireflyAnchor[] = [];
 
   constructor() {
     this.shimmerLayer.addChild(this.shimmerGfx);
@@ -716,8 +718,60 @@ export class PondVfx {
     }
   }
 
+  private shrinePoolKey(x: number, z: number): string {
+    return `${Math.round(x / 32)},${Math.round(z / 32)}`;
+  }
+
+  private getShrineCharge(x: number, z: number): number {
+    return this.shrineFireflyCharge.get(this.shrinePoolKey(x, z)) ?? 1;
+  }
+
+  /** Drains nearby shrine firefly charge pools when oars splash, a bell chimes, or a lantern is released. */
+  private drainShrinePoolsNear(wx: number, wz: number, radius: number, amount: number): void {
+    const reach = radius + 45;
+    for (const a of this.lastShrineAnchors) {
+      if (a.kind !== 'shrine') continue;
+      const d = Math.hypot(toroidalDeltaX(wx, a.x), toroidalDeltaZ(wz, a.z));
+      if (d <= reach) {
+        const key = this.shrinePoolKey(a.x, a.z);
+        const cur = this.shrineFireflyCharge.get(key) ?? 1;
+        const falloff = clamp(1 - d / reach, 0.35, 1);
+        this.shrineFireflyCharge.set(key, clamp(cur - amount * falloff, 0, 1));
+      }
+    }
+  }
+
+  /** Depletes a shrine's firefly pool while the boat lingers beside it, then slowly refills it when undisturbed. */
+  private updateShrineFireflyPools(
+    dt: number,
+    boatX: number,
+    boatZ: number,
+    anchors: readonly FireflyAnchor[] | undefined,
+  ): void {
+    if (anchors) {
+      this.lastShrineAnchors = anchors;
+      for (const a of anchors) {
+        if (a.kind !== 'shrine') continue;
+        const key = this.shrinePoolKey(a.x, a.z);
+        if (!this.shrineFireflyCharge.has(key)) {
+          this.shrineFireflyCharge.set(key, 1);
+        }
+        const d = Math.hypot(toroidalDeltaX(boatX, a.x), toroidalDeltaZ(boatZ, a.z));
+        const cur = this.shrineFireflyCharge.get(key) ?? 1;
+        if (d < 155) {
+          // Gentle depletion while the boat lingers right beside the stone shrine
+          this.shrineFireflyCharge.set(key, clamp(cur - 0.075 * dt, 0, 1));
+        } else if (cur < 1) {
+          // Slow natural refill (~42s from 0 -> 1) once undisturbed
+          this.shrineFireflyCharge.set(key, clamp(cur + 0.024 * dt, 0, 1));
+        }
+      }
+    }
+  }
+
   /** Scatters nearby world-space fireflies upward and outward when oars splash or disturb the water. */
   public scatterFirefliesNear(wx: number, wz: number, radius = 120): void {
+    this.drainShrinePoolsNear(wx, wz, radius, 0.26);
     if (!this.firefliesSeeded || radius <= 0) return;
     for (const ff of this.fireflies) {
       const dx = toroidalDeltaX(wx, ff.x);
@@ -1148,8 +1202,16 @@ export class PondVfx {
         const d = Math.hypot(dx, dz);
         if (d > 920) continue;
         if (preferEdge && d < 280) continue;
+        const shrineCharge = a.kind === 'shrine' ? this.getShrineCharge(a.x, a.z) : 1;
+        if (a.kind === 'shrine' && shrineCharge < 0.14) continue;
         const weight =
-          a.kind === 'shrine' ? 2.4 : a.kind === 'willow' ? 1.5 : a.kind === 'reed' ? 1.35 : 1.0;
+          a.kind === 'shrine'
+            ? 2.2 * shrineCharge
+            : a.kind === 'willow'
+              ? 1.5
+              : a.kind === 'reed'
+                ? 1.35
+                : 1.0;
         nearby.push({ x: camX + dx, z: camZ + dz, kind: a.kind, weight });
         totalWeight += weight;
       }
@@ -1158,8 +1220,16 @@ export class PondVfx {
           const dx = toroidalDeltaX(camX, a.x);
           const dz = toroidalDeltaZ(camZ, a.z);
           if (Math.hypot(dx, dz) > 940) continue;
+          const shrineCharge = a.kind === 'shrine' ? this.getShrineCharge(a.x, a.z) : 1;
+          if (a.kind === 'shrine' && shrineCharge < 0.14) continue;
           const weight =
-            a.kind === 'shrine' ? 2.4 : a.kind === 'willow' ? 1.5 : a.kind === 'reed' ? 1.35 : 1.0;
+            a.kind === 'shrine'
+              ? 2.2 * shrineCharge
+              : a.kind === 'willow'
+                ? 1.5
+                : a.kind === 'reed'
+                  ? 1.35
+                  : 1.0;
           nearby.push({ x: camX + dx, z: camZ + dz, kind: a.kind, weight });
           totalWeight += weight;
         }
@@ -1787,6 +1857,9 @@ export class PondVfx {
       mp.sprite.alpha = mp.baseAlpha * breathe * this.mistAlpha;
     }
 
+    // Deplete/refill per-shrine firefly charge pools based on boat proximity & disturbance
+    this.updateShrineFireflyPools(dt, boatX, boatZ, fireflyAnchors);
+
     // 8. World-space autonomous fireflies: anchored to shrines, reeds, willows & banks (zero camera lock)
     const targetFireflyAlpha =
       (timeOfDay === 'midnight' ? 0.92 : timeOfDay === 'dusk' ? 0.68 : 0) *
@@ -1877,6 +1950,17 @@ export class PondVfx {
           ff.flashAge = 0;
           ff.restDuration = 1.5 + Math.random() * 3.0;
           flashIntensity = 0;
+        }
+      }
+
+      // While a shrine's firefly charge is depleted, gently release its fireflies to nearby reeds/willows/banks
+      if (ff.anchorKind === 'shrine') {
+        const charge = this.getShrineCharge(ff.anchorX, ff.anchorZ);
+        if (charge < 0.22 && ff.flashState === 'rest' && Math.random() < dt * 0.45) {
+          const picked = this.pickFireflyAnchor(camX, camZ, fireflyAnchors, idx, false);
+          ff.anchorX = picked.x;
+          ff.anchorZ = picked.z;
+          ff.anchorKind = picked.kind;
         }
       }
 

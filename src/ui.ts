@@ -380,6 +380,9 @@ export class HudController {
   private zoomWhisperTimer = 0;
   private gentleWhisperTimer = 0;
   private pierUnlockWhisperTimer = 0;
+  private readonly whisperQueue: Array<{ text: string; durationMs: number }> = [];
+  private whisperBusy = false;
+  private whisperGapTimer = 0;
 
   constructor(private readonly cb: HudCallbacks) {
     this.journalUnreadPip.className = 'journal-unread-pip hidden';
@@ -1832,14 +1835,49 @@ export class HudController {
     }, 1150);
   }
 
-  private showGentleWhisper(text: string, durationMs = 3600): void {
+  private showGentleWhisper(text: string, durationMs = 3600, delayMs = 0): void {
+    if (!this.gentleWhisper || !text.trim()) return;
+    const enqueue = (): void => {
+      // Deduplicate against currently visible text or queued items
+      if (
+        (this.whisperBusy && this.gentleWhisper?.textContent === text) ||
+        this.whisperQueue.some((w) => w.text === text)
+      ) {
+        return;
+      }
+      this.whisperQueue.push({ text, durationMs });
+      if (!this.whisperBusy) {
+        this.flushWhisperQueue();
+      }
+    };
+
+    if (delayMs > 0) {
+      window.setTimeout(enqueue, delayMs);
+    } else {
+      enqueue();
+    }
+  }
+
+  private flushWhisperQueue(): void {
     if (!this.gentleWhisper) return;
-    this.gentleWhisper.textContent = text;
+    const next = this.whisperQueue.shift();
+    if (!next) {
+      this.whisperBusy = false;
+      return;
+    }
+    this.whisperBusy = true;
+    this.gentleWhisper.textContent = next.text;
     this.gentleWhisper.classList.add('visible');
+
     window.clearTimeout(this.gentleWhisperTimer);
     this.gentleWhisperTimer = window.setTimeout(() => {
       this.gentleWhisper?.classList.remove('visible');
-    }, durationMs);
+      // Calm 1.4s breathing gap before the next whisper can fade in
+      window.clearTimeout(this.whisperGapTimer);
+      this.whisperGapTimer = window.setTimeout(() => {
+        this.flushWhisperQueue();
+      }, 1400);
+    }, next.durationMs);
   }
 
   /** Quiet 3.2s bottom whisper for cosmetic unlocks — never pulses journalUnreadPip. */
@@ -1854,15 +1892,15 @@ export class HudController {
   }
 
   public showPondArtDiscovery(title: string): void {
-    this.showGentleWhisper(title, 3800);
+    this.showGentleWhisper(title, 3800, 900);
   }
 
   public showPhenomenonNote(title: string): void {
-    this.showGentleWhisper(title, 3400);
+    this.showGentleWhisper(title, 3400, 600);
   }
 
-  public showToolUnlockWhisper(text: string): void {
-    this.showGentleWhisper(text, 4000);
+  public showToolUnlockWhisper(text: string, delayMs = 1500): void {
+    this.showGentleWhisper(text, 4200, delayMs);
   }
 
   public dismissFirstHint(): void {

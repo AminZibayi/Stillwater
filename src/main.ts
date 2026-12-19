@@ -101,6 +101,10 @@ async function bootstrap(): Promise<void> {
   // arrive before the audio engine exists are replayed through unlockAudioFromSplash.
   let splashActive = true;
   let unlockAudioFromSplash: (() => void) | null = null;
+  // Calm, paced opening onboarding guide state (Beat 0..4) — whispers are queued in the HUD
+  let openingWhisperShown = save.tools.waterBell || save.litSanctuaries.length > 0;
+  let openingElapsedSec = 0;
+  let playerHasRowed = false;
   // Respect vite's relative base (base: './') so splash art resolves on subpath deploys
   const splashAssetBase = `${import.meta.env.BASE_URL}assets/splash`;
   const splash = mountSplashScreen({
@@ -117,13 +121,8 @@ async function bootstrap(): Promise<void> {
       boat.autoDrift = true;
       hud.setAutoDriftActive(true);
       unlockAudioFromSplash?.();
-      if (!save.tools.waterBell) {
-        window.setTimeout(() => {
-          if (!save.tools.waterBell) {
-            hud.showToolUnlockWhisper(m.hud_opening_pull_whisper());
-          }
-        }, 600);
-      }
+      // Beat 0 — Arrival: silence + water + the existing #firstHint controls only.
+      // The opening pull whisper is paced by Beat 1 in the per-frame loop below.
     },
   });
   let splashReadySignaled = false;
@@ -375,20 +374,20 @@ async function bootstrap(): Promise<void> {
     }
 
     for (const toolKey of res.unlockedTools) {
-      if (toolKey === 'portableClock') {
-        hud.showToolUnlockWhisper(m.unlock_ink_clock());
-      } else if (toolKey === 'portableWeatherGlass') {
-        hud.showToolUnlockWhisper(m.unlock_weather_glass());
-      } else if (toolKey === 'waterBell') {
-        hud.showToolUnlockWhisper(m.unlock_water_bell());
+      if (toolKey === 'waterBell') {
+        hud.showToolUnlockWhisper(m.unlock_water_bell(), 1800);
       } else if (toolKey === 'wishLanterns') {
-        hud.showToolUnlockWhisper(m.unlock_wish_lanterns());
+        hud.showToolUnlockWhisper(m.unlock_wish_lanterns(), 1600);
       } else if (toolKey === 'journalCompass') {
-        hud.showToolUnlockWhisper(m.unlock_journal_compass());
+        hud.showToolUnlockWhisper(m.unlock_journal_compass(), 2800);
+      } else if (toolKey === 'portableClock') {
+        hud.showToolUnlockWhisper(m.unlock_ink_clock(), 1600);
+      } else if (toolKey === 'portableWeatherGlass') {
+        hud.showToolUnlockWhisper(m.unlock_weather_glass(), 1600);
       } else if (toolKey === 'fixedSundials') {
-        hud.showToolUnlockWhisper(m.unlock_sundial());
+        hud.showToolUnlockWhisper(m.unlock_sundial(), 1400);
       } else if (toolKey === 'fixedWeatherVanes') {
-        hud.showToolUnlockWhisper(m.unlock_weather_vane());
+        hud.showToolUnlockWhisper(m.unlock_weather_vane(), 1400);
       }
     }
 
@@ -817,6 +816,7 @@ async function bootstrap(): Promise<void> {
   const dismissOnboardingHints = (): void => {
     hud.dismissFirstHint();
     vfx.dismissWaterHeadphoneCue();
+    playerHasRowed = true;
   };
 
   const handleGlobalUnlock = (e: Event): void => {
@@ -1220,7 +1220,10 @@ async function bootstrap(): Promise<void> {
   let elapsed = 0;
   let hudTimer = 0;
   let spatialBeaconTimer = 3.5;
-  let openingPullTimer = 0.8;
+  // Depleting & slowly refilling opening pull motes toward Lantern Cove's first Stone Shrine
+  let openingPullCharge = 3;
+  let openingPullCooldown = 3.2; // wait calmly after splash before first mote
+  let openingPullRefillTimer = 0;
 
   // Viewport-aware toroidal chunk streaming, shared by frozen boot frames and
   // live frames so the origin pond is fully composed before the curtain lifts.
@@ -1663,11 +1666,49 @@ async function bootstrap(): Promise<void> {
     );
 
     // Diegetic opening pull motes toward Lantern Cove's first Stone Shrine before Water Bell unlocks
-    if (!save.tools.waterBell && save.litSanctuaries.length === 0) {
-      openingPullTimer -= dt;
-      if (openingPullTimer <= 0) {
-        openingPullTimer = 2.2;
-        vfx.spawnOpeningPullMote(boat.x, boat.z, firstShrine.x, firstShrine.z);
+    if (!save.tools.waterBell && save.litSanctuaries.length === 0 && !splashActive) {
+      const toShrineX = firstShrine.x - boat.x;
+      const toShrineZ = firstShrine.z - boat.z;
+      const distToShrine = Math.hypot(toShrineX, toShrineZ);
+      const boatSpeed = Math.hypot(boat.vx, boat.vz);
+      const dotToward =
+        distToShrine > 1 && boatSpeed > 8
+          ? (boat.vx * toShrineX + boat.vz * toShrineZ) / (distToShrine * boatSpeed)
+          : 0;
+      const rowingTowardShrine = dotToward > 0.55;
+
+      // Slowly refill 1 charge every 14s when below max
+      if (openingPullCharge < 3) {
+        openingPullRefillTimer += dt;
+        if (openingPullRefillTimer >= 14) {
+          openingPullRefillTimer = 0;
+          openingPullCharge += 1;
+        }
+      }
+
+      // Pause emission if player is already close or rowing steadily toward the shrine
+      if (!rowingTowardShrine && distToShrine > 130 && openingPullCharge > 0) {
+        openingPullCooldown -= dt;
+        if (openingPullCooldown <= 0) {
+          vfx.spawnOpeningPullMote(boat.x, boat.z, firstShrine.x, firstShrine.z);
+          openingPullCharge -= 1;
+          // Progressive breathing interval as charges deplete: 3.4s -> 5.2s -> 7.5s
+          openingPullCooldown = openingPullCharge === 2 ? 3.4 : openingPullCharge === 1 ? 5.2 : 7.5;
+        }
+      }
+    }
+
+    // Calm Beat 1: Wait until the player has taken a stroke (+2.4s settle) or drifted 7.5s
+    if (
+      !openingWhisperShown &&
+      !splashActive &&
+      !save.tools.waterBell &&
+      save.litSanctuaries.length === 0
+    ) {
+      openingElapsedSec += dt;
+      if ((playerHasRowed && openingElapsedSec >= 2.4) || openingElapsedSec >= 7.5) {
+        openingWhisperShown = true;
+        hud.showToolUnlockWhisper(m.hud_opening_pull_whisper(), 600);
       }
     }
 

@@ -45,6 +45,7 @@ import {
   rgbToHex,
   worldToIso,
 } from './theme';
+import { drawWishLanternGeometry } from './wishLanternArt';
 import type { WakeSample } from './vfx';
 
 const INK = 0x10161b;
@@ -1094,85 +1095,189 @@ function drawFlyingHeron(
 }
 
 /**
- * Draws a hand-inked procedural floating Wish Lantern on a cedar raft base,
- * with crisp folded-paper crease lines, flickering flame core, and shimmering water reflection.
+ * High-craft procedural Japanese stone tōrō Shrine matching Stillwater's
+ * hand-inked botanical watercolor style. Splits stone architecture (`g`)
+ * from the GlowFilter-lit firebox core (`bg`) so stone ink stays razor sharp.
  */
-function drawProceduralWishLantern(
+function drawProceduralStoneShrine(
   g: Graphics,
+  bg: Graphics,
   nowSec: number,
-  phase: number,
+  seed: number,
+  lit: boolean,
+  beckon: number,
+  breath: number,
+  isOpeningShrine: boolean,
+  invitePulse: number,
   lanHex: number,
   lanRefHex: number,
-  rippleHex: number,
-  isDaylightSunBreak: boolean,
 ): void {
-  const flicker =
-    0.9 + Math.sin(nowSec * 7.2 + phase) * 0.06 + Math.sin(nowSec * 13.7 + phase * 1.9) * 0.04;
-  const refSway1 = Math.sin(nowSec * 3.1 + phase) * 1.4;
-  const refSway2 = Math.sin(nowSec * 3.9 + phase + 1.4) * 1.9;
+  const sway = Math.sin(nowSec * 2.2 + seed) * 1.5;
+  const activeGlow = lit || beckon > 0.1 || isOpeningShrine;
 
-  // Delicate expanding surface ripple around the cedar raft
-  const ringP = (nowSec * 0.48 + phase) % 1;
-  g.ellipse(0, 3.2, 9.5 + ringP * 11, (9.5 + ringP * 11) * ISO_SQUASH).stroke({
-    width: 0.85,
-    color: isDaylightSunBreak ? 0xf6de9a : rippleHex,
-    alpha: (1 - ringP) * 0.34,
+  // 1. Water contact shadow & multi-band shimmering reflection
+  g.ellipse(0, 3.4, 14.5, 5.6).fill({ color: 0x162229, alpha: 0.34 });
+  if (lit || beckon > 0.1) {
+    const refA = lit ? 0.3 * breath : beckon * 0.15;
+    g.ellipse(sway * 0.3, 9.6, 18.5 + Math.sin(nowSec * 2.2) * 1.4, 6.2).fill({
+      color: lanRefHex,
+      alpha: refA,
+    });
+    g.ellipse(sway * 0.75, 14.6, 12.2 * breath, 3.4).fill({
+      color: 0xffdf94,
+      alpha: refA * 0.72,
+    });
+    g.ellipse(sway * 1.15, 18.6, 7.2, 2.0).fill({
+      color: lanRefHex,
+      alpha: refA * 0.45,
+    });
+  }
+
+  // Palette: weathered granite with warm sunlit left facet & cool shadow right facet
+  const stoneDark = 0x3b464f;
+  const stoneMid = 0x525f6a;
+  const stoneLight = 0x697782;
+  const stoneHighlight = 0x7e8c96;
+  const mossDark = 0x4b634b;
+  const mossLight = 0x67835f;
+
+  // 2. Stepped chamfered hexagonal plinth (kiso)
+  g.poly([-12.5, 2.0, -8.5, -1.8, 8.5, -1.8, 12.5, 2.0, 8.5, 5.2, -8.5, 5.2], true)
+    .fill(stoneDark)
+    .stroke({ width: 1.25, color: INK, join: 'round' });
+  g.poly([-10.2, 1.2, -7.0, -1.6, 7.0, -1.6, 10.2, 1.2, 7.0, 3.6, -7.0, 3.6], true)
+    .fill(stoneMid)
+    .stroke({ width: 1.0, color: INK, alpha: 0.75, join: 'round' });
+  // Sunlit left plinth bevel
+  g.poly([-10.2, 1.2, -7.0, -1.6, -1.0, -1.6, -1.0, 3.6, -7.0, 3.6], true).fill({
+    color: stoneLight,
+    alpha: 0.42,
   });
 
-  // Live shimmering inverted water reflection below the raft
-  g.ellipse(refSway1 * 0.4, 7.2, 10.5, 4.2).fill({
-    color: lanRefHex,
-    alpha: 0.3 * flicker,
-  });
-  g.ellipse(refSway1, 11.2, 7.2 * flicker, 2.4).fill({
-    color: 0xffdf94,
-    alpha: 0.22 * flicker,
-  });
-  g.ellipse(refSway2, 14.8, 4.6, 1.5).fill({
-    color: lanRefHex,
-    alpha: 0.14 * flicker,
-  });
-
-  // Chamfered cedar raft base with plank seam lines
-  g.poly([-8.5, 2.2, -5.8, -0.8, 5.8, -0.8, 8.5, 2.2, 5.8, 4.8, -5.8, 4.8], true)
-    .fill(0x6e472c)
-    .stroke({ width: 1.15, color: INK, join: 'round' });
-  g.poly([-7.0, 1.8, -4.8, -0.2, 4.8, -0.2, 7.0, 1.8, 4.8, 3.6, -4.8, 3.6], true).fill(0x8e603d);
-  g.moveTo(-6.2, 1.8).lineTo(6.2, 1.8).stroke({ width: 0.75, color: 0x4d311e, alpha: 0.7 });
-
-  // Folded translucent washi paper body (slightly flared upper mouth, 3 faceted panels)
-  const paperOuter = mixColor(lanHex, [242, 206, 148], 0.25);
-  const paperCenter = mixColor(lanHex, [255, 240, 198], 0.42);
-  g.poly([-5.6, 1.2, -6.8, -11.4, 6.8, -11.4, 5.6, 1.2], true)
-    .fill(paperOuter)
+  // 3. Tapered faceted stone pillar (sao) with carved collar band
+  g.poly([-4.8, 0.8, -3.9, -13.6, 3.9, -13.6, 4.8, 0.8], true)
+    .fill(stoneMid)
     .stroke({ width: 1.2, color: INK, join: 'round' });
-  // Brighter lit front center facet
-  g.poly([-2.8, 1.4, -3.4, -11.0, 3.4, -11.0, 2.8, 1.4], true).fill({
-    color: paperCenter,
-    alpha: 0.82 * flicker,
+  // Left sunlit facet + subtle vertical chisel edge
+  g.poly([-4.6, 0.6, -3.7, -13.4, -0.4, -13.4, -0.6, 0.6], true).fill({
+    color: stoneLight,
+    alpha: 0.55,
   });
-  // Crisp folded paper corner creases & top rim lip
-  g.moveTo(-2.8, 1.4)
-    .lineTo(-3.4, -11.4)
-    .moveTo(2.8, 1.4)
-    .lineTo(3.4, -11.4)
-    .stroke({ width: 0.9, color: INK, alpha: 0.72, cap: 'round' });
-  g.poly([-6.8, -11.4, -3.4, -13.0, 3.4, -13.0, 6.8, -11.4, 3.4, -10.2, -3.4, -10.2], true)
-    .fill({ color: 0xf7e4ba, alpha: 0.82 })
+  g.moveTo(-0.5, 0.5)
+    .lineTo(-0.4, -13.2)
+    .stroke({ width: 0.8, color: INK, alpha: 0.45 });
+  // Carved horizontal collar ring mid-pillar
+  g.roundRect(-4.9, -7.6, 9.8, 2.2, 0.9)
+    .fill(stoneHighlight)
+    .stroke({ width: 0.95, color: INK });
+
+  // Moss tufts nestled along plinth & pillar base
+  g.ellipse(-6.8, 1.6, 3.2, 1.4).fill(mossDark);
+  g.ellipse(-6.2, 1.2, 2.0, 0.9).fill(mossLight);
+  g.ellipse(5.8, 2.4, 2.4, 1.1).fill(mossDark);
+
+  // 4. Flared lotus-petal platform (chūdai)
+  g.poly([-4.4, -13.2, -9.2, -16.6, -7.4, -18.2, 7.4, -18.2, 9.2, -16.6, 4.4, -13.2], true)
+    .fill(stoneLight)
+    .stroke({ width: 1.2, color: INK, join: 'round' });
+  // Carved lotus-petal scallops on chūdai
+  g.moveTo(-6.2, -16.2)
+    .quadraticCurveTo(-4.0, -14.2, -2.0, -16.2)
+    .quadraticCurveTo(0, -14.0, 2.0, -16.2)
+    .quadraticCurveTo(4.0, -14.2, 6.2, -16.2)
+    .stroke({ width: 0.85, color: INK, alpha: 0.55 });
+  // Top ledge rim
+  g.roundRect(-8.8, -19.0, 17.6, 2.4, 1.0)
+    .fill(stoneHighlight)
+    .stroke({ width: 1.1, color: INK });
+
+  // 5. Open mullioned firebox (hibukuro)
+  // Recessed dark interior backing
+  g.rect(-6.4, -29.2, 12.8, 10.4)
+    .fill(0x212930)
+    .stroke({ width: 1.2, color: INK });
+
+  // Glowing inner bulb & flame ONLY on `bg` (GlowFilter layer)
+  if (activeGlow) {
+    const bulbAlpha = lit
+      ? 0.92
+      : Math.max(beckon * 0.5, isOpeningShrine ? 0.36 + invitePulse * 0.24 : 0);
+    const coreColor = isOpeningShrine ? 0xffdfa0 : lanHex;
+
+    // Warm paper/stone interior wash
+    bg.roundRect(-4.6, -27.8, 9.2, 8.2, 1.8).fill({
+      color: coreColor,
+      alpha: bulbAlpha * 0.88,
+    });
+    if (lit || isOpeningShrine) {
+      const fScale = lit ? breath : 0.72 + invitePulse * 0.18;
+      bg.ellipse(0, -23.6, 2.6 * fScale, 3.5 * fScale).fill({
+        color: 0xfff8df,
+        alpha: lit ? 0.96 : 0.72,
+      });
+    }
+  }
+
+  // Carved stone corner posts & subtle mullion lattice framing the firebox
+  g.rect(-6.6, -29.2, 2.1, 10.4).fill(stoneLight).stroke({ width: 0.95, color: INK });
+  g.rect(4.5, -29.2, 2.1, 10.4).fill(stoneDark).stroke({ width: 0.95, color: INK });
+  // Subtle crescent/lattice window bars across firebox face (drawn lightly so glow shines through)
+  g.moveTo(-4.4, -24.0)
+    .lineTo(4.4, -24.0)
+    .moveTo(0, -28.8)
+    .lineTo(0, -19.0)
+    .stroke({ width: 0.75, color: INK, alpha: lit ? 0.38 : 0.65 });
+
+  // 6. Swept upturned pagoda roof (kasa) with shaded eaves & ridge ribs
+  // Underside eave shadow
+  g.poly([-14.6, -28.4, -12.6, -27.0, 12.6, -27.0, 14.6, -28.4], true)
+    .fill(0x2b343c)
     .stroke({ width: 1.0, color: INK, join: 'round' });
 
-  // Flickering inner flame core shining through paper
-  const flameH = 3.8 * flicker;
-  g.ellipse(0, -5.2, 3.4 * flicker, 4.2 * flicker).fill({
-    color: 0xffd77c,
-    alpha: 0.52 * flicker,
-  });
-  g.moveTo(0, -5.2 - flameH)
-    .quadraticCurveTo(2.1, -5.2, 0, -2.6)
-    .quadraticCurveTo(-2.1, -5.2, 0, -5.2 - flameH)
+  // Main curved pagoda roof silhouette
+  g.moveTo(-14.6, -28.4)
+    .quadraticCurveTo(-7.2, -31.8, -2.6, -37.2)
+    .lineTo(2.6, -37.2)
+    .quadraticCurveTo(7.2, -31.8, 14.6, -28.4)
+    .quadraticCurveTo(0, -29.6, -14.6, -28.4)
     .closePath()
-    .fill({ color: 0xfff9e4, alpha: 0.96 });
+    .fill(stoneMid)
+    .stroke({ width: 1.35, color: INK, join: 'round' });
+
+  // Left sunlit roof slope highlight
+  g.moveTo(-13.6, -28.6)
+    .quadraticCurveTo(-6.8, -31.8, -2.2, -36.8)
+    .lineTo(0, -36.8)
+    .lineTo(-1.2, -29.2)
+    .closePath()
+    .fill({ color: stoneLight, alpha: 0.52 });
+
+  // Crisp pagoda ridge ribs
+  g.moveTo(-2.0, -36.8)
+    .quadraticCurveTo(-5.8, -31.8, -11.4, -28.8)
+    .moveTo(2.0, -36.8)
+    .quadraticCurveTo(5.8, -31.8, 11.4, -28.8)
+    .moveTo(0, -36.8)
+    .lineTo(0, -29.2)
+    .stroke({ width: 0.9, color: INK, alpha: 0.62, cap: 'round' });
+
+  // Touch of moss on the left roof slope
+  g.ellipse(-6.8, -31.6, 2.8, 1.1).fill({ color: mossDark, alpha: 0.85 });
+  g.ellipse(-6.4, -31.9, 1.6, 0.65).fill({ color: mossLight, alpha: 0.85 });
+
+  // 7. Carved lotus-bud finial (hōju)
+  g.roundRect(-3.2, -38.4, 6.4, 1.8, 0.8)
+    .fill(stoneHighlight)
+    .stroke({ width: 0.95, color: INK });
+  g.moveTo(0, -43.0)
+    .quadraticCurveTo(2.6, -40.4, 2.0, -38.4)
+    .lineTo(-2.0, -38.4)
+    .quadraticCurveTo(-2.6, -40.4, 0, -43.0)
+    .closePath()
+    .fill(stoneHighlight)
+    .stroke({ width: 1.1, color: INK, join: 'round' });
 }
+
 
 /**
  * Draws a mossy carved Stone Sundial with a bronze gnomon casting a live shadow
@@ -3990,49 +4095,27 @@ export class PondWorld {
           }
         }
 
-        if (lan.lit || beckon > 0.1) {
-          const refA = lan.lit ? 0.28 * breath : beckon * 0.14;
-          g.ellipse(0, 10, 20 + Math.sin(nowSec * 2.2) * 1.6, 7.6).fill({
-            color: lanRefHex,
-            alpha: refA,
-          });
-        }
-
-        // Crisp unlit stone/metal frame & roof (no glow filter!)
-        g.ellipse(0, 1.5, 11, 4.8).fill(0x3a444d).stroke({ width: 1.25, color: INK });
-        g.roundRect(-4.6, -13.5, 9.2, 13.5, 1.5).fill(0x4b5660).stroke({ width: 1.25, color: INK });
-        g.roundRect(-8, -16.5, 16, 3.4, 1.2).fill(0x5b6772).stroke({ width: 1.2, color: INK });
-
-        // Dark chamber casing backing (unlit)
-        g.rect(-6, -27.5, 12, 11).fill(0x2a333b).stroke({ width: 1.25, color: INK });
-
-        // Glowing inner bulb ONLY (filtered with GlowFilter!)
-        if (lan.lit || beckon > 0.1 || isOpeningShrine) {
-          const bulbAlpha = lan.lit
-            ? 0.92
-            : Math.max(beckon * 0.5, isOpeningShrine ? 0.34 + invitePulse * 0.24 : 0);
-          bg.roundRect(-4.2, -26.2, 8.4, 8.4, 2.2).fill({
-            color: isOpeningShrine ? 0xffdfa0 : lanHex,
-            alpha: bulbAlpha,
-          });
-          if (lan.lit) {
-            bg.ellipse(0, -22, 2.6 * breath, 3.4 * breath).fill({ color: 0xfff8df, alpha: 0.95 });
-          }
-        }
-
-        g.moveTo(-12, -26.8)
-          .quadraticCurveTo(0, -38.2, 12, -26.8)
-          .closePath()
-          .fill(0x3e4952)
-          .stroke({ width: 1.35, color: INK });
-        g.circle(0, -34.6, 2.0).fill(0x5e6b75).stroke({ width: 1.1, color: INK });
+        // High-craft procedural stone tōrō Shrine (stone on `g`, GlowFilter core on `bg`)
+        drawProceduralStoneShrine(
+          g,
+          bg,
+          nowSec,
+          lan.x * 0.013 + lan.z * 0.017,
+          lan.lit,
+          beckon,
+          breath,
+          isOpeningShrine,
+          invitePulse,
+          lanHex,
+          lanRefHex,
+        );
 
         // Subtle hanging bronze bell & sparkling golden glint on the unlit Opening Shrine
         if (isOpeningShrine) {
-          const bellX = 8.4;
-          const bellY = -23.6;
+          const bellX = 11.6;
+          const bellY = -24.4;
           const bellSway = Math.sin(nowSec * 2.2) * 0.7;
-          g.moveTo(8.2, -27.2)
+          g.moveTo(11.8, -28.2)
             .lineTo(bellX + bellSway, bellY - 2.2)
             .stroke({ width: 0.9, color: INK });
           g.poly(
@@ -4768,7 +4851,15 @@ export class PondWorld {
 
       const g = wl.gfx;
       g.clear();
-      drawProceduralWishLantern(g, nowSec, wl.phase, lanHex, lanRefHex, rippleHex, isDaylight);
+      drawWishLanternGeometry(g, {
+        mode: 'water',
+        nowSec,
+        phase: wl.phase,
+        lanHex,
+        lanRefHex,
+        rippleHex,
+        isDaylightSunBreak: isDaylight,
+      });
     }
 
     // 4. Independent non-clumping dragonflies with hover-dart-pause & single bow-perch guard
