@@ -22,7 +22,9 @@ import {
   getChunkSignaturePropWorldPos,
   getWaterAwakeningThreshold,
   getWaterChunks,
+  hasFixedWeatherVane,
   hasOutpostPier,
+  hasPierSundial,
   toroidalDeltaX,
   toroidalDeltaZ,
   toroidalDistance,
@@ -251,5 +253,35 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
         expect(getBiomeAt(c.cx, c.cz).id).toBe(biome.id);
       }
     }
+  });
+
+  it('places exactly 3 fixed weather vanes and 3 pier sundials across the 16x8 torus', () => {
+    const vaneBiomes = new Set<string>();
+    let vaneCount = 0;
+    let sundialCount = 0;
+
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        const hasVane = hasFixedWeatherVane(cx, cz);
+        expect(hasFixedWeatherVane(cx + WORLD_CHUNKS_X, cz)).toBe(hasVane);
+        expect(hasFixedWeatherVane(cx, cz + WORLD_CHUNKS_Z)).toBe(hasVane);
+        if (hasVane) {
+          vaneCount++;
+          vaneBiomes.add(getBiomeAt(cx, cz).id);
+        }
+
+        const hasSundial = hasPierSundial(cx, cz);
+        expect(hasPierSundial(cx + WORLD_CHUNKS_X, cz)).toBe(hasSundial);
+        expect(hasPierSundial(cx, cz + WORLD_CHUNKS_Z)).toBe(hasSundial);
+        if (hasSundial) {
+          expect(hasOutpostPier(cx, cz)).toBe(true);
+          sundialCount++;
+        }
+      }
+    }
+
+    expect(vaneCount).toBe(3);
+    expect(vaneBiomes).toEqual(new Set(['whispering_reeds', 'mossy_shallows', 'dragonfly_reach']));
+    expect(sundialCount).toBe(3);
   });
 });

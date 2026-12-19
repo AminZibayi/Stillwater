@@ -663,3 +663,77 @@ export function getWaterChunks(biomeId: BiomeId): { cx: number; cz: number }[] {
   }
   return result;
 }
+
+const WEATHER_VANE_BIOMES: readonly BiomeId[] = [
+  'whispering_reeds',
+  'mossy_shallows',
+  'dragonfly_reach',
+];
+
+let weatherVaneChunkKeysCache: Set<string> | null = null;
+
+function getWeatherVaneChunkKeys(): Set<string> {
+  if (weatherVaneChunkKeysCache) return weatherVaneChunkKeysCache;
+  const keys = new Set<string>();
+  for (const biomeId of WEATHER_VANE_BIOMES) {
+    const seed = TOROIDAL_BIOME_SEEDS.find((s) => s.biome.id === biomeId);
+    const chunks = getWaterChunks(biomeId);
+    let bestKey: string | null = null;
+    let bestNeighborCount = -1;
+    let bestDistSq = Number.POSITIVE_INFINITY;
+    for (const c of chunks) {
+      let sameNeighbors = 0;
+      for (const [dx, dz] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [-1, 1],
+        [1, -1],
+        [-1, -1],
+      ] as const) {
+        if (getBiomeAt(c.cx + dx, c.cz + dz).id === biomeId) {
+          sameNeighbors++;
+        }
+      }
+      const ddx = seed ? periodicChunkDelta(c.cx, seed.x, WORLD_CHUNKS_X) : 0;
+      const ddz = seed ? periodicChunkDelta(c.cz, seed.z, WORLD_CHUNKS_Z) : 0;
+      const distSq = ddx * ddx + ddz * ddz;
+      if (
+        sameNeighbors > bestNeighborCount ||
+        (sameNeighbors === bestNeighborCount && distSq < bestDistSq)
+      ) {
+        bestNeighborCount = sameNeighbors;
+        bestDistSq = distSq;
+        bestKey = `${c.cx},${c.cz}`;
+      }
+    }
+    if (bestKey) keys.add(bestKey);
+  }
+  weatherVaneChunkKeysCache = keys;
+  return keys;
+}
+
+/**
+ * Curated scarcity: returns true for exactly 3 landmark Shrines across the 16x8 pond
+ * (the canonical most-interior chunk of whispering_reeds, mossy_shallows, and dragonfly_reach).
+ */
+export function hasFixedWeatherVane(cx: number, cz: number): boolean {
+  const icx = wrapChunkX(cx);
+  const icz = wrapChunkZ(cz);
+  return getWeatherVaneChunkKeys().has(`${icx},${icz}`);
+}
+
+/**
+ * Curated scarcity: returns true for exactly 3 well-spaced Outpost Piers out of the 8
+ * (in 4x4 grid blocks (0, 0), (2, 1), and (3, 0)).
+ */
+export function hasPierSundial(cx: number, cz: number): boolean {
+  const icx = wrapChunkX(cx);
+  const icz = wrapChunkZ(cz);
+  if (!hasOutpostPier(icx, icz)) return false;
+  const gx = Math.floor((icx + 8) / 4);
+  const gz = Math.floor((icz + 4) / 4);
+  return (gx === 0 && gz === 0) || (gx === 2 && gz === 1) || (gx === 3 && gz === 0);
+}
