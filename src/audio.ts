@@ -5,9 +5,90 @@ import type { TimeOfDay, WeatherMode } from './theme';
 export type VolumeChannel = 'master' | 'water' | 'nature' | 'music';
 export type ChimeTimbre = 'default_bell' | 'bamboo_chime' | 'singing_bowl' | 'warm_kalimba';
 
-const PENTATONIC_NOTES = ['D4', 'E4', 'F#4', 'A4', 'B4', 'D5', 'E5', 'F#5', 'A5'];
-const CHORD_SWELL_NOTES = ['D4', 'F#4', 'A4', 'D5'];
+const MASTER_BPM = 66;
+const BEAT_SEC = 60 / MASTER_BPM;
+const BAR_BEATS = 4;
 const MASTER_GAIN_BOOST = 2.2;
+
+interface WaterScaleConfig {
+  notes: readonly string[];
+  root: string;
+  chord: readonly string[];
+  padVoicings: readonly (readonly string[])[];
+}
+
+const SCALE_D_MAJOR_PENT: WaterScaleConfig = {
+  notes: ['D4', 'E4', 'F#4', 'A4', 'B4', 'D5', 'E5', 'F#5', 'A5'],
+  root: 'D2',
+  chord: ['D4', 'F#4', 'A4', 'D5'],
+  padVoicings: [
+    ['D3', 'A3', 'E4'],
+    ['D3', 'F#3', 'A3', 'E4'],
+    ['B2', 'F#3', 'D4'],
+    ['A2', 'E3', 'B3'],
+  ],
+};
+
+const SCALE_A_MIXO_PENT: WaterScaleConfig = {
+  notes: ['A3', 'B3', 'D4', 'E4', 'F#4', 'A4', 'B4', 'D5', 'E5'],
+  root: 'A2',
+  chord: ['A3', 'D4', 'E4', 'A4'],
+  padVoicings: [
+    ['A2', 'E3', 'B3'],
+    ['A2', 'D3', 'E3', 'A3'],
+    ['F#2', 'B2', 'E3'],
+    ['E2', 'B2', 'F#3'],
+  ],
+};
+
+const SCALE_G_LYDIAN_PENT: WaterScaleConfig = {
+  notes: ['G3', 'A3', 'B3', 'D4', 'F#4', 'G4', 'A4', 'B4', 'D5'],
+  root: 'G2',
+  chord: ['G3', 'B3', 'D4', 'F#4'],
+  padVoicings: [
+    ['G2', 'D3', 'A3'],
+    ['G2', 'B2', 'D3', 'F#3'],
+    ['D3', 'A3', 'F#4'],
+    ['B2', 'F#3', 'D4'],
+  ],
+};
+
+const SCALE_E_MINOR_PENT: WaterScaleConfig = {
+  notes: ['E3', 'G3', 'A3', 'B3', 'D4', 'E4', 'G4', 'A4', 'B4'],
+  root: 'E2',
+  chord: ['E3', 'G3', 'B3', 'D4'],
+  padVoicings: [
+    ['E2', 'B2', 'G3'],
+    ['E2', 'G2', 'B2', 'D3'],
+    ['A2', 'E3', 'B3'],
+    ['B2', 'D3', 'A3'],
+  ],
+};
+
+const SCALE_B_DORIAN: WaterScaleConfig = {
+  notes: ['B3', 'D4', 'E4', 'F#4', 'A4', 'B4', 'D5', 'E5', 'F#5'],
+  root: 'B2',
+  chord: ['B3', 'D4', 'F#4', 'A4'],
+  padVoicings: [
+    ['B2', 'F#3', 'D4'],
+    ['B2', 'D3', 'F#3', 'A3'],
+    ['E2', 'B2', 'G3'],
+    ['A2', 'E3', 'B3'],
+  ],
+};
+
+const BIOME_SCALE_CONFIG: Record<BiomeId, WaterScaleConfig> = {
+  lantern_cove: SCALE_D_MAJOR_PENT,
+  lotus_basin: SCALE_D_MAJOR_PENT,
+  whispering_reeds: SCALE_A_MIXO_PENT,
+  dragonfly_reach: SCALE_A_MIXO_PENT,
+  silver_bend: SCALE_G_LYDIAN_PENT,
+  mossy_shallows: SCALE_G_LYDIAN_PENT,
+  willow_drift: SCALE_E_MINOR_PENT,
+  cattail_hollow: SCALE_E_MINOR_PENT,
+  quiet_marsh: SCALE_B_DORIAN,
+  moonlit_inlet: SCALE_B_DORIAN,
+};
 
 interface ChimeTimbreConfig {
   oscillatorType: 'triangle' | 'sine';
@@ -113,8 +194,20 @@ export class PondAudioEngine {
   private breezeFilter!: Tone.Filter;
   private breezeLfoPhase = 0;
   private themeMood: TimeOfDay = 'midnight';
+  private themeBreezeFreq = 640;
   private activeTimbre: ChimeTimbre = 'default_bell';
   private currentBiome: BiomeId | null = null;
+
+  // Shared 66 BPM pulse clock & evolving regional stems
+  private pulseSec = 0;
+  private lastPluckStep = -1;
+  private regionAwakeningRatio = 0;
+  private droneOsc!: Tone.Oscillator;
+  private droneFilter!: Tone.Filter;
+  private droneGain!: Tone.Gain;
+  private pluckSynth!: Tone.PolySynth;
+  private pluckGain!: Tone.Gain;
+  private harmonySynth!: Tone.PolySynth;
 
   private padSynth!: Tone.PolySynth;
   private padTimer = 1.5;
@@ -129,6 +222,8 @@ export class PondAudioEngine {
   private plinkPool: SpatialVoice<Tone.Synth>[] = [];
   private reedPool: SpatialVoice<Tone.NoiseSynth>[] = [];
   private paperPool: SpatialVoice<Tone.NoiseSynth>[] = [];
+  private buoyVoice!: SpatialVoice<Tone.PolySynth>;
+  private heronVoice!: SpatialVoice<Tone.FMSynth>;
   private bumpVoice!: SpatialVoice<Tone.MembraneSynth>;
 
   private catchIdx = 0;
@@ -147,6 +242,30 @@ export class PondAudioEngine {
     nature: 0.9,
     music: 0.55,
   };
+
+  /** Current floating beat phase within the 4/4 bar on the shared 66 BPM pulse (0..4). */
+  public getPulseBeatPhase(): number {
+    return (this.pulseSec / BEAT_SEC) % BAR_BEATS;
+  }
+
+  /** Current integer beat index within the 4/4 bar on the shared 66 BPM pulse (0..3). */
+  public getPulseBeatIndex(): number {
+    return Math.floor(this.getPulseBeatPhase()) % BAR_BEATS;
+  }
+
+  private getActiveScale(): WaterScaleConfig {
+    return this.currentBiome ? BIOME_SCALE_CONFIG[this.currentBiome] : SCALE_D_MAJOR_PENT;
+  }
+
+  /** Snaps Tone.now() to the next 16th-note grid tick on the 66 BPM pulse, clamped <= maxDelaySec. */
+  private getQuantizedTime(maxDelaySec = 0.11): number {
+    const now = Tone.now();
+    const gridSec = BEAT_SEC / 4;
+    const phaseInGrid = this.pulseSec % gridSec;
+    const untilNext = phaseInGrid <= 0.0001 ? 0 : gridSec - phaseInGrid;
+    const delay = Math.min(Math.max(0, maxDelaySec), Math.max(0, untilNext));
+    return now + delay;
+  }
 
   /** Starts audio by default on load; falls back gracefully if browser blocks autoplay. */
   public async startByDefault(): Promise<boolean> {
@@ -275,6 +394,30 @@ export class PondAudioEngine {
     }).connect(this.rainGain);
     new Tone.Noise('pink').connect(this.rainFilter).start();
 
+    // Layer 0 (Hushed): Subtle low root drone following the active Water's modal root
+    this.droneGain = new Tone.Gain(0.045).connect(this.musicBus);
+    this.droneFilter = new Tone.Filter({ type: 'lowpass', frequency: 185, Q: 0.8 }).connect(
+      this.droneGain,
+    );
+    this.droneOsc = new Tone.Oscillator(this.getActiveScale().root, 'sine')
+      .connect(this.droneFilter)
+      .start();
+
+    // Layer 1 (Stirring): Pulse-locked sparse plucked harmonic intervals
+    this.pluckGain = new Tone.Gain(0).connect(this.musicBus);
+    this.pluckSynth = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.015, decay: 0.95, sustain: 0.04, release: 0.8 },
+    }).connect(this.pluckGain);
+    this.pluckSynth.volume.value = -16;
+
+    // Layer 2 (Awakened): Soft harmonizing third/fifth response when player chimes
+    this.harmonySynth = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.14, decay: 1.8, sustain: 0.18, release: 2.2 },
+    }).connect(this.musicBus);
+    this.harmonySynth.volume.value = -21;
+
     // Evolving airy ambient pad
     this.padSynth = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'sine' },
@@ -386,6 +529,27 @@ export class PondAudioEngine {
       this.paperPool.push({ panner: p, filter: f, synth: s });
     }
 
+    const buoyPanner = this.createPanner(this.natureBus);
+    const buoySynth = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.015, decay: 1.45, sustain: 0.06, release: 1.2 },
+    }).connect(buoyPanner);
+    buoySynth.volume.value = -13;
+    this.buoyVoice = { panner: buoyPanner, synth: buoySynth };
+
+    const heronPanner = this.createPanner(this.natureBus);
+    const heronFilter = new Tone.Filter({ type: 'bandpass', frequency: 920, Q: 2.2 }).connect(
+      heronPanner,
+    );
+    const heronSynth = new Tone.FMSynth({
+      harmonicity: 1.5,
+      modulationIndex: 3.2,
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.03, decay: 0.24, sustain: 0.05, release: 0.18 },
+    }).connect(heronFilter);
+    heronSynth.volume.value = -18;
+    this.heronVoice = { panner: heronPanner, filter: heronFilter, synth: heronSynth };
+
     const bp = this.createPanner(this.waterBus);
     const bs = new Tone.MembraneSynth({
       pitchDecay: 0.06,
@@ -418,6 +582,7 @@ export class PondAudioEngine {
   /** Gently shifts reed breeze brightness & harmonic pad voicings to match the active theme. */
   public setThemeMood(theme: TimeOfDay, breezeFreq: number): void {
     this.themeMood = theme;
+    this.themeBreezeFreq = breezeFreq;
     if (this.initialized && this.breezeFilter) {
       this.breezeFilter.frequency.rampTo(breezeFreq, 1.2);
     }
@@ -450,13 +615,29 @@ export class PondAudioEngine {
     }
   }
 
-  /** Shapes reed breeze resonance per biome mood without altering theme frequency. */
+  /** Smoothly crossfades the root drone pitch and reed breeze resonance per Water. */
   public setBiomeAudio(biomeId: BiomeId): void {
     if (this.currentBiome === biomeId) return;
     this.currentBiome = biomeId;
-    if (this.initialized && this.breezeFilter) {
+    if (!this.initialized) return;
+    if (this.breezeFilter) {
       this.breezeFilter.Q.rampTo(BIOME_BREEZE_Q[biomeId], 1.2);
     }
+    if (this.droneOsc) {
+      const rootFreq = Tone.Frequency(BIOME_SCALE_CONFIG[biomeId].root).toFrequency();
+      this.droneOsc.frequency.rampTo(rootFreq, 2.2);
+    }
+  }
+
+  /** Controls the 3 evolving regional stems (0 = Hushed, >0 = Stirring, >0.6 = Awakened). */
+  public setRegionAwakeningRatio(ratio: number): void {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    this.regionAwakeningRatio = clamped;
+    if (!this.initialized) return;
+    // Layer 0 (drone) stays subtly warm and breathes slightly richer as the region awakens
+    this.droneGain.gain.rampTo(0.04 + clamped * 0.035, 1.4);
+    // Layer 1 (sparse pulse-locked plucks) scales smoothly with awakening ratio
+    this.pluckGain.gain.rampTo(clamped > 0 ? 0.25 + clamped * 0.75 : 0, 0.9);
   }
 
   /** Offsets listener and all pooled 3D panner coordinates seamlessly across toroidal wraps. */
@@ -484,6 +665,10 @@ export class PondAudioEngine {
     shiftPool(this.plinkPool);
     shiftPool(this.reedPool);
     shiftPool(this.paperPool);
+    this.buoyVoice.panner.positionX.value += ox;
+    this.buoyVoice.panner.positionZ.value += oz;
+    this.heronVoice.panner.positionX.value += ox;
+    this.heronVoice.panner.positionZ.value += oz;
     this.bumpVoice.panner.positionX.value += ox;
     this.bumpVoice.panner.positionZ.value += oz;
   }
@@ -495,6 +680,9 @@ export class PondAudioEngine {
     boatSpeed: number,
     weather: WeatherMode,
   ): void {
+    // Advance shared 66 BPM pulse clock even if muted so rhythmic queries stay continuous
+    this.pulseSec += Math.max(0, dt);
+
     if (!this.initialized || !this.enabled) return;
 
     const listener = Tone.getListener();
@@ -507,47 +695,54 @@ export class PondAudioEngine {
     this.hullGain.gain.rampTo(normSpeed * 0.11, 0.15);
     this.hullFilter.frequency.rampTo(240 + normSpeed * 540, 0.15);
 
-    // Living undulating reed breeze
-    this.breezeLfoPhase += dt * 0.28;
-    const breezeLevel = 0.018 + (0.5 + 0.5 * Math.sin(this.breezeLfoPhase)) * 0.022;
+    // Living undulating reed breeze modulated by weather mode
+    this.breezeLfoPhase += dt * (weather === 'breeze' ? 0.42 : 0.28);
+    const lfoWave = 0.5 + 0.5 * Math.sin(this.breezeLfoPhase);
+    let breezeLevel = 0.018 + lfoWave * 0.022;
+    let breezeFreqTarget = this.themeBreezeFreq;
+    if (weather === 'breeze') {
+      breezeLevel = 0.036 + lfoWave * 0.038;
+      breezeFreqTarget = this.themeBreezeFreq * 1.18;
+    } else if (weather === 'mist') {
+      breezeLevel = 0.012 + lfoWave * 0.012;
+      breezeFreqTarget = this.themeBreezeFreq * 0.58;
+    }
     this.breezeGain.gain.rampTo(breezeLevel, 0.4);
+    this.breezeFilter.frequency.rampTo(breezeFreqTarget, 0.85);
 
-    // Crossfade soft rain bed
+    // Crossfade soft rain bed (respects willow canopy baffle via setRainBaffle)
     this.rainGain.gain.rampTo(weather === 'rain' ? 0.14 : 0, 0.6);
 
-    // Sparse, evolving airy ambient harmonic swells tinted by theme mood
+    const activeScale = this.getActiveScale();
+
+    // Layer 1 (Stirring): Pulse-locked sparse plucked harmonic intervals on 66 BPM bar subdivisions
+    if (this.regionAwakeningRatio > 0) {
+      const halfBeatStep = Math.floor(this.pulseSec / (BEAT_SEC * 2));
+      if (halfBeatStep !== this.lastPluckStep) {
+        this.lastPluckStep = halfBeatStep;
+        if (Math.random() < 0.45 + this.regionAwakeningRatio * 0.35) {
+          const noteA = activeScale.notes[Math.floor(Math.random() * 5)];
+          const noteB = activeScale.notes[2 + Math.floor(Math.random() * 4)];
+          const at = this.getQuantizedTime(0.11);
+          const vel = 0.22 + this.regionAwakeningRatio * 0.3;
+          this.pluckSynth.triggerAttackRelease(noteA, '2n', at, vel);
+          if (Math.random() < 0.55) {
+            this.pluckSynth.triggerAttackRelease(noteB, '2n', at + BEAT_SEC, vel * 0.72);
+          }
+        }
+      }
+    }
+
+    // Layer 2 / Ambient: Sparse evolving airy pad swells voiced in active Water's modal scale
     this.padTimer -= dt;
     if (this.padTimer <= 0) {
-      const moodVoicings: Record<TimeOfDay, string[][]> = {
-        midnight: [
-          ['D3', 'A3', 'E4'],
-          ['B2', 'F#3', 'D4'],
-          ['G2', 'D3', 'A3'],
-          ['A2', 'E3', 'B3'],
-        ],
-        dawn: [
-          ['D3', 'F#3', 'A3', 'E4'],
-          ['G3', 'B3', 'D4', 'F#4'],
-          ['A3', 'E4', 'F#4'],
-          ['B3', 'D4', 'A4'],
-        ],
-        jade: [
-          ['D3', 'A3', 'G4'],
-          ['E3', 'B3', 'F#4'],
-          ['G2', 'D3', 'A3'],
-          ['A2', 'E3', 'D4'],
-        ],
-        dusk: [
-          ['D2', 'A2', 'F#3'],
-          ['B2', 'F#3', 'D4'],
-          ['G2', 'B2', 'E3'],
-          ['A2', 'E3', 'C#4'],
-        ],
-      };
-      const voicings = moodVoicings[this.themeMood];
+      const isAwakened = this.regionAwakeningRatio > 0.6;
+      const voicings = activeScale.padVoicings;
       const chord = voicings[Math.floor(Math.random() * voicings.length)];
-      this.padSynth.triggerAttackRelease(chord, 6.2);
-      this.padTimer = 10.5 + Math.random() * 5.5;
+      const moodVel = this.themeMood === 'dawn' ? 0.52 : this.themeMood === 'jade' ? 0.48 : 0.42;
+      const swellVel = isAwakened ? moodVel * 1.18 : moodVel * 0.75;
+      this.padSynth.triggerAttackRelease([...chord], 6.2, this.getQuantizedTime(0.11), swellVel);
+      this.padTimer = isAwakened ? 9.0 + Math.random() * 4.5 : 11.5 + Math.random() * 5.5;
     }
   }
 
@@ -631,9 +826,14 @@ export class PondAudioEngine {
     if (!this.initialized || !this.enabled) return;
     const v = this.frogPool[this.frogIdx++ % this.frogPool.length];
     this.positionPanner(v.panner, wx, wz);
-    const now = Tone.now();
-    v.synth.triggerAttackRelease(138 + Math.random() * 24, 0.11, now);
-    v.synth.triggerAttackRelease(154 + Math.random() * 24, 0.12, now + 0.16);
+    const scale = this.getActiveScale();
+    const noteA = scale.notes[0];
+    const noteB = scale.notes[Math.random() < 0.5 ? 2 : 3];
+    const freqA = Tone.Frequency(noteA).toFrequency() * 0.5;
+    const freqB = Tone.Frequency(noteB).toFrequency() * 0.5;
+    const at = this.getQuantizedTime(0.11);
+    v.synth.triggerAttackRelease(freqA, 0.11, at, 0.72);
+    v.synth.triggerAttackRelease(freqB, 0.12, at + BEAT_SEC * 0.25, 0.6);
   }
 
   public playReedRustle(wx: number, wz: number): void {
@@ -654,17 +854,27 @@ export class PondAudioEngine {
     if (!this.initialized || !this.enabled) return;
     const v = this.chimePool[this.chimeIdx++ % this.chimePool.length];
     this.positionPanner(v.panner, wx, wz);
+    const scale = this.getActiveScale();
     const idx =
       pitchIdx !== undefined
-        ? Math.abs(pitchIdx) % PENTATONIC_NOTES.length
-        : Math.floor(Math.random() * PENTATONIC_NOTES.length);
-    const baseFreq = Tone.Frequency(PENTATONIC_NOTES[idx]).toFrequency();
+        ? Math.abs(pitchIdx) % scale.notes.length
+        : Math.floor(Math.random() * scale.notes.length);
+    const baseFreq = Tone.Frequency(scale.notes[idx]).toFrequency();
     const cfg = CHIME_TIMBRE_CONFIGS[this.activeTimbre];
     const notes = cfg.partials.length === 2 ? v.notes2 : v.notes3;
     for (let i = 0; i < cfg.partials.length; i++) {
       notes[i] = baseFreq * cfg.partials[i];
     }
-    v.synth.triggerAttackRelease(notes, cfg.duration);
+    const at = this.getQuantizedTime(0.11);
+    v.synth.triggerAttackRelease(notes, cfg.duration, at);
+
+    // Layer 2 (Awakened): soft harmonizing third/fifth response on the off-beat
+    if (this.regionAwakeningRatio > 0.6) {
+      const thirdIdx = (idx + 2) % scale.notes.length;
+      const fifthIdx = (idx + 3) % scale.notes.length;
+      const respNote = Math.random() < 0.5 ? scale.notes[thirdIdx] : scale.notes[fifthIdx];
+      this.harmonySynth.triggerAttackRelease(respNote, 1.8, at + BEAT_SEC * 0.5, 0.35);
+    }
   }
 
   /** Plays a gentle ethereal chime ping panned in 3D as a soft spatial navigation beacon. */
@@ -672,32 +882,127 @@ export class PondAudioEngine {
     if (!this.initialized || !this.enabled) return;
     const v = this.chimePool[this.chimeIdx++ % this.chimePool.length];
     this.positionPanner(v.panner, wx, wz);
+    const scale = this.getActiveScale();
     const idx =
       pitchIdx !== undefined
-        ? Math.abs(pitchIdx) % PENTATONIC_NOTES.length
+        ? Math.abs(pitchIdx) % scale.notes.length
         : 5 + Math.floor(Math.random() * 4);
-    const baseFreq = Tone.Frequency(PENTATONIC_NOTES[idx]).toFrequency();
+    const baseFreq = Tone.Frequency(scale.notes[idx]).toFrequency();
     v.notes2[0] = baseFreq;
     v.notes2[1] = baseFreq * 2;
-    v.synth.triggerAttackRelease(v.notes2, 1.4, Tone.now(), 0.25);
+    v.synth.triggerAttackRelease(v.notes2, 1.4, this.getQuantizedTime(0.11), 0.25);
   }
 
-  /** Plays a warm pentatonic chord swell panned in 3D for completed rituals & blooms. */
+  /** Plays a warm modal pentatonic chord swell panned in 3D for completed rituals & blooms. */
   public playChordSwell(wx: number, wz: number): void {
     if (!this.initialized || !this.enabled) return;
     const v = this.swellPool[this.swellIdx++ % this.swellPool.length];
     this.positionPanner(v.panner, wx, wz);
-    v.synth.triggerAttackRelease(CHORD_SWELL_NOTES, 2.4, Tone.now(), 0.65);
+    const scale = this.getActiveScale();
+    v.synth.triggerAttackRelease([...scale.chord], 2.4, this.getQuantizedTime(0.11), 0.65);
   }
 
-  /** Soft D5+A5 harmonic dyad shimmer when a stamp watermark blooms on the water. */
+  /** Soft harmonic dyad shimmer when a stamp watermark blooms on the water. */
   public playWaterStampShimmer(wx: number, wz: number): void {
     if (!this.initialized || !this.enabled) return;
     const v = this.chimePool[this.chimeIdx++ % this.chimePool.length];
     this.positionPanner(v.panner, wx, wz);
-    v.notes2[0] = Tone.Frequency('D5').toFrequency();
-    v.notes2[1] = Tone.Frequency('A5').toFrequency();
-    v.synth.triggerAttackRelease(v.notes2, 1.02, Tone.now(), 0.12);
+    const scale = this.getActiveScale();
+    v.notes2[0] = Tone.Frequency(scale.notes[5]).toFrequency();
+    v.notes2[1] = Tone.Frequency(scale.notes[scale.notes.length - 1]).toFrequency();
+    v.synth.triggerAttackRelease(v.notes2, 1.02, this.getQuantizedTime(0.11), 0.14);
+  }
+
+  /** Brass buoy 1-2-3-[rest] rhythmic toll on the 66 BPM pulse. */
+  public playBuoyToll(wx: number, wz: number, beatIndex: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const step = ((Math.floor(beatIndex) % BAR_BEATS) + BAR_BEATS) % BAR_BEATS;
+    if (step === 3) return;
+    this.positionPanner(this.buoyVoice.panner, wx, wz);
+    const scale = this.getActiveScale();
+    const degreeIdx = step === 0 ? 0 : step === 1 ? 3 : 2;
+    const baseFreq = Tone.Frequency(scale.notes[degreeIdx]).toFrequency();
+    const at = this.getQuantizedTime(0.11);
+    const vel = step === 0 ? 0.62 : 0.44;
+    this.buoyVoice.synth.triggerAttackRelease([baseFreq, baseFreq * 2.01], 1.35, at, vel);
+  }
+
+  /** Root / fifth / octave resonant post tone for Whispering Reeds Stamp 01. */
+  public playReedPostNote(wx: number, wz: number, degreeIdx: 0 | 1 | 2): void {
+    if (!this.initialized || !this.enabled) return;
+    const v = this.chimePool[this.chimeIdx++ % this.chimePool.length];
+    this.positionPanner(v.panner, wx, wz);
+    const scale = this.getActiveScale();
+    const noteIndex = degreeIdx === 0 ? 0 : degreeIdx === 1 ? 3 : 5;
+    const baseFreq = Tone.Frequency(scale.notes[noteIndex]).toFrequency();
+    v.notes2[0] = baseFreq;
+    v.notes2[1] = baseFreq * 2;
+    v.synth.triggerAttackRelease(v.notes2, 1.6, this.getQuantizedTime(0.11), 0.58);
+  }
+
+  /** Subtle alert telegraph tone for Quiet Marsh wading heron (Stamp 07). */
+  public playHeronCall(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    this.positionPanner(this.heronVoice.panner, wx, wz);
+    const scale = this.getActiveScale();
+    const hiFreq = Tone.Frequency(scale.notes[4]).toFrequency();
+    const loFreq = Tone.Frequency(scale.notes[2]).toFrequency();
+    const at = this.getQuantizedTime(0.11);
+    this.heronVoice.synth.triggerAttackRelease(hiFreq, 0.22, at, 0.48);
+    this.heronVoice.synth.frequency.exponentialRampTo(loFreq, 0.22, at);
+  }
+
+  /** Soft pencil-on-paper rustle for Global Phenomena sightings (distinct from Stamps). */
+  public playSketchbookRustle(wx?: number, wz?: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const listener = Tone.getListener();
+    const targetX = wx ?? listener.positionX.value * 95;
+    const targetZ = wz ?? listener.positionZ.value * 95;
+    const v = this.paperPool[this.paperIdx++ % this.paperPool.length];
+    this.positionPanner(v.panner, targetX, targetZ);
+    const at = this.getQuantizedTime(0.11);
+    v.filter?.frequency.setValueAtTime(1650, at);
+    v.synth.triggerAttackRelease('16n', at, 0.5);
+    v.synth.triggerAttackRelease('16n', at + 0.14, 0.32);
+  }
+
+  /** Warm ascending paper-lantern replenish chime. */
+  public playLanternRefill(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const v = this.chimePool[this.chimeIdx++ % this.chimePool.length];
+    this.positionPanner(v.panner, wx, wz);
+    const scale = this.getActiveScale();
+    const at = this.getQuantizedTime(0.11);
+    const n0 = Tone.Frequency(scale.notes[2]).toFrequency();
+    const n1 = Tone.Frequency(scale.notes[4]).toFrequency();
+    const n2 = Tone.Frequency(scale.notes[5]).toFrequency();
+    v.synth.triggerAttackRelease(n0, 0.9, at, 0.38);
+    v.synth.triggerAttackRelease(n1, 1.0, at + 0.08, 0.42);
+    v.synth.triggerAttackRelease(n2, 1.35, at + 0.16, 0.5);
+  }
+
+  /** Rich cascading finale chord across all registers for Stamp 10 convergence. */
+  public playConvergenceChord(wx: number, wz: number): void {
+    if (!this.initialized || !this.enabled) return;
+    const scale = this.getActiveScale();
+    const at = this.getQuantizedTime(0.11);
+    const swell = this.swellPool[this.swellIdx++ % this.swellPool.length];
+    this.positionPanner(swell.panner, wx, wz);
+    swell.synth.triggerAttackRelease([scale.root, ...scale.chord], 4.8, at, 0.78);
+
+    const chime = this.chimePool[this.chimeIdx++ % this.chimePool.length];
+    this.positionPanner(chime.panner, wx, wz);
+    scale.notes.forEach((note, i) => {
+      const freq = Tone.Frequency(note).toFrequency();
+      chime.synth.triggerAttackRelease(freq, 2.8, at + i * (BEAT_SEC * 0.25), 0.36 + i * 0.02);
+    });
+
+    this.harmonySynth.triggerAttackRelease(
+      [scale.notes[0], scale.notes[3], scale.notes[5]],
+      5.2,
+      at + BEAT_SEC * 0.5,
+      0.55,
+    );
   }
 
   /** Short paper-air brush + muted wooden thump when the mote tucks into the Journal. */
