@@ -27,6 +27,8 @@ import { assetCssUrl, assetUrl } from './platform/assetUrl';
 import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
 import type { DiurnalPace } from './scenarios';
 import type { RGB, TimeOfDay, WeatherMode } from './theme';
+import { UnlockRitualController } from './ui/controllers/unlockRitualController';
+import { VignetteController } from './ui/controllers/vignetteController';
 import { OverlayManager } from './ui/overlayManager';
 
 export interface HudCallbacks {
@@ -83,11 +85,6 @@ export interface UnlockRitualPayload {
   worldAnchor?: { x: number; z: number };
   journalTab?: 'sightings' | 'stamps' | 'wardrobe';
 }
-
-type UnlockRitualTask = {
-  payload: UnlockRitualPayload;
-  start: (complete: () => void, receive: () => void) => void;
-};
 
 /** Exact verified clockwise quadrant angles (0° = 12 o'clock / top). */
 const TIME_ANGLES: Readonly<Record<TimeOfDay, number>> = {
@@ -378,12 +375,11 @@ export class HudController {
   private audioOn = true;
   private isTouchDevice = false;
   private coarsePointerQuery: MediaQueryList | null = null;
-  private readonly unlockQueue: UnlockRitualTask[] = [];
-  private readonly seenUnlockKeys = new Set<string>();
-  private unlockRitualActive = false;
-  private unlockPumpTimer = 0;
-  private lastVignetteRgb = '';
-  private lastVignetteAlpha = '';
+  private readonly vignette = new VignetteController();
+  private readonly unlockRituals = new UnlockRitualController<UnlockRitualPayload>({
+    isOverlayOpen: () => this.isOverlayOpen(),
+    onReceiveInJournal: () => this.receiveUnlockInJournal(),
+  });
   private lastCompassTransform = '';
   private lastCoordsText = '';
   private lastSpeedText = '';
@@ -1121,54 +1117,11 @@ export class HudController {
     payload: UnlockRitualPayload,
     start: (complete: () => void, receive: () => void) => void,
   ): void {
-    if (payload.dedupeKey) {
-      if (this.seenUnlockKeys.has(payload.dedupeKey)) return;
-      this.seenUnlockKeys.add(payload.dedupeKey);
-    }
-    this.unlockQueue.push({ payload, start });
-    this.scheduleUnlockRitualPump();
+    this.unlockRituals.enqueue(payload, start);
   }
 
   private scheduleUnlockRitualPump(): void {
-    window.clearTimeout(this.unlockPumpTimer);
-    this.unlockPumpTimer = window.setTimeout(() => this.pumpUnlockRitualQueue(), 0);
-  }
-
-  private pumpUnlockRitualQueue(): void {
-    if (this.unlockRitualActive || this.unlockQueue.length === 0 || this.isOverlayOpen()) return;
-    const task = this.unlockQueue.shift();
-    if (!task) return;
-    this.unlockRitualActive = true;
-    let completed = false;
-    let received = false;
-    let watchdogTimer = 0;
-    const receiveOnce = (): void => {
-      if (received) return;
-      received = true;
-      this.receiveUnlockInJournal();
-    };
-    const complete = (): void => {
-      if (completed) return;
-      completed = true;
-      window.clearTimeout(watchdogTimer);
-      this.unlockRitualActive = false;
-      this.scheduleUnlockRitualPump();
-    };
-
-    // Escape hatch so a dropped Pixi mote ribbon (e.g. hidden tab) never deadlocks future rituals
-    watchdogTimer = window.setTimeout(() => {
-      if (!completed) {
-        receiveOnce();
-        complete();
-      }
-    }, 6000);
-
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      receiveOnce();
-      window.setTimeout(complete, 900);
-    } else {
-      task.start(complete, receiveOnce);
-    }
+    this.unlockRituals.schedulePump();
   }
 
   /** Quiet diegetic Journal receipt: warm golden halo pulse + unread pip + tuck sound (no popup banner). */
@@ -1783,17 +1736,7 @@ export class HudController {
   }
 
   public updateVignette(rgb: RGB, strength: number): void {
-    const rgbStr = `${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}`;
-    const alphaStr = strength.toFixed(3);
-    const root = document.documentElement.style;
-    if (rgbStr !== this.lastVignetteRgb) {
-      this.lastVignetteRgb = rgbStr;
-      root.setProperty('--vignette-rgb', rgbStr);
-    }
-    if (alphaStr !== this.lastVignetteAlpha) {
-      this.lastVignetteAlpha = alphaStr;
-      root.setProperty('--vignette-alpha', alphaStr);
-    }
+    this.vignette.update(rgb, strength);
   }
 
   public pulseChimeButton(): void {
