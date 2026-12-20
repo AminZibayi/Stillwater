@@ -19,7 +19,7 @@ import {
   resolveOverlayWheelAction,
   resolveShortcutAction,
   stepCameraZoom,
-} from './input';
+} from './platform/input';
 
 describe('resolveMovementKey', () => {
   it('maps WASD via physical e.code even with non-Latin or IME keys', () => {

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import indexHtml from '../index.html?raw';
 import rawMessages from '../messages/en.json?raw';
-import { BIOME_LIST } from './biomes';
-import { BOAT_SKINS, COSTUMES, DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES } from './cosmetics';
+import { BIOME_LIST } from './content/biomes';
+import { BOAT_SKINS, COSTUMES, DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES } from './content/cosmetics';
+import { BIOME_MOMENTS, GLOBAL_PHENOMENA } from './content/scenarios';
 import {
   STATIC_MESSAGES,
   formatNumber,
@@ -16,10 +17,9 @@ import {
   getRitualTitle,
   getScenarioName,
   getSplashStrings,
-} from './i18n';
-import { CHIME_TIMBRES, type RitualId } from './missions';
-import { SAVE_STORAGE_KEY, createDefaultSave, loadSave } from './persistence';
-import { BIOME_MOMENTS, GLOBAL_PHENOMENA } from './scenarios';
+} from './platform/i18n';
+import { SAVE_STORAGE_KEY, createDefaultSave, loadSave } from './platform/persistence';
+import { CHIME_TIMBRES, type RitualId } from './sim/missions/missionController';
 
 describe('i18n facade', () => {
   it('resolves every catalog ID to non-empty localized copy', () => {

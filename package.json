@@ -36,10 +36,11 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@inlang/paraglide-js": "^3.5.1",
+    "dependency-cruiser": "^18.9.1",
+    "happy-dom": "^21.0.4",
+    "knip": "^5.50.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.6",
-    "dependency-cruiser": "^18.9.1",
-    "knip": "^5.50.0",
     "vitest": "^3.0.0"
   }
 }

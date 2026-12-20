@@ -9,9 +9,11 @@ import {
   getBiomeAtWorld,
   getChunkSignaturePropWorldPos,
   toroidalDistance,
-} from './biomes';
-import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from './cosmetics';
-import { getChimeCopy } from './i18n';
+} from './content/biomes';
+import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from './content/cosmetics';
+import { CHUNK_SIZE } from './content/palettes';
+import { getChimeCopy } from './platform/i18n';
+import { createDefaultSave } from './platform/persistence';
 import {
   CHIME_TIMBRES,
   MissionController,
@@ -22,9 +24,7 @@ import {
   getDriftBottleSpawnPlan,
   isFinaleBottleAvailable,
   isWithinSpatialBeaconRange,
-} from './missions';
-import { createDefaultSave } from './persistence';
-import { CHUNK_SIZE } from './theme';
+} from './sim/missions/missionController';
 
 describe('Chime Timbres & Unlocks', () => {
   it('defines the 4 chime timbres with exact stamp thresholds and names', () => {

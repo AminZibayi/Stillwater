@@ -8,9 +8,9 @@ import {
   WORLD_MIN_CHUNK_Z,
   wrapChunkX,
   wrapChunkZ,
-} from './biomes';
+} from './content/biomes';
+import { CHUNK_SIZE, ISO_SQUASH } from './content/palettes';
 import signaturePropViewSrc from './render/world/signaturePropView.ts?raw';
-import { CHUNK_SIZE, ISO_SQUASH } from './theme';
 import worldSrc from './world.ts?raw';
 
 describe('Phase 0 characterization baselines', () => {

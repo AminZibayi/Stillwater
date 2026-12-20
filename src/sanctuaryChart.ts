@@ -10,9 +10,9 @@ import {
   hasOutpostPier,
   wrapChunkX,
   wrapChunkZ,
-} from './biomes';
-import type { StillwaterSaveV1 } from './persistence';
-import { CHUNK_SIZE } from './theme';
+} from './content/biomes';
+import { CHUNK_SIZE } from './content/palettes';
+import type { StillwaterSaveV1 } from './platform/persistence';
 
 export const CHART_W = 960;
 export const CHART_H = 540;

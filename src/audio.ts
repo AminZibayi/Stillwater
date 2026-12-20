@@ -1,7 +1,7 @@
 import * as Tone from 'tone';
 import { ParamRampGuard } from './audio/paramRampGuard';
-import type { BiomeId } from './biomes';
-import type { TimeOfDay, WeatherMode } from './theme';
+import type { BiomeId } from './content/biomes';
+import type { TimeOfDay, WeatherMode } from './content/palettes';
 
 export type VolumeChannel = 'master' | 'water' | 'nature' | 'music';
 export type ChimeTimbre = 'default_bell' | 'bamboo_chime' | 'singing_bowl' | 'warm_kalimba';

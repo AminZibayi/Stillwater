@@ -26,8 +26,8 @@ import {
   hasFixedWeatherVane,
   hasOutpostPier,
   hasPierSundial,
-} from './biomes';
-import { CHUNK_SIZE, ISO_SQUASH, THEMES } from './theme';
+} from './content/biomes';
+import { CHUNK_SIZE, ISO_SQUASH, THEMES } from './content/palettes';
 import {
   BOATHOUSE_LAYOUT,
   PondWorld,
