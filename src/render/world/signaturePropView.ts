@@ -7,7 +7,6 @@ import {
 import { ISO_SQUASH, worldToIso } from '../../core/iso';
 import { clamp, lerp } from '../../core/math';
 import { SIGNATURE_PROP_PHYSICS } from '../../sim/world/chunkTopology';
-import type { WakeSample } from '../../vfx';
 import {
   drawFlyingHeron,
   drawPerchedHeron,
@@ -21,6 +20,7 @@ import type {
   HeronPuzzleState,
   LilyPad,
   PondChunk,
+  WakeSample,
   WorldCallbacks,
 } from './worldTypes';
 

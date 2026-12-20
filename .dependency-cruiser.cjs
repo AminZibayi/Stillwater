@@ -57,10 +57,22 @@ module.exports = {
       to: { path: '^src/(render|ui|app)/' },
     },
     {
+      name: 'platform-low-level',
+      severity: 'error',
+      comment: 'src/platform/ may not import render, audio, ui, app, or runtime engines.',
+      from: { path: '^src/platform/' },
+      to: {
+        path: [
+          '^src/(render|audio|ui|app)/',
+          '^node_modules/(pixi\\.js|pixi-filters|tone|gsap|@dimforge/rapier2d-compat)',
+        ],
+      },
+    },
+    {
       name: 'ui-isolated-from-render-audio-sim',
       severity: 'error',
       from: { path: '^src/ui/' },
-      to: { path: '^src/(render|audio|sim|app)/' },
+      to: { path: ['^src/(render|audio|sim|app)/', '^src/(world|main|vfx|audio)\\.ts$'] },
     },
   ],
   options: {
