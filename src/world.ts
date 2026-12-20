@@ -27,6 +27,7 @@ import {
   type NearbySignaturePropInfo,
   getDriftBottleSpawnPlan,
 } from './missions';
+import { GraphicsContextRegistry } from './render/graphicsContextRegistry';
 import { traceSmoothClosedLoop } from './render/world/geometryHelpers';
 import { renderHorizonLineView } from './render/world/horizonView';
 import { renderMooringPierView } from './render/world/pierView';
@@ -127,6 +128,7 @@ export { computeBottleHeave, resolveBottleVisualVariant } from './render/world/p
 
 export class PondWorld {
   public readonly horizonLayer = new Container();
+  public readonly graphicsContextRegistry = new GraphicsContextRegistry();
   public readonly waterLayer = new Container();
   public readonly surfaceLayer = new Container();
   public readonly entityLayer = new Container();
