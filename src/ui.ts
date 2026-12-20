@@ -23,7 +23,7 @@ import {
 } from './i18n';
 import { CHIME_TIMBRES } from './missions';
 import type { CraftType, StillwaterSaveV1, UnlockedTools } from './persistence';
-import { assetUrl } from './platform/assetUrl';
+import { assetCssUrl, assetUrl } from './platform/assetUrl';
 import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
 import type { DiurnalPace } from './scenarios';
 import type { RGB, TimeOfDay, WeatherMode } from './theme';
@@ -1020,10 +1020,10 @@ export class HudController {
 
   private getBottleLetterPaper(biomeId: BiomeId, time: TimeOfDay): { asset: string; ink: string } {
     if (time === 'dawn') {
-      return { asset: assetUrl('assets/postcards/02_dawn_blush.png'), ink: '#1E242B' };
+      return { asset: 'assets/postcards/02_dawn_blush.png', ink: '#1E242B' };
     }
     if (biomeId === 'silver_bend' || biomeId === 'willow_drift' || biomeId === 'dragonfly_reach') {
-      return { asset: assetUrl('assets/postcards/03_seasalt_mist.png'), ink: '#152028' };
+      return { asset: 'assets/postcards/03_seasalt_mist.png', ink: '#152028' };
     }
     if (
       time === 'jade' ||
@@ -1031,9 +1031,9 @@ export class HudController {
       biomeId === 'quiet_marsh' ||
       biomeId === 'mossy_shallows'
     ) {
-      return { asset: assetUrl('assets/postcards/01_cream_linen.png'), ink: '#161E24' };
+      return { asset: 'assets/postcards/01_cream_linen.png', ink: '#161E24' };
     }
-    return { asset: assetUrl('assets/postcards/04_dusk_amber.png'), ink: '#231B15' };
+    return { asset: 'assets/postcards/04_dusk_amber.png', ink: '#231B15' };
   }
 
   public openBottleLetterModal(bottleId: BottleId, biomeId: BiomeId, time: TimeOfDay): void {
@@ -1051,7 +1051,7 @@ export class HudController {
     this.bottleLetterBody.setAttribute('dir', 'auto');
     this.bottleLetterWrap.style.setProperty('--tuck-dx', '0px');
     this.bottleLetterWrap.style.setProperty('--tuck-dy', '0px');
-    this.bottleLetterSheet.style.setProperty('--letter-paper', `url("${paper.asset}")`);
+    this.bottleLetterSheet.style.setProperty('--letter-paper', assetCssUrl(paper.asset));
     this.bottleLetterSheet.style.setProperty('--letter-ink', paper.ink);
     this.bottleLetterBackdrop.classList.remove('is-closing', 'is-settled');
     this.bottleLetterBackdrop.classList.add('is-open');
@@ -1524,7 +1524,7 @@ export class HudController {
     this.postcardDetail.replaceChildren();
     this.postcardDetail.className = activeFound ? 'postcard-stage' : 'postcard-stage locked';
     this.postcardDetail.style.backgroundImage = activeFound
-      ? `url("${assetUrl(activeBottle.postcardBg)}")`
+      ? assetCssUrl(activeBottle.postcardBg)
       : 'none';
 
     const stampPreview = document.createElement('img');
