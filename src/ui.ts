@@ -1413,7 +1413,7 @@ export class HudController {
 
       const img = document.createElement('img');
       img.className = unlocked ? 'journal-thumb' : 'journal-thumb locked';
-      img.src = entry.image;
+      img.src = assetUrl(entry.image);
       img.alt = copy.title;
       img.loading = 'lazy';
 
@@ -1479,7 +1479,7 @@ export class HudController {
 
       const img = document.createElement('img');
       img.className = `stamp-img ${stateClass}`;
-      img.src = bottle.stampImage;
+      img.src = assetUrl(bottle.stampImage);
       img.alt = bottleCopy.stampName;
       img.loading = 'lazy';
 
@@ -1523,12 +1523,12 @@ export class HudController {
     this.postcardDetail.replaceChildren();
     this.postcardDetail.className = activeFound ? 'postcard-stage' : 'postcard-stage locked';
     this.postcardDetail.style.backgroundImage = activeFound
-      ? `url("${activeBottle.postcardBg}")`
+      ? `url("${assetUrl(activeBottle.postcardBg)}")`
       : 'none';
 
     const stampPreview = document.createElement('img');
     stampPreview.className = `postcard-stamp-preview ${activeStateClass}`;
-    stampPreview.src = activeBottle.stampImage;
+    stampPreview.src = assetUrl(activeBottle.stampImage);
     stampPreview.alt = activeCopy.stampName;
 
     const copy = document.createElement('div');
@@ -1587,7 +1587,7 @@ export class HudController {
 
         const seal = document.createElement('img');
         seal.className = 'pond-art-seal';
-        seal.src = art.image;
+        seal.src = assetUrl(art.image);
         seal.alt = artCopy.title;
         seal.loading = 'lazy';
 

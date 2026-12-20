@@ -1,7 +1,4 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["src/main.ts"],
-  "project": ["src/**/*.ts"],
-  "ignore": ["generated/**"],
-  "ignoreDependencies": ["@inlang/paraglide-js"]
+  "ignore": ["generated/**"]
 }

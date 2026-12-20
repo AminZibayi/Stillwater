@@ -349,6 +349,8 @@ export interface WishLanternInfo {
   id?: string;
   x: number;
   z: number;
+  releasedX?: number;
+  releasedZ?: number;
   releasedDistFromRock?: number;
   upstreamQualified?: boolean;
   hullTouched?: boolean;
@@ -934,9 +936,13 @@ export class MissionController {
 
         if (boatDist >= OFFERING_ROCK_BOAT_MIN) {
           const delivered = wishLanterns.some((lantern) => {
+            const releaseDist =
+              lantern.releasedDistFromRock ??
+              (lantern.releasedX !== undefined && lantern.releasedZ !== undefined
+                ? toroidalDistance(lantern.releasedX, lantern.releasedZ, prop.x, prop.z)
+                : 0);
             const upstream =
-              lantern.upstreamQualified === true ||
-              (lantern.releasedDistFromRock ?? 0) >= OFFERING_ROCK_UPSTREAM_MIN;
+              lantern.upstreamQualified === true || releaseDist >= OFFERING_ROCK_UPSTREAM_MIN;
             return (
               upstream &&
               toroidalDistance(lantern.x, lantern.z, prop.x, prop.z) <= OFFERING_ROCK_LANTERN_RADIUS

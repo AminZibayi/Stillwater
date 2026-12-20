@@ -834,4 +834,34 @@ describe('All 5 Non-Overlapping Pond Arts', () => {
     );
     expect(res.completedRituals).toEqual(['current_dance']);
   });
+
+  it('completes Stamp 04 (bottle_03_stones) using lantern releasedX/releasedZ distance from offering_rock', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    controller.collectBottle(save, 'bottle_03_stones');
+    const rock = {
+      type: 'offering_rock' as const,
+      biomeId: 'mossy_shallows' as const,
+      x: 500,
+      z: 500,
+    };
+
+    // Released too close (< 95u) — must not complete
+    const tooClose = controller.checkLanternEscort(
+      save,
+      [{ id: 'w1', x: 510, z: 510, releasedX: 540, releasedZ: 510, hullTouched: false }],
+      [rock],
+      { boatX: 650, boatZ: 500 },
+    );
+    expect(tooClose.completedBottles).toEqual([]);
+
+    // Released >= 95u upstream, drifts within 72u while boat >= 80u away — must complete
+    const qualified = controller.checkLanternEscort(
+      save,
+      [{ id: 'w2', x: 515, z: 510, releasedX: 620, releasedZ: 500, hullTouched: false }],
+      [rock],
+      { boatX: 650, boatZ: 500 },
+    );
+    expect(qualified.completedBottles).toEqual(['bottle_03_stones']);
+  });
 });

@@ -1841,6 +1841,8 @@ async function bootstrap(): Promise<void> {
           id: String(l.id),
           x: l.x,
           z: l.z,
+          releasedX: l.releasedX,
+          releasedZ: l.releasedZ,
           hullTouched: l.hullTouched,
         })),
         targetLilyCluster,

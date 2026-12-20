@@ -1,9 +1,9 @@
 import { m } from '../../generated/paraglide/messages.js';
 import { getLocale } from '../../generated/paraglide/runtime.js';
-import type { BiomeId } from '../biomes';
-import type { BoatSkinId, BottleId, CostumeId, JournalNoteId } from '../cosmetics';
-import type { ChimeTimbreId, RitualId } from '../missions';
-import type { ScenarioId } from '../scenarios';
+import type { BiomeId } from '../content/biomes';
+import type { BoatSkinId, BottleId, CostumeId, JournalNoteId } from '../content/cosmetics';
+import type { ScenarioId } from '../content/scenarios';
+import type { ChimeTimbreId, RitualId } from '../sim/missions/missionController';
 import type { SplashStrings, SplashVariant } from '../splashScreen';
 
 export { m };

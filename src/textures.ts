@@ -1,10 +1,11 @@
 import { Assets, Texture } from 'pixi.js';
+import { assetUrl } from './platform/assetUrl';
 
 export type BottleVisualVariant = 'sea-glass' | 'amber-glass';
 
 const BOTTLE_ASSET_URLS: Record<BottleVisualVariant, string> = {
-  'sea-glass': '/assets/bottles/bottle_sea_glass.png',
-  'amber-glass': '/assets/bottles/bottle_amber_glass.png',
+  'sea-glass': assetUrl('assets/bottles/bottle_sea_glass.png'),
+  'amber-glass': assetUrl('assets/bottles/bottle_amber_glass.png'),
 };
 
 const bottleTextures: Partial<Record<BottleVisualVariant, Texture>> = {};

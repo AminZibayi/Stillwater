@@ -49,6 +49,7 @@ import {
   computeChunkCoverage,
   resolveChunkTopology,
 } from './sim/world/chunkTopology';
+import { SIGNATURE_PROP_PHYSICS } from './sim/world/chunkTopology';
 import { SimTimerQueue } from './sim/world/simTimerQueue';
 import { type BottleVisualVariant, createRadialGlowTexture, getBottleTexture } from './textures';
 import {
@@ -65,8 +66,6 @@ import type { WakeSample } from './vfx';
 import { drawWishLanternGeometry } from './wishLanternArt';
 
 const INK = 0x10161b;
-
-import { SIGNATURE_PROP_PHYSICS } from './sim/world/chunkTopology';
 
 export {
   BOATHOUSE_LAYOUT,
