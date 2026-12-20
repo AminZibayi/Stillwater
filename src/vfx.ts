@@ -1,10 +1,5 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import {
-  WORLD_SIZE_X,
-  WORLD_SIZE_Z,
-  toroidalDeltaX,
-  toroidalDeltaZ,
-} from './biomes';
+import { WORLD_SIZE_X, WORLD_SIZE_Z, toroidalDeltaX, toroidalDeltaZ } from './biomes';
 import { clamp, lerp } from './rowing';
 import { createRadialGlowTexture, loadGoldenLineArtStampTexture } from './textures';
 import {
@@ -14,6 +9,7 @@ import {
   type WeatherMode,
   rgbToHex,
   worldToIso,
+  worldToIsoInto,
 } from './theme';
 
 export interface FireflyAnchor {
@@ -1627,7 +1623,8 @@ export class PondVfx {
       });
     }
 
-    // 4. Delicate spiral vortex right at oar entry
+    // 4. Delicate spiral vortex right at oar entry (1 batched polyline stroke per eddy, zero-alloc)
+    const eddyIso = { x: 0, y: 0 };
     for (let i = this.eddies.length - 1; i >= 0; i--) {
       const ed = this.eddies[i];
       ed.age += dt;
@@ -1636,25 +1633,26 @@ export class PondVfx {
         continue;
       }
       const p = ed.age / ed.maxAge;
-      const iso = worldToIso(ed.x, ed.z);
+      worldToIsoInto(ed.x, ed.z, eddyIso);
       const baseA = ed.age * 4.2 * ed.spin;
       const turns = 10;
-      for (let s = 0; s < turns; s++) {
-        const t0 = s / turns;
-        const t1 = (s + 1) / turns;
-        const r0 = (ed.r + p * 11) * (0.22 + t0 * 0.82);
+      const rStart = (ed.r + p * 11) * 0.22;
+      ug.moveTo(
+        eddyIso.x + Math.cos(baseA) * rStart,
+        eddyIso.y + Math.sin(baseA) * rStart * ISO_SQUASH,
+      );
+      for (let s = 1; s <= turns; s++) {
+        const t1 = s / turns;
         const r1 = (ed.r + p * 11) * (0.22 + t1 * 0.82);
-        const a0 = baseA + t0 * Math.PI * 2.4 * ed.spin;
         const a1 = baseA + t1 * Math.PI * 2.4 * ed.spin;
-        ug.moveTo(iso.x + Math.cos(a0) * r0, iso.y + Math.sin(a0) * r0 * ISO_SQUASH)
-          .lineTo(iso.x + Math.cos(a1) * r1, iso.y + Math.sin(a1) * r1 * ISO_SQUASH)
-          .stroke({
-            width: 0.95 * (1 - p * 0.5),
-            color: wakeStrokeHex,
-            alpha: (1 - p) * 0.36,
-            cap: 'round',
-          });
+        ug.lineTo(eddyIso.x + Math.cos(a1) * r1, eddyIso.y + Math.sin(a1) * r1 * ISO_SQUASH);
       }
+      ug.stroke({
+        width: 0.95 * (1 - p * 0.5),
+        color: wakeStrokeHex,
+        alpha: (1 - p) * 0.36,
+        cap: 'round',
+      });
     }
 
     // 4.5 Quiet Launch delicate stern prop cavitation bubbles

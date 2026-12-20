@@ -1,5 +1,11 @@
 import RAPIER from '@dimforge/rapier2d-compat';
 import { Application, Container, Sprite, Texture } from 'pixi.js';
+import { PersistenceCoordinator } from './app/systems/persistenceCoordinator';
+import {
+  findLotusTriangleCornerIndex,
+  isSlackTideNow,
+  isWellInsideChunk,
+} from './app/systems/worldQueries';
 import { PondAtmosphere } from './atmosphere';
 import { type ChimeTimbre as AudioChimeTimbre, PondAudioEngine } from './audio';
 import {
@@ -18,12 +24,14 @@ import {
   toroidalDistance,
 } from './biomes';
 import { BoatRenderer } from './boatRenderer';
+import { OriginShiftRegistry } from './core/originShift';
 import {
   DRIFT_BOTTLE_CATALOG,
   JOURNAL_NOTES,
   evaluateCosmeticUnlocks,
   evaluateQuietLaunchUnlock,
 } from './cosmetics';
+import { HORIZON_CREST } from './horizonCurve';
 import {
   getBiomeName,
   getBoatSkinCopy,
@@ -64,6 +72,7 @@ import {
 import { addUnique, loadSave, resetSave, saveState } from './persistence';
 import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
 import { DIURNAL_INTERVALS, type DiurnalPace, ScenarioDirector } from './scenarios';
+import { SkyCanopyFilter } from './skyShader';
 import { mountSplashScreen } from './splashScreen';
 import { preloadBottleTextures } from './textures';
 import {
@@ -87,8 +96,6 @@ import {
   type WorldInstrumentStatus,
 } from './ui';
 import { PondVfx } from './vfx';
-import { HORIZON_CREST } from './horizonCurve';
-import { SkyCanopyFilter } from './skyShader';
 import { WaterSurfaceFilter } from './waterShader';
 import { PondWorld, type WorldCallbacks } from './world';
 
@@ -175,8 +182,11 @@ async function bootstrap(): Promise<void> {
   boatRenderer.setCraft(boat.activeCraft);
   const vfx = new PondVfx();
   const atmosphere = new PondAtmosphere();
+  const filterResolution = Math.min(window.devicePixelRatio || 1, 2);
   const waterFilter = new WaterSurfaceFilter();
+  waterFilter.resolution = filterResolution;
   const skyFilter = new SkyCanopyFilter();
+  skyFilter.resolution = filterResolution;
   const audio = new PondAudioEngine();
   audio.setChimeTimbre(save.equippedChime as AudioChimeTimbre);
   const missionController = new MissionController();
@@ -184,11 +194,14 @@ async function bootstrap(): Promise<void> {
 
   // Background GPU water shader pass (behind worldRoot so crisp ink strokes stay untouched)
   const waterBackdrop = new Sprite(Texture.WHITE);
+  waterBackdrop.interactiveChildren = false;
+  waterBackdrop.filterArea = app.screen;
   waterBackdrop.filters = [waterFilter];
   app.stage.addChild(waterBackdrop);
 
   // Explicit 4-tier scene-graph layer contract + screen-space atmosphere & rain overlays
-  const worldRoot = new Container();
+  const worldRoot = new Container({ isRenderGroup: true });
+  worldRoot.interactiveChildren = false;
   app.stage.addChild(worldRoot);
   // 1. Water layer (cached organic depth clouds + parallax wave strokes)
   worldRoot.addChild(vfx.shimmerLayer);
@@ -205,10 +218,12 @@ async function bootstrap(): Promise<void> {
   worldRoot.addChild(world.airLayer);
 
   // Screen-space theme mist ribbons, GPU sky canopy band & hand-inked horizon line silhouette
+  atmosphere.bgLayer.interactiveChildren = false;
   app.stage.addChild(atmosphere.bgLayer);
   // GPU painterly sky canopy band (legacy 22px horizon height + crest headroom) drawn above
   // the world and clipped to the curved shoreline; a single inked horizon line sits on that edge
   const skyBackdrop = new Sprite(Texture.WHITE);
+  skyBackdrop.interactiveChildren = false;
   skyBackdrop.filters = [skyFilter];
   app.stage.addChild(skyBackdrop);
   app.stage.addChild(world.horizonLayer);
@@ -253,21 +268,29 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const persistNow = (): void => {
-    save.stats.frogsLeaped = journal.frogsLeaped;
-    save.stats.fishBreached = journal.fishBreached;
-    save.stats.dragonfliesPerched = journal.dragonfliesPerched;
-    save.stats.wishLanternsReleased = journal.wishLanterns;
-    evaluateCosmeticUnlocks(save);
-    if (evaluateQuietLaunchUnlock(save)) {
-      world.setBoathouseRestored(true);
-    }
-    evaluateChimeUnlocks(save);
-    saveState(save);
-    if (hud.isOverlayOpen()) {
-      hud.syncSaveView(save);
-    }
-  };
+  const persistenceCoordinator = new PersistenceCoordinator({
+    save,
+    syncStatsBeforeSave: () => {
+      save.stats.frogsLeaped = journal.frogsLeaped;
+      save.stats.fishBreached = journal.fishBreached;
+      save.stats.dragonfliesPerched = journal.dragonfliesPerched;
+      save.stats.wishLanternsReleased = journal.wishLanterns;
+    },
+    evaluateUnlocks: () => {
+      evaluateCosmeticUnlocks(save);
+      if (evaluateQuietLaunchUnlock(save)) {
+        world.setBoathouseRestored(true);
+      }
+      evaluateChimeUnlocks(save);
+    },
+    onPostSave: () => {
+      if (hud.isOverlayOpen()) {
+        hud.syncSaveView(save);
+      }
+    },
+  });
+  const persistNow = (): void => persistenceCoordinator.persistNow();
+  const schedulePersist = (): void => persistenceCoordinator.schedulePersist();
 
   let unlockRitualSerial = 0;
   const queueUnlockRitual = (ritual: Omit<UnlockRitualPayload, 'id'>): void => {
@@ -465,12 +488,6 @@ async function bootstrap(): Promise<void> {
   let wasMoored = false;
   let autosaveTimer = 10;
 
-  const isWellInsideChunk = (wx: number, wz: number, margin = 18): boolean => {
-    const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
-    const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
-    return lx >= margin && lx <= CHUNK_SIZE - margin && lz >= margin && lz <= CHUNK_SIZE - margin;
-  };
-
   let nearbyWorldInstrument: (WorldInstrumentStatus & { x: number; z: number }) | null = null;
   let prevHeading = boat.heading;
   let prevHeronFlushed = false;
@@ -487,26 +504,8 @@ async function bootstrap(): Promise<void> {
     persistNow();
   };
 
-  const isSlackTideNow = (nowSec: number): boolean => {
-    const tide = Math.sin(nowSec * 0.22);
-    return Math.abs(tide) < 0.3;
-  };
-
-  const getLotusTriangleCornerIndex = (bx: number, bz: number): 0 | 1 | 2 | undefined => {
-    const altars = world.getNearbySignatureProps(bx, bz, 300);
-    const altar = altars.find((p) => p.type === 'giant_lotus_altar');
-    if (!altar) return undefined;
-    const triR = 180;
-    for (let i = 0; i < 3; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
-      const cx = altar.x + Math.cos(a) * triR;
-      const cz = altar.z + Math.sin(a) * triR;
-      if (toroidalDistance(bx, bz, cx, cz) <= 68) {
-        return i as 0 | 1 | 2;
-      }
-    }
-    return undefined;
-  };
+  const getLotusTriangleCornerIndex = (bx: number, bz: number): 0 | 1 | 2 | undefined =>
+    findLotusTriangleCornerIndex(bx, bz, world.getNearbySignatureProps(bx, bz, 300));
 
   const worldCallbacks: WorldCallbacks = {
     onLanternLit: (lan) => {
@@ -554,7 +553,7 @@ async function bootstrap(): Promise<void> {
       audio.playSplash(wx, wz);
       journal.frogsLeaped++;
       hud.updateJournal(journal);
-      persistNow();
+      schedulePersist();
     },
     onFrogCroak: (wx, wz) => {
       vfx.spawnRipple(wx, wz, 22, 0.9, 1.1, 0.55);
@@ -568,7 +567,7 @@ async function bootstrap(): Promise<void> {
       if (weather === 'rain') {
         save.stats.rainFishBreached++;
       }
-      persistNow();
+      schedulePersist();
     },
     onFishSplash: (wx, wz) => {
       vfx.spawnBladeSplash(wx, wz, 0, -1, 5, 0.85);
@@ -580,7 +579,7 @@ async function bootstrap(): Promise<void> {
     onDragonflyPerch: () => {
       journal.dragonfliesPerched++;
       hud.updateJournal(journal);
-      persistNow();
+      schedulePersist();
     },
     onWishLanternReclaim: (lx, lz) => {
       if (boat.startLanternReclaim(lx, lz)) {
@@ -1227,6 +1226,33 @@ async function bootstrap(): Promise<void> {
 
   // Viewport-aware toroidal chunk streaming, shared by frozen boot frames and
   // live frames so the origin pond is fully composed before the curtain lifts.
+  const originShiftRegistry = new OriginShiftRegistry();
+  originShiftRegistry.register({
+    shiftOrigin: (dx, dz) => {
+      boat.x += dx;
+      boat.z += dz;
+      boat.body?.setTranslation({ x: boat.x, y: boat.z }, true);
+      if (boat.lanternChoreo.stage === 'reclaim') {
+        boat.lanternChoreo.worldX += dx;
+        boat.lanternChoreo.worldZ += dz;
+      }
+      boat.shiftBottleApproach(dx, dz);
+      camX += dx;
+      camZ += dz;
+      if (clickTarget) {
+        clickTarget.x += dx;
+        clickTarget.z += dz;
+      }
+      if (hoverWorld) {
+        hoverWorld.x += dx;
+        hoverWorld.z += dz;
+      }
+    },
+  });
+  originShiftRegistry.register({ shiftOrigin: (dx, dz) => vfx.shiftOrigin(dx, dz) });
+  originShiftRegistry.register({ shiftOrigin: (dx, dz) => world.shiftForWrap(dx, dz) });
+  originShiftRegistry.register({ shiftOrigin: (dx, dz) => audio.shiftOrigin(dx, dz) });
+
   const streamChunks = (): void => {
     world.ensureChunks(
       boat.x,
@@ -1278,7 +1304,7 @@ async function bootstrap(): Promise<void> {
       const damp = 0.86 ** (Math.min(dt, 0.05) * 60);
       boat.vx *= damp;
       boat.vz *= damp;
-      boat.body?.setLinvel({ x: boat.vx / 48, y: boat.vz / 48 }, true);
+      boat.body?.setLinvel({ x: boat.vx, y: boat.vz }, true);
       bottlePickup.elapsed = Math.min(0.85, bottlePickup.elapsed + dt);
       boatRenderer.setPickupPose({
         active: true,
@@ -1504,7 +1530,7 @@ async function bootstrap(): Promise<void> {
           };
           boat.vx *= 0.55;
           boat.vz *= 0.55;
-          boat.body?.setLinvel({ x: boat.vx / 48, y: boat.vz / 48 }, true);
+          boat.body?.setLinvel({ x: boat.vx, y: boat.vz }, true);
           clickTarget = null;
           boatRenderer.setPickupPose({ active: true, side, progress: 0 });
           audio.playBottlePickupSequence(anchor.x, anchor.z, 'reach');
@@ -1546,27 +1572,7 @@ async function bootstrap(): Promise<void> {
     else if (boat.z < -WORLD_HALF_Z) wrapShiftZ = WORLD_SIZE_Z;
 
     if (wrapShiftX !== 0 || wrapShiftZ !== 0) {
-      boat.x += wrapShiftX;
-      boat.z += wrapShiftZ;
-      boat.body?.setTranslation({ x: boat.x, y: boat.z }, true);
-      if (boat.lanternChoreo.stage === 'reclaim') {
-        boat.lanternChoreo.worldX += wrapShiftX;
-        boat.lanternChoreo.worldZ += wrapShiftZ;
-      }
-      boat.shiftBottleApproach(wrapShiftX, wrapShiftZ);
-      camX += wrapShiftX;
-      camZ += wrapShiftZ;
-      if (clickTarget) {
-        clickTarget.x += wrapShiftX;
-        clickTarget.z += wrapShiftZ;
-      }
-      if (hoverWorld) {
-        hoverWorld.x += wrapShiftX;
-        hoverWorld.z += wrapShiftZ;
-      }
-      vfx.shiftOrigin(wrapShiftX, wrapShiftZ);
-      world.shiftForWrap(wrapShiftX, wrapShiftZ);
-      audio.shiftOrigin(wrapShiftX, wrapShiftZ);
+      originShiftRegistry.shiftAll(wrapShiftX, wrapShiftZ);
     }
 
     const lens = scenarioDirector.getLensModifiers(targetTime, weather, biome.id);
@@ -1831,7 +1837,14 @@ async function bootstrap(): Promise<void> {
         totalFrogsLeaped: journal.frogsLeaped,
         nearbyProps,
         signatureProp: nearbyProps[0] ?? null,
-        wishLanterns: world.wishLanterns.map((l) => ({ ...l, id: String(l.id) })),
+        wishLanterns: world.wishLanterns.map((l) => ({
+          id: String(l.id),
+          x: l.x,
+          z: l.z,
+          releasedX: l.releasedX,
+          releasedZ: l.releasedZ,
+          hullTouched: l.hullTouched,
+        })),
         targetLilyCluster,
       },
       dt,

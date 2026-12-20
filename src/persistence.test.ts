@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SAVE_BACKUP_KEY,
   SAVE_STORAGE_KEY,
   type StillwaterSaveV1,
   addUnique,
@@ -323,5 +324,37 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     expect(reset.boathouseRestored).toBe(false);
     expect(reset.stats.totalDistanceM).toBe(0);
     expect(reset.equippedCostume).toBe('classic_rower');
+  });
+});
+
+describe('Phase 0 persistence migration & backup recovery', () => {
+  it('preserves corrupted JSON in SAVE_BACKUP_KEY instead of silently discarding it', () => {
+    const storage = createMockStorage({ [SAVE_STORAGE_KEY]: '{not valid json' });
+    const loaded = loadSave(storage);
+    expect(loaded.version).toBe(1);
+    expect(storage.getItem(SAVE_BACKUP_KEY)).toBe('{not valid json');
+  });
+
+  it('preserves unknown future save versions in SAVE_BACKUP_KEY', () => {
+    const futureRaw = JSON.stringify({ version: 99, litSanctuaries: ['s_01'] });
+    const storage = createMockStorage({ [SAVE_STORAGE_KEY]: futureRaw });
+    const loaded = loadSave(storage);
+    expect(loaded.version).toBe(1);
+    expect(loaded.litSanctuaries).toEqual([]);
+    expect(storage.getItem(SAVE_BACKUP_KEY)).toBe(futureRaw);
+  });
+
+  it('migrates legacy version-0 save objects to v1 without data loss', () => {
+    const legacyRaw = JSON.stringify({
+      version: 0,
+      litSanctuaries: ['s_lantern_cove'],
+      discoveredBiomes: ['Lantern Cove', 'Lotus Basin'],
+    });
+    const storage = createMockStorage({ [SAVE_STORAGE_KEY]: legacyRaw });
+    const loaded = loadSave(storage);
+    expect(loaded.version).toBe(1);
+    expect(loaded.litSanctuaries).toEqual(['s_lantern_cove']);
+    expect(loaded.discoveredBiomes).toContain('lotus_basin');
+    expect(storage.getItem(SAVE_BACKUP_KEY)).toBeNull();
   });
 });

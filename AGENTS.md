@@ -21,7 +21,7 @@
 - Keep mooring slips (`slipX`, `slipZ`) at least `col.r + 56` away from every pier/island collider so `applyIslandAvoidance` and pointer shoreline projection never deflect click-to-steer away from docking.
 
 ## World, Map & Workflow Invariants
-- Treat the pond as a seamless closed-loop 12×6 rectangular torus (`[-6..5] × [-3..2]`); keep camera, Rapier bodies, VFX, audio, and navigation helpers (`toroidalDeltaX`/`toroidalDeltaZ`) wrap-consistent.
+- Treat the pond as a seamless closed-loop 16×8 rectangular torus (`[-8..7] × [-4..3]`, 128 chunks); keep camera, Rapier bodies, VFX, audio, and navigation helpers (`toroidalDeltaX`/`toroidalDeltaZ`) wrap-consistent.
 - Keep the Sanctuary Chart strictly fog-of-war driven: discovered chunks reveal watercolor washes, dotted biome borders, piers, and lanterns accurately, and must never display a live player GPS marker.
 - Guard biome discovery announcements with an interior chunk margin (`isWellInsideChunk`) so boundary skimming never misses or flickers biome titles.
 - Pause to summarize and ask for user feedback at phase boundaries, and prioritize design consistency across outfits, hulls, and UI.
@@ -34,3 +34,8 @@
 ## Verification
 - After changing shaders, visual rendering, lighting, or creature visuals, visually verify in Playwright (`browser_navigate` + `browser_console_messages` + `browser_take_screenshot`) before claiming the fix works — `typecheck`, `vitest`, and `vite build` alone cannot catch WebGPU bind-group black screens or visual regressions.
 - Run `pnpm exec biome check src` (not `.`) if any temporary worktree or scratch directory exists in the repo root.
+
+## Layered Architecture & CI Gates
+- **Layers**: `src/core/` (pure math, 16×8 torus, zero-alloc iso, `EventBus`, `OriginShiftRegistry`, `SeededRng`, `saveTypes`) → `src/content/` (biomes, palettes, cosmetics, scenarios) → `src/sim/` (100% Pixi-free headless simulation: `rowingSim`, `missionController`, `chunkTopology`, `SimTimerQueue`) → `src/render/` (PixiJS v8 views, shaders, `GraphicsContextRegistry`) → `src/audio/` (`ParamRampGuard`, Tone.js engine) → `src/ui/` (`OverlayManager`, dirty-checked HUD) → `src/platform/` (`zod` persistence, input, i18n, `assetUrl`) → `src/app/` (orchestration systems).
+- **PixiJS v8.24+ safety**: Keep `pixi.js` pinned to `~8.23.0` until all shared `GraphicsContext` templates are owned by `GraphicsContextRegistry` (releasing instances via `{ context: false }`).
+- **Full verification gate**: Run `pnpm run verify:all` (`lint` + `typecheck` + `arch:check` via `dependency-cruiser` + `test` + `build`).

@@ -1,0 +1,398 @@
+/* Diegetic Ink & Paper Water-Wash Scrim Sheets */
+.ink-sheet {
+  position: fixed;
+  top: max(78px, calc(var(--hud-top-bottom, 68px) + 10px));
+  right: max(24px, calc(12px + env(safe-area-inset-right, 0px)));
+  width: min(312px, calc(100vw - 36px));
+  max-height: calc(100vh - 102px);
+  max-height: calc(100dvh - 102px - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 18px 20px;
+  background: linear-gradient(180deg, rgba(16, 24, 31, 0.84) 0%, rgba(13, 19, 25, 0.76) 100%);
+  border-top: 1px solid rgba(238, 236, 226, 0.28);
+  border-bottom: 1px solid rgba(238, 236, 226, 0.14);
+  border-left: 1px solid rgba(238, 236, 226, 0.09);
+  border-right: 1px solid rgba(238, 236, 226, 0.09);
+  border-radius: 3px;
+  box-shadow: 0 18px 40px rgba(5, 9, 13, 0.45);
+  z-index: 22;
+  display: none;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ink-sheet.open {
+  display: flex;
+}
+
+.sheet-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  border-bottom: 1px solid var(--hairline);
+  padding-bottom: 8px;
+}
+
+.sheet-title {
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 1.08rem;
+  color: var(--text-main);
+}
+
+.sheet-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.sheet-close:hover {
+  color: var(--text-main);
+}
+
+.sheet-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sheet-label {
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.ink-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  color: var(--text-soft);
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 0.78rem;
+  cursor: pointer;
+  padding: 2px 0;
+  align-self: flex-start;
+}
+
+.ink-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(238, 236, 226, 0.45);
+  transition: all 0.2s ease;
+}
+
+.ink-toggle.active .ink-dot {
+  background: var(--lantern);
+  border-color: var(--lantern);
+  box-shadow: 0 0 8px rgba(242, 194, 124, 0.6);
+}
+
+.pace-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.pace-btn {
+  background: rgba(238, 236, 226, 0.03);
+  border: 1px solid rgba(226, 221, 208, 0.12);
+  border-radius: 3px;
+  padding: 4px 4px;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+}
+
+.pace-btn:hover {
+  color: var(--text-main);
+  border-color: rgba(226, 221, 208, 0.3);
+}
+
+.pace-btn.active {
+  color: var(--lantern);
+  border-color: rgba(242, 194, 124, 0.62);
+  background: rgba(242, 194, 124, 0.09);
+}
+
+.chime-row {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+}
+
+.chime-btn {
+  background: rgba(238, 236, 226, 0.03);
+  border: 1px solid rgba(226, 221, 208, 0.12);
+  border-radius: 3px;
+  padding: 5px 6px;
+  text-align: left;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 0.72rem;
+  color: var(--text-soft);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+}
+
+.chime-btn:hover:not(:disabled) {
+  border-color: rgba(242, 194, 124, 0.55);
+  color: var(--text-main);
+}
+
+.chime-btn.active {
+  border-color: var(--lantern);
+  background: rgba(242, 194, 124, 0.11);
+  color: var(--lantern);
+}
+
+.chime-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.chime-sub {
+  font-family: "Inter", sans-serif;
+  font-size: 0.6rem;
+  color: var(--text-muted);
+}
+
+/* Custom Dot-and-Ripple Ink Volume Tracks */
+.ink-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ink-track-row {
+  display: grid;
+  grid-template-columns: 74px 1fr 22px;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.73rem;
+  color: var(--text-soft);
+}
+
+.track-name {
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 0.8rem;
+}
+
+.ink-track {
+  position: relative;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.ink-track::before {
+  content: "";
+  width: 100%;
+  height: 1px;
+  background: rgba(226, 221, 208, 0.22);
+}
+
+.ink-track-fill {
+  position: absolute;
+  left: 0;
+  height: 1.5px;
+  background: var(--lantern);
+  pointer-events: none;
+}
+
+.ink-track-dot {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-main);
+  border: 1.5px solid var(--bg-ink);
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition: transform 0.12s ease, box-shadow 0.2s ease;
+}
+
+.ink-track:focus-visible {
+  outline: none;
+}
+
+.ink-track:hover .ink-track-dot,
+.ink-track:focus-visible .ink-track-dot {
+  transform: translateX(-50%) scale(1.25);
+  box-shadow: 0 0 0 4px rgba(242, 194, 124, 0.22);
+}
+
+.track-val {
+  text-align: right;
+  font-size: 0.69rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-footer {
+  border-top: 1px solid var(--hairline);
+  padding-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.reset-journey-btn {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  color: var(--text-muted);
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.reset-journey-btn:hover {
+  color: var(--accent);
+}
+
+/* Quiet Field Guide & Botanical Tally */
+.guide-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.guide-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text-soft);
+}
+
+.guide-list li > span {
+  min-width: 0;
+}
+
+.guide-list em {
+  flex-shrink: 0;
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  color: var(--lantern);
+  white-space: nowrap;
+  text-align: right;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: rgba(242, 194, 124, 0.08);
+  border: 1px solid rgba(242, 194, 124, 0.22);
+}
+
+.botanical-tally {
+  border-top: 1px solid var(--hairline);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tally-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+
+.tally-line i {
+  font-style: normal;
+  color: var(--lantern);
+  font-variant-numeric: tabular-nums;
+}
+
+.discovery-banner {
+  position: fixed;
+  top: max(84px, calc(var(--hud-top-bottom, 70px) + 14px));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  color: #f3efe6;
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 1.2rem;
+  letter-spacing: 0.03em;
+  text-shadow: 0 2px 16px rgba(6, 10, 14, 0.92);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 15;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.discovery-banner::before,
+.discovery-banner::after {
+  content: "";
+  width: 34px;
+  height: 1px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 6px rgba(6, 10, 14, 0.7);
+}
+
+.discovery-banner::before {
+  background: linear-gradient(90deg, transparent, rgba(243, 239, 230, 0.85));
+}
+
+.discovery-banner::after {
+  background: linear-gradient(90deg, rgba(243, 239, 230, 0.85), transparent);
+}
+
+.zoom-whisper {
+  position: fixed;
+  bottom: max(58px, calc(50px + env(safe-area-inset-bottom, 0px)));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  pointer-events: none;
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: rgba(240, 236, 226, 0.78);
+  text-shadow: 0 1px 10px rgba(8, 12, 16, 0.75);
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.zoom-whisper.visible {
+  opacity: 1;
+}
+
+.pier-glyph-icon {
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+  flex-shrink: 0;
+  opacity: 0.92;
+  filter: drop-shadow(0 0 6px rgba(242, 194, 124, 0.45));
+}

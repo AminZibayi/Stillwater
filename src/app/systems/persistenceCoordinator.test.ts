@@ -1,0 +1,50 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultSave } from '../../platform/persistence';
+import { PersistenceCoordinator } from './persistenceCoordinator';
+
+describe('src/app/systems/PersistenceCoordinator', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('coalesces rapid schedulePersist calls into a single debounced write', () => {
+    vi.useFakeTimers();
+    const syncStatsBeforeSave = vi.fn();
+    const evaluateUnlocks = vi.fn();
+    const coord = new PersistenceCoordinator({
+      save: createDefaultSave(),
+      syncStatsBeforeSave,
+      evaluateUnlocks,
+      debounceMs: 3000,
+    });
+
+    coord.schedulePersist();
+    coord.schedulePersist();
+    coord.schedulePersist();
+    expect(syncStatsBeforeSave).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(3000);
+    expect(syncStatsBeforeSave).toHaveBeenCalledTimes(1);
+    expect(evaluateUnlocks).toHaveBeenCalledTimes(1);
+    coord.dispose();
+  });
+
+  it('persistNow flushes immediately and cancels any pending debounce timer', () => {
+    vi.useFakeTimers();
+    const syncStatsBeforeSave = vi.fn();
+    const coord = new PersistenceCoordinator({
+      save: createDefaultSave(),
+      syncStatsBeforeSave,
+      evaluateUnlocks: vi.fn(),
+      debounceMs: 3000,
+    });
+
+    coord.schedulePersist();
+    coord.persistNow();
+    expect(syncStatsBeforeSave).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(5000);
+    expect(syncStatsBeforeSave).toHaveBeenCalledTimes(1);
+    coord.dispose();
+  });
+});

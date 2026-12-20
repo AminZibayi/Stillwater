@@ -3,12 +3,20 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.0.0",
+  "engines": {
+    "node": ">=22"
+  },
   "description": "Stillwater — Illustrated 2.5D open-world ambient rowing game built with PixiJS v8, Rapier2D, Tone.js HRTF 3D audio, GSAP, and TypeScript.",
   "scripts": {
     "dev": "vite",
     "build": "pnpm i18n:compile && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --strategy localStorage baseLocale --emit-ts-declarations",
+    "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./generated/paraglide --strategy localStorage baseLocale --emit-ts-declarations",
+    "arch:check": "depcruise src --config .dependency-cruiser.cjs",
+    "deadcode": "knip",
+    "smoke:subpath": "node scripts/subpath-smoke.mjs",
+    "verify:all": "pnpm run lint && pnpm run typecheck && pnpm run arch:check && pnpm test && pnpm run build",
     "test": "pnpm i18n:compile && vitest run",
     "test:watch": "vitest",
     "typecheck": "pnpm i18n:compile && tsc --noEmit",
@@ -20,15 +28,18 @@
     "alea": "^1.0.1",
     "gsap": "^3.12.7",
     "pixi-filters": "^6.1.5",
-    "pixi.js": "^8.23.0",
+    "pixi.js": "~8.23.0",
     "simplex-noise": "^4.0.3",
-    "tone": "^15.0.4"
+    "tone": "^15.0.4",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@inlang/paraglide-js": "^3.5.1",
     "typescript": "^5.7.2",
     "vite": "^6.0.6",
+    "dependency-cruiser": "^18.9.1",
+    "knip": "^5.50.0",
     "vitest": "^3.0.0"
   }
 }
