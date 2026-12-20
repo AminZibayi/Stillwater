@@ -26,6 +26,11 @@ describe('Shader GLSL <-> WGSL uniform contract', () => {
     expect(wgsl).toEqual(glsl);
   });
 
+  it('pins: skyShader uResolution and waterShader waveField declare highp precision', () => {
+    expect(skySrc).toContain('uniform highp vec4 uResolution;');
+    expect(waterSrc).toContain('highp float waveField(highp vec2 p, highp float t)');
+  });
+
   it('skyShader GLSL custom uniforms match WGSL SkyUniforms struct', () => {
     const glsl = extractGlslCustomUniforms(skySrc);
     const wgsl = extractWgslStructFields(skySrc, 'SkyUniforms');

@@ -1,7 +1,7 @@
 import type RAPIER from '@dimforge/rapier2d-compat';
 import alea from 'alea';
 import { GlowFilter } from 'pixi-filters/glow';
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, type Filter, Graphics, Sprite, Texture } from 'pixi.js';
 import { createNoise2D } from 'simplex-noise';
 import {
   type BiomeDefinition,
@@ -46,10 +46,10 @@ import {
   BOATHOUSE_LAYOUT,
   type ChunkStreamView,
   type ChunkTopology,
+  SIGNATURE_PROP_PHYSICS,
   computeChunkCoverage,
   resolveChunkTopology,
 } from './sim/world/chunkTopology';
-import { SIGNATURE_PROP_PHYSICS } from './sim/world/chunkTopology';
 import { SimTimerQueue } from './sim/world/simTimerQueue';
 import { type BottleVisualVariant, createRadialGlowTexture, getBottleTexture } from './textures';
 import {
@@ -985,6 +985,29 @@ export class PondWorld {
     }
   }
 
+  private destroyFiltersRecursive(node: Container): void {
+    const filters = node.filters;
+    if (Array.isArray(filters)) {
+      for (const f of filters) {
+        if (typeof f?.destroy === 'function') {
+          f.destroy();
+        }
+      }
+      node.filters = null;
+    } else if (filters) {
+      const single = filters as unknown as Filter;
+      if (typeof single.destroy === 'function') {
+        single.destroy();
+      }
+      node.filters = null;
+    }
+    for (const child of node.children) {
+      if (child instanceof Container) {
+        this.destroyFiltersRecursive(child);
+      }
+    }
+  }
+
   private unloadChunk(ch: PondChunk, physicsWorld: RAPIER.World | null): void {
     ch.depthContainer.destroy({ children: true });
     for (const isl of ch.islands) {
@@ -996,12 +1019,14 @@ export class PondWorld {
     for (const pad of ch.pads) pad.container.destroy({ children: true });
     for (const reed of ch.reeds) reed.container.destroy({ children: true });
     for (const f of ch.fish) f.container.destroy({ children: true });
+    this.destroyFiltersRecursive(ch.lantern.container);
     ch.lantern.container.destroy({ children: true });
     ch.lantern.lightPool.destroy();
     if (physicsWorld && ch.lantern.body) {
       physicsWorld.removeRigidBody(ch.lantern.body);
     }
     if (ch.signatureProp) {
+      this.destroyFiltersRecursive(ch.signatureProp.container);
       ch.signatureProp.container.destroy({ children: true });
       ch.signatureProp.surfaceGfx?.destroy();
       ch.signatureProp.airContainer?.destroy({ children: true });
@@ -1018,6 +1043,7 @@ export class PondWorld {
       }
     }
     if (ch.pier) {
+      this.destroyFiltersRecursive(ch.pier.container);
       ch.pier.container.destroy({ children: true });
       ch.pier.isletContainer?.destroy({ children: true });
       ch.pier.cabinContainer?.destroy({ children: true });

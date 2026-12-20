@@ -38,7 +38,7 @@ uniform vec4 uSkyColor;     // rgb = sky horizon 0..1, a = awakeningRatio 0..1
 uniform vec4 uWeatherState; // x = mistBlend, y = rainBlend, z = breezeBlend, w = daylightAmount
 uniform sampler2D uTexture;
 
-float waveField(vec2 p, float t) {
+highp float waveField(highp vec2 p, highp float t) {
   float w1 = sin(p.x * 0.0095 + t * 0.48 + cos(p.y * 0.014 - t * 0.28) * 1.45);
   float w2 = cos(p.y * 0.018 - t * 0.36 + sin(p.x * 0.012 + t * 0.24) * 1.15);
   return (w1 + w2) * 0.5;
