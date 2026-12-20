@@ -11,6 +11,7 @@
     "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./generated/paraglide --strategy localStorage baseLocale --emit-ts-declarations",
     "arch:check": "depcruise src --config .dependency-cruiser.cjs",
     "deadcode": "knip",
+    "smoke:subpath": "node scripts/subpath-smoke.mjs",
     "verify:all": "pnpm run lint && pnpm run typecheck && pnpm run arch:check && pnpm test && pnpm run build",
     "test": "pnpm i18n:compile && vitest run",
     "test:watch": "vitest",

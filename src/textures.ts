@@ -59,11 +59,12 @@ const goldenLineArtCache = new Map<string, Texture>();
  * Results are cached per asset URL so pond reflections read as golden line-art.
  */
 export async function loadGoldenLineArtStampTexture(assetPath: string): Promise<Texture | null> {
-  const cached = goldenLineArtCache.get(assetPath);
+  const resolvedPath = assetUrl(assetPath);
+  const cached = goldenLineArtCache.get(resolvedPath);
   if (cached) return cached;
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
     try {
-      return await Assets.load<Texture>(assetPath);
+      return await Assets.load<Texture>(resolvedPath);
     } catch {
       return null;
     }
@@ -108,13 +109,13 @@ export async function loadGoldenLineArtStampTexture(assetPath: string): Promise<
         }
         ctx.putImageData(imageData, 0, 0);
         const generated = Texture.from(canvas);
-        goldenLineArtCache.set(assetPath, generated);
+        goldenLineArtCache.set(resolvedPath, generated);
         resolve(generated);
       } catch {
         resolve(null);
       }
     };
     img.onerror = () => resolve(null);
-    img.src = assetPath;
+    img.src = resolvedPath;
   });
 }
