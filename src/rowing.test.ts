@@ -1,5 +1,6 @@
 import alea from 'alea';
 import { describe, expect, it } from 'vitest';
+import { TIME_ORDER, blendTheme, getThemeSpec, isoToWorld, worldToIso } from './content/palettes';
 import {
   BOTTLE_APPROACH_SIDE_OFFSET,
   BoatSimulation,
@@ -11,8 +12,7 @@ import {
   projBoat3D,
   projectTargetOutOfIslands,
   solveTwoBoneIK,
-} from './rowing';
-import { TIME_ORDER, blendTheme, getThemeSpec, isoToWorld, worldToIso } from './theme';
+} from './sim/physics/rowingSim';
 
 const noopCallbacks = {
   onCatch: () => {},

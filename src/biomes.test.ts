@@ -32,8 +32,8 @@ import {
   wrapChunkZ,
   wrapWorldX,
   wrapWorldZ,
-} from './biomes';
-import { CHUNK_SIZE } from './theme';
+} from './content/biomes';
+import { CHUNK_SIZE } from './content/palettes';
 
 describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
   it('anchors chunk (0, 0) to Lantern Cove and defines all 10 biomes', () => {

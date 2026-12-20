@@ -1,7 +1,5 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { WORLD_SIZE_X, WORLD_SIZE_Z, toroidalDeltaX, toroidalDeltaZ } from './biomes';
-import { clamp, lerp } from './rowing';
-import { createRadialGlowTexture, loadGoldenLineArtStampTexture } from './textures';
+import { WORLD_SIZE_X, WORLD_SIZE_Z, toroidalDeltaX, toroidalDeltaZ } from './content/biomes';
 import {
   ISO_SQUASH,
   type PondPalette,
@@ -10,7 +8,9 @@ import {
   rgbToHex,
   worldToIso,
   worldToIsoInto,
-} from './theme';
+} from './content/palettes';
+import { createRadialGlowTexture, loadGoldenLineArtStampTexture } from './render/textures';
+import { clamp, lerp } from './sim/physics/rowingSim';
 
 import type { WakeSample } from './render/world/worldTypes';
 

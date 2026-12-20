@@ -20,14 +20,23 @@ import {
   toroidalDistance,
   wrapChunkX,
   wrapChunkZ,
-} from './biomes';
+} from './content/biomes';
 import {
-  type DriftBottlePlacement,
-  type NearbySanctuaryInfo,
-  type NearbySignaturePropInfo,
-  getDriftBottleSpawnPlan,
-} from './missions';
+  CHUNK_SIZE,
+  ISO_SQUASH,
+  type PondPalette,
+  type RGB,
+  type TimeOfDay,
+  type WeatherMode,
+  rgbToHex,
+  worldToIso,
+} from './content/palettes';
 import { GraphicsContextRegistry } from './render/graphicsContextRegistry';
+import {
+  type BottleVisualVariant,
+  createRadialGlowTexture,
+  getBottleTexture,
+} from './render/textures';
 import { traceSmoothClosedLoop } from './render/world/geometryHelpers';
 import { renderHorizonLineView } from './render/world/horizonView';
 import { renderMooringPierView } from './render/world/pierView';
@@ -42,7 +51,13 @@ import {
   resolveBottleVisualVariant,
 } from './render/world/proceduralArt';
 import { updateAndRenderSignaturePropView } from './render/world/signaturePropView';
-import { type IslandObstacle, clamp, lerp } from './rowing';
+import {
+  type DriftBottlePlacement,
+  type NearbySanctuaryInfo,
+  type NearbySignaturePropInfo,
+  getDriftBottleSpawnPlan,
+} from './sim/missions/missionController';
+import { type IslandObstacle, clamp, lerp } from './sim/physics/rowingSim';
 import {
   BOATHOUSE_LAYOUT,
   type ChunkStreamView,
@@ -52,17 +67,6 @@ import {
   resolveChunkTopology,
 } from './sim/world/chunkTopology';
 import { SimTimerQueue } from './sim/world/simTimerQueue';
-import { type BottleVisualVariant, createRadialGlowTexture, getBottleTexture } from './textures';
-import {
-  CHUNK_SIZE,
-  ISO_SQUASH,
-  type PondPalette,
-  type RGB,
-  type TimeOfDay,
-  type WeatherMode,
-  rgbToHex,
-  worldToIso,
-} from './theme';
 import type { WakeSample } from './vfx';
 import { drawWishLanternGeometry } from './wishLanternArt';
 

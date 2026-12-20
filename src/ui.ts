@@ -1,6 +1,6 @@
 import gsap from 'gsap';
 import type { ChimeTimbre as AudioChimeTimbre, VolumeChannel } from './audio';
-import { type BiomeId, getWaterChunks } from './biomes';
+import { type BiomeId, getWaterChunks } from './content/biomes';
 import {
   BOAT_SKINS,
   type BottleId,
@@ -9,7 +9,10 @@ import {
   JOURNAL_NOTES,
   POND_ARTS_CATALOG,
   QUIET_LAUNCH_MILESTONES,
-} from './cosmetics';
+} from './content/cosmetics';
+import type { RGB, TimeOfDay, WeatherMode } from './content/palettes';
+import type { DiurnalPace } from './content/scenarios';
+import { assetCssUrl, assetUrl } from './platform/assetUrl';
 import {
   formatNumber,
   getBiomeName,
@@ -20,13 +23,10 @@ import {
   getJournalNoteCopy,
   getPondArtCopy,
   m,
-} from './i18n';
-import { CHIME_TIMBRES } from './missions';
-import type { CraftType, StillwaterSaveV1, UnlockedTools } from './persistence';
-import { assetCssUrl, assetUrl } from './platform/assetUrl';
+} from './platform/i18n';
+import type { CraftType, StillwaterSaveV1, UnlockedTools } from './platform/persistence';
 import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
-import type { DiurnalPace } from './scenarios';
-import type { RGB, TimeOfDay, WeatherMode } from './theme';
+import { CHIME_TIMBRES } from './sim/missions/missionController';
 import { UnlockRitualController } from './ui/controllers/unlockRitualController';
 import { VignetteController } from './ui/controllers/vignetteController';
 import { OverlayManager } from './ui/overlayManager';

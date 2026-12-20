@@ -8,10 +8,10 @@ import {
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
   hasOutpostPier,
-} from './biomes';
-import { type StillwaterSaveV1, createDefaultSave } from './persistence';
+} from './content/biomes';
+import { CHUNK_SIZE } from './content/palettes';
+import { type StillwaterSaveV1, createDefaultSave } from './platform/persistence';
 import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
-import { CHUNK_SIZE } from './theme';
 
 function makeSave(overrides: Partial<StillwaterSaveV1>): StillwaterSaveV1 {
   return {

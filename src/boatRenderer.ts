@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
-import { type BoatSkin, type RowerCostume, getBoatSkin, getCostume } from './cosmetics';
-import type { CraftType } from './persistence';
+import { type BoatSkin, type RowerCostume, getBoatSkin, getCostume } from './content/cosmetics';
+import { type PondPalette, rgbToHex, worldToIso } from './content/palettes';
+import type { CraftType } from './platform/persistence';
 import {
   type BoatSimulation,
   type PaddleRig3D,
@@ -10,8 +11,7 @@ import {
   lerp,
   projBoat3D,
   solveTwoBoneIK,
-} from './rowing';
-import { type PondPalette, rgbToHex, worldToIso } from './theme';
+} from './sim/physics/rowingSim';
 import { drawWishLanternGeometry } from './wishLanternArt';
 
 const INK = 0x10161b;

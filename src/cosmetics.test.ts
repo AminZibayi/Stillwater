@@ -12,8 +12,8 @@ import {
   evaluateQuietLaunchUnlock,
   getBoatSkin,
   getCostume,
-} from './cosmetics';
-import { createDefaultSave } from './persistence';
+} from './content/cosmetics';
+import { createDefaultSave } from './platform/persistence';
 
 describe('Cosmetics, Journal Notes & Drift-Bottle Catalog', () => {
   it('defines exactly 7 costumes, 7 boat skins, 16 journal notes, 10 drift bottles, and 5 pond arts', () => {

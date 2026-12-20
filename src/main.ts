@@ -8,6 +8,7 @@ import {
 } from './app/systems/worldQueries';
 import { PondAtmosphere } from './atmosphere';
 import { type ChimeTimbre as AudioChimeTimbre, PondAudioEngine } from './audio';
+import { BoatRenderer } from './boatRenderer';
 import {
   WORLD_HALF_X,
   WORLD_HALF_Z,
@@ -22,16 +23,29 @@ import {
   toroidalDeltaX,
   toroidalDeltaZ,
   toroidalDistance,
-} from './biomes';
-import { BoatRenderer } from './boatRenderer';
-import { OriginShiftRegistry } from './core/originShift';
+} from './content/biomes';
 import {
   DRIFT_BOTTLE_CATALOG,
   JOURNAL_NOTES,
   evaluateCosmeticUnlocks,
   evaluateQuietLaunchUnlock,
-} from './cosmetics';
-import { HORIZON_CREST } from './horizonCurve';
+} from './content/cosmetics';
+import {
+  CHUNK_SIZE,
+  THEMES,
+  TIME_ORDER,
+  type TimeOfDay,
+  type WeatherMode,
+  blendTheme,
+  cloneThemeSpec,
+  getDaylightFactor,
+  getThemeSpec,
+  isoToWorld,
+  rgbToHex,
+  worldToIso,
+} from './content/palettes';
+import { DIURNAL_INTERVALS, type DiurnalPace, ScenarioDirector } from './content/scenarios';
+import { OriginShiftRegistry } from './core/originShift';
 import {
   getBiomeName,
   getBoatSkinCopy,
@@ -43,7 +57,7 @@ import {
   getSplashStrings,
   hydrateStaticDom,
   m,
-} from './i18n';
+} from './platform/i18n';
 import {
   BOTTLE_HIT_RADIUS,
   DEFAULT_CAMERA_ZOOM,
@@ -58,7 +72,10 @@ import {
   resolveOverlayShortcutAction,
   resolveOverlayWheelAction,
   stepCameraZoom,
-} from './input';
+} from './platform/input';
+import { addUnique, loadSave, resetSave, saveState } from './platform/persistence';
+import { HORIZON_CREST } from './render/shaders/horizonCurve';
+import { preloadBottleTextures } from './render/textures';
 import {
   MissionController,
   type MissionEventResult,
@@ -68,27 +85,15 @@ import {
   getDriftBottleSpawnPlan,
   isFinaleBottleAvailable,
   isWithinSpatialBeaconRange,
-} from './missions';
-import { addUnique, loadSave, resetSave, saveState } from './persistence';
-import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
-import { DIURNAL_INTERVALS, type DiurnalPace, ScenarioDirector } from './scenarios';
+} from './sim/missions/missionController';
+import {
+  BoatSimulation,
+  computeSteerVector,
+  lerp,
+  projectTargetOutOfIslands,
+} from './sim/physics/rowingSim';
 import { SkyCanopyFilter } from './skyShader';
 import { mountSplashScreen } from './splashScreen';
-import { preloadBottleTextures } from './textures';
-import {
-  CHUNK_SIZE,
-  THEMES,
-  TIME_ORDER,
-  type TimeOfDay,
-  type WeatherMode,
-  blendTheme,
-  cloneThemeSpec,
-  getDaylightFactor,
-  getThemeSpec,
-  isoToWorld,
-  rgbToHex,
-  worldToIso,
-} from './theme';
 import {
   HudController,
   type PondJournalStats,
