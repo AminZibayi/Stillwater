@@ -1055,6 +1055,7 @@ export class HudController {
     this.bottleLetterSheet.style.setProperty('--letter-ink', paper.ink);
     this.bottleLetterBackdrop.classList.remove('is-closing', 'is-settled');
     this.bottleLetterBackdrop.classList.add('is-open');
+    this.overlayManager.open('bottle_letter');
     this.bottleLetterBackdrop.setAttribute('aria-hidden', 'false');
     this.cb.onOpenBottleLetter?.();
 
