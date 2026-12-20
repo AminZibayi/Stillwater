@@ -27,6 +27,7 @@ import { assetUrl } from './platform/assetUrl';
 import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
 import type { DiurnalPace } from './scenarios';
 import type { RGB, TimeOfDay, WeatherMode } from './theme';
+import { OverlayManager } from './ui/overlayManager';
 
 export interface HudCallbacks {
   onToggleAutoDrift: () => boolean;
@@ -357,6 +358,8 @@ export class HudController {
   private hintDismissed = false;
   private dayCycleActive = false;
   private bannerTween: gsap.core.Tween | null = null;
+  private readonly overlayManager = new OverlayManager();
+  private journalDirty = false;
   private latestSave: StillwaterSaveV1 | null = null;
   private currentTools: UnlockedTools = {
     waterBell: false,
@@ -795,6 +798,7 @@ export class HudController {
     if (!willOpen) return;
     target.classList.toggle('is-local', local);
     target.classList.add('open');
+    this.overlayManager.open(which === 'clock' ? 'clock_popover' : 'weather_popover');
     target.setAttribute('aria-hidden', 'false');
     targetBtn?.setAttribute('aria-expanded', 'true');
     if (this.nearbyWorldInstrument && local) {
@@ -919,7 +923,12 @@ export class HudController {
     this.setWeatherButton(save.currentWeather);
     this.renderChimeSelector(save);
     this.renderWardrobe(save);
-    this.renderJournal(save);
+    if (this.overlayManager.current === 'journal') {
+      this.journalDirty = false;
+      this.renderJournal(save);
+    } else {
+      this.journalDirty = true;
+    }
   }
 
   public setCompassGlint(intensity: number): void {
@@ -993,6 +1002,7 @@ export class HudController {
     this.wardrobePierName.textContent = this.formatMooringPierName(this.mooredPier);
     if (this.latestSave) this.renderWardrobe(this.latestSave);
     this.wardrobeDrawer.classList.add('open');
+    this.overlayManager.open('wardrobe');
     this.mooringWhisper?.setAttribute('aria-expanded', 'true');
     gsap.fromTo(
       this.wardrobeDrawer,
@@ -1003,6 +1013,7 @@ export class HudController {
 
   public closeWardrobe(): void {
     this.wardrobeDrawer.classList.remove('open');
+    this.overlayManager.close('wardrobe');
     this.mooringWhisper?.setAttribute('aria-expanded', 'false');
     this.cb.onClearPreviewCosmetics?.();
   }
@@ -1088,6 +1099,7 @@ export class HudController {
 
     this.bottleLetterBackdrop.classList.remove('is-open', 'is-settled');
     this.bottleLetterBackdrop.classList.add('is-closing');
+    this.overlayManager.close('bottle_letter');
     this.bottleLetterBackdrop.setAttribute('aria-hidden', 'true');
     this.bottleLetterSheet.blur();
     this.cb.onCloseBottleLetter?.();
@@ -1171,6 +1183,7 @@ export class HudController {
     if (!open) {
       this.journalBackdrop?.classList.remove('open');
       this.journalDrawer.classList.remove('open');
+      this.overlayManager.close('journal');
       this.journalBtn.classList.remove('active');
       this.journalBtn.setAttribute('aria-expanded', 'false');
       this.scheduleUnlockRitualPump();
@@ -1178,7 +1191,11 @@ export class HudController {
     }
     this.journalUnreadPip.classList.add('hidden');
     this.closeDrawers();
-    if (this.latestSave) this.renderJournal(this.latestSave);
+    this.overlayManager.open('journal');
+    if (this.latestSave && (this.journalDirty || !this.journalDrawer.classList.contains('open'))) {
+      this.journalDirty = false;
+      this.renderJournal(this.latestSave);
+    }
     this.journalBackdrop?.classList.add('open');
     this.journalDrawer.classList.add('open');
     this.journalBtn.classList.add('active');
@@ -1192,14 +1209,7 @@ export class HudController {
 
   public isOverlayOpen(): boolean {
     return (
-      this.settingsDrawer.classList.contains('open') ||
-      this.helpDrawer.classList.contains('open') ||
-      this.wardrobeDrawer.classList.contains('open') ||
-      this.journalDrawer.classList.contains('open') ||
-      this.bottleLetterBackdrop.classList.contains('is-open') ||
-      this.bottleLetterBackdrop.classList.contains('is-closing') ||
-      Boolean(this.inkClockPopover?.classList.contains('open')) ||
-      Boolean(this.weatherGlassPopover?.classList.contains('open'))
+      this.overlayManager.isOpen() || this.bottleLetterBackdrop.classList.contains('is-closing')
     );
   }
 
@@ -1797,11 +1807,13 @@ export class HudController {
 
     if (isOpen) {
       target.classList.remove('open');
+      this.overlayManager.close(which);
     } else {
       this.closeWardrobe();
       this.toggleJournal(false);
       this.syncHudTopInset();
       target.classList.add('open');
+      this.overlayManager.open(which);
       const btn = which === 'settings' ? this.settingsBtn : this.helpBtn;
       btn.classList.add('active');
       btn.setAttribute('aria-expanded', 'true');
@@ -1823,6 +1835,9 @@ export class HudController {
     this.weatherGlassPopover?.classList.remove('open', 'is-local');
     this.inkClockPopover?.setAttribute('aria-hidden', 'true');
     this.weatherGlassPopover?.setAttribute('aria-hidden', 'true');
+    if (this.overlayManager.current !== 'bottle_letter') {
+      this.overlayManager.close();
+    }
     this.settingsBtn.classList.remove('active');
     this.helpBtn.classList.remove('active');
     this.journalBtn.classList.remove('active');

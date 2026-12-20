@@ -6,7 +6,9 @@ export type OverlayId =
   | 'settings'
   | 'help'
   | 'chart'
-  | 'scenario_modal';
+  | 'scenario_modal'
+  | 'clock_popover'
+  | 'weather_popover';
 
 type OverlayListener = (next: OverlayId, prev: OverlayId) => void;
 
