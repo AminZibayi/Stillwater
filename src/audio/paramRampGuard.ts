@@ -21,6 +21,9 @@ export class ParamRampGuard {
     rampSec: number,
     nowMs: number,
   ): boolean {
+    if (!Number.isFinite(target) || !Number.isFinite(rampSec) || !Number.isFinite(nowMs)) {
+      return false;
+    }
     if (Number.isFinite(this.lastValue) && Math.abs(target - this.lastValue) < this.epsilon) {
       return false;
     }

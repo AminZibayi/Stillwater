@@ -6,6 +6,7 @@ export interface PersistenceCoordinatorDeps {
   syncStatsBeforeSave: () => void;
   evaluateUnlocks: () => void;
   onPostSave?: () => void;
+  persistFn?: (save: StillwaterSaveV1) => boolean;
   debounceMs?: number;
 }
 
@@ -16,6 +17,7 @@ export interface PersistenceCoordinatorDeps {
 export class PersistenceCoordinator {
   private timer: number | null = null;
   private dirty = false;
+  public lastSaveError = false;
   private readonly debounceMs: number;
   private readonly handlePageHide: () => void;
   private readonly handleVisibilityChange: () => void;
@@ -38,16 +40,22 @@ export class PersistenceCoordinator {
     }
   }
 
-  public persistNow(): void {
-    this.dirty = false;
+  public persistNow(): boolean {
     if (this.timer !== null) {
       globalThis.clearTimeout(this.timer);
       this.timer = null;
     }
     this.deps.syncStatsBeforeSave();
     this.deps.evaluateUnlocks();
-    saveState(this.deps.save);
-    this.deps.onPostSave?.();
+    const ok = (this.deps.persistFn ?? saveState)(this.deps.save);
+    this.lastSaveError = !ok;
+    if (ok) {
+      this.dirty = false;
+      this.deps.onPostSave?.();
+    } else {
+      this.dirty = true;
+    }
+    return ok;
   }
 
   public schedulePersist(): void {

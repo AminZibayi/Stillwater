@@ -47,4 +47,25 @@ describe('src/app/systems/PersistenceCoordinator', () => {
     expect(syncStatsBeforeSave).toHaveBeenCalledTimes(1);
     coord.dispose();
   });
+
+  it('keeps dirty flag and records lastSaveError when persistFn fails', () => {
+    const persistFn = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const onPostSave = vi.fn();
+    const coord = new PersistenceCoordinator({
+      save: createDefaultSave(),
+      syncStatsBeforeSave: vi.fn(),
+      evaluateUnlocks: vi.fn(),
+      onPostSave,
+      persistFn,
+    });
+
+    expect(coord.persistNow()).toBe(false);
+    expect(coord.lastSaveError).toBe(true);
+    expect(onPostSave).not.toHaveBeenCalled();
+
+    expect(coord.persistNow()).toBe(true);
+    expect(coord.lastSaveError).toBe(false);
+    expect(onPostSave).toHaveBeenCalledTimes(1);
+    coord.dispose();
+  });
 });

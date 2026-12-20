@@ -33,6 +33,17 @@ function backupRawSave(
   }
 }
 
+/** Reads the raw backup save string preserved on a prior parse or version error, if any. */
+export function readBackupSaveRaw(storage?: Pick<Storage, 'getItem'>): string | null {
+  const targetStorage = resolveStorage(storage);
+  if (!targetStorage) return null;
+  try {
+    return targetStorage.getItem(SAVE_BACKUP_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Migrates parsed save objects to the v1 schema shape.
  * Returns null for unrecognized future versions so callers preserve a backup instead of wiping silently.

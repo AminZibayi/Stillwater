@@ -289,7 +289,9 @@ async function bootstrap(): Promise<void> {
       }
     },
   });
-  const persistNow = (): void => persistenceCoordinator.persistNow();
+  const persistNow = (): void => {
+    persistenceCoordinator.persistNow();
+  };
   const schedulePersist = (): void => persistenceCoordinator.schedulePersist();
 
   let unlockRitualSerial = 0;
@@ -298,7 +300,7 @@ async function bootstrap(): Promise<void> {
       ...ritual,
       id: `unlock-${++unlockRitualSerial}`,
     };
-    hud.enqueueUnlockRitual(payload, (complete) => {
+    hud.enqueueUnlockRitual(payload, (complete, receiveOnce) => {
       // Always guarantee a valid world anchor so the FIFO unlock queue can never deadlock
       const anchor = payload.worldAnchor ?? {
         x: boat.x + Math.cos(boat.heading) * 108,
@@ -325,7 +327,7 @@ async function bootstrap(): Promise<void> {
           const targetY =
             rect.height > 0 ? ((targetClient.y - rect.top) * app.screen.height) / rect.height : 32;
           vfx.spawnJournalMoteRibbon(startX, startY, targetX, targetY, () => {
-            hud.receiveUnlockInJournal();
+            receiveOnce();
             window.setTimeout(complete, 280);
           });
         },

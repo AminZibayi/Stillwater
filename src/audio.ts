@@ -325,13 +325,20 @@ export class PondAudioEngine {
       this.enabled = !this.enabled;
       this.userMuted = !this.enabled;
       const rawCtx = Tone.getContext().rawContext;
+      const canSuspendResume =
+        rawCtx !== null &&
+        typeof rawCtx === 'object' &&
+        'suspend' in rawCtx &&
+        'resume' in rawCtx &&
+        typeof rawCtx.suspend === 'function' &&
+        typeof rawCtx.resume === 'function';
       if (this.enabled && Tone.getContext().state !== 'running') {
         await Tone.start();
-        if (rawCtx instanceof AudioContext && rawCtx.state === 'suspended') {
+        if (canSuspendResume && rawCtx.state === 'suspended') {
           await rawCtx.resume();
         }
-      } else if (!this.enabled && rawCtx instanceof AudioContext && rawCtx.state === 'running') {
-        void rawCtx.suspend();
+      } else if (!this.enabled && canSuspendResume && rawCtx.state === 'running') {
+        await (rawCtx as unknown as { suspend: () => Promise<void> }).suspend();
       }
       this.applyMix();
       return this.enabled;
