@@ -11,7 +11,7 @@ import {
 import { ISO_SQUASH } from '../../core/iso';
 import { clamp, lerp } from '../../core/math';
 import type { BottleVisualVariant } from '../../textures';
-import type { HeronPuzzlePhase } from '../../world';
+import type { HeronPuzzlePhase } from './worldTypes';
 
 const INK = 0x10161b;
 

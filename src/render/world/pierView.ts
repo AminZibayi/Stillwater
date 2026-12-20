@@ -2,9 +2,9 @@ import { type PondPalette, type TimeOfDay, rgbToHex } from '../../content/palett
 import { ISO_SQUASH, worldToIso } from '../../core/iso';
 import { clamp, lerp } from '../../core/math';
 import { BOATHOUSE_LAYOUT } from '../../sim/world/chunkTopology';
-import type { MooringPier } from '../../world';
 import { traceSmoothClosedLoop } from './geometryHelpers';
 import { drawProceduralSundial, mixColor } from './proceduralArt';
+import type { MooringPier } from './worldTypes';
 
 const INK = 0x10161b;
 
