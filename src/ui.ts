@@ -923,7 +923,7 @@ export class HudController {
     this.setWeatherButton(save.currentWeather);
     this.renderChimeSelector(save);
     this.renderWardrobe(save);
-    if (this.overlayManager.current === 'journal') {
+    if (this.overlayManager.has('journal')) {
       this.journalDirty = false;
       this.renderJournal(save);
     } else {
@@ -1836,9 +1836,14 @@ export class HudController {
     this.weatherGlassPopover?.classList.remove('open', 'is-local');
     this.inkClockPopover?.setAttribute('aria-hidden', 'true');
     this.weatherGlassPopover?.setAttribute('aria-hidden', 'true');
-    if (this.overlayManager.current !== 'bottle_letter') {
-      this.overlayManager.close();
-    }
+    this.overlayManager.closeMany([
+      'settings',
+      'help',
+      'wardrobe',
+      'journal',
+      'clock_popover',
+      'weather_popover',
+    ]);
     this.settingsBtn.classList.remove('active');
     this.helpBtn.classList.remove('active');
     this.journalBtn.classList.remove('active');

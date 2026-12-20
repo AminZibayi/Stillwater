@@ -21,4 +21,30 @@ describe('src/ui/OverlayManager', () => {
     expect(om.isOpen()).toBe(false);
     expect(fn).toHaveBeenCalledTimes(3);
   });
+
+  it('keeps bottle_letter open when drawers or popovers open and close alongside it', () => {
+    const om = new OverlayManager();
+
+    om.open('bottle_letter');
+    om.open('journal');
+    expect(om.has('bottle_letter')).toBe(true);
+    expect(om.has('journal')).toBe(true);
+    om.close('journal');
+    expect(om.isOpen()).toBe(true);
+    expect(om.current).toBe('bottle_letter');
+
+    om.open('clock_popover');
+    om.close('bottle_letter');
+    expect(om.isOpen()).toBe(true);
+    expect(om.current).toBe('clock_popover');
+
+    om.open('bottle_letter');
+    om.closeMany(['settings', 'help', 'wardrobe', 'journal', 'clock_popover', 'weather_popover']);
+    expect(om.isOpen()).toBe(true);
+    expect(om.current).toBe('bottle_letter');
+
+    om.close('bottle_letter');
+    expect(om.isOpen()).toBe(false);
+    expect(om.current).toBe('none');
+  });
 });
