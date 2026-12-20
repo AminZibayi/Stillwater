@@ -1,11 +1,47 @@
 import { describe, expect, it } from 'vitest';
 import { solveTwoBoneIK } from '../sim/physics/rowingSim';
+import {
+  QUIET_LAUNCH_FOREARM,
+  QUIET_LAUNCH_UPPER_ARM,
+  type QuietLaunchArmInput,
+  computeQuietLaunchArmRig,
+  getPickupKinematics,
+} from './boat/quietLaunchIk';
 
 const UPPER_ARM = 14.2;
 const FOREARM = 13.8;
 
 function dist(a: { x: number; y: number }, b: { x: number; y: number }): number {
   return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+function finitePoint(p: { x: number; y: number }): void {
+  expect(Number.isFinite(p.x)).toBe(true);
+  expect(Number.isFinite(p.y)).toBe(true);
+}
+
+function crossFromShoulder(
+  shoulder: { x: number; y: number },
+  hand: { x: number; y: number },
+  elbow: { x: number; y: number },
+): number {
+  return (
+    (hand.x - shoulder.x) * (elbow.y - shoulder.y) - (hand.y - shoulder.y) * (elbow.x - shoulder.x)
+  );
+}
+
+function makeArmInput(overrides: Partial<QuietLaunchArmInput> = {}): QuietLaunchArmInput {
+  return {
+    torsoLean: 0.08,
+    torsoTwist: 0.42,
+    shoulderDrop: 0,
+    roll: 0,
+    rudderAngle: 0,
+    holdingLantern: false,
+    lanternLocalPos: { x: 8, y: 4, z: 16 },
+    pickup: { active: false, side: 'starboard', progress: 0 },
+    ...overrides,
+  };
 }
 
 describe('Quiet Launch & rowing two-bone elbow IK bounds', () => {
@@ -46,5 +82,170 @@ describe('Quiet Launch & rowing two-bone elbow IK bounds', () => {
     expect(elbowPos.x).toBeCloseTo(elbowNeg.x, 4);
     expect(elbowPos.y).toBeCloseTo(-elbowNeg.y, 4);
     expect(Math.abs(elbowPos.y)).toBeGreaterThan(1);
+  });
+});
+
+describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
+  it('keeps pickup kinematics finite, bounded and side-symmetric across both sides', () => {
+    const rest = getPickupKinematics({ active: false, side: 'starboard', progress: 0.5 });
+    expect(rest.reachWeight).toBe(0);
+    expect(rest.handTarget).toEqual({ x: 10, y: 0, z: 10 });
+
+    for (let p = 0; p <= 1.0001; p += 0.025) {
+      const progress = Math.min(1, p);
+      const starboard = getPickupKinematics({ active: true, side: 'starboard', progress });
+      const port = getPickupKinematics({ active: true, side: 'port', progress });
+
+      expect(starboard.reachWeight).toBeGreaterThanOrEqual(0);
+      expect(starboard.reachWeight).toBeLessThanOrEqual(1);
+      expect(starboard.handTarget.x).toBeCloseTo(port.handTarget.x, 8);
+      expect(starboard.handTarget.y).toBeCloseTo(-port.handTarget.y, 8);
+      expect(starboard.handTarget.z).toBeCloseTo(port.handTarget.z, 8);
+      expect(starboard.leanBias).toBeCloseTo(port.leanBias, 8);
+      expect(starboard.twistBias).toBeCloseTo(-port.twistBias, 8);
+      expect(starboard.rollBias).toBeCloseTo(-port.rollBias, 8);
+      expect(starboard.headBias).toBeCloseTo(-port.headBias, 8);
+      expect(starboard.hipShiftY).toBeCloseTo(-port.hipShiftY, 8);
+      expect(Number.isFinite(starboard.handTarget.x)).toBe(true);
+      expect(Number.isFinite(starboard.handTarget.y)).toBe(true);
+      expect(Number.isFinite(starboard.handTarget.z)).toBe(true);
+    }
+
+    const end = getPickupKinematics({ active: true, side: 'port', progress: 1 });
+    expect(end.reachWeight).toBeCloseTo(0, 6);
+  });
+
+  it('produces finite, bone-length-consistent arm rigs across pickup, steering, roll and lantern sweeps', () => {
+    let reachableChecks = 0;
+    for (const side of ['port', 'starboard'] as const) {
+      for (const holdingLantern of [false, true]) {
+        for (let p = 0; p <= 1.0001; p += 0.05) {
+          const progress = Math.min(1, p);
+          for (const rudderAngle of [-0.75, -0.35, 0, 0.35, 0.75]) {
+            for (const roll of [-0.08, 0, 0.08]) {
+              const rig = computeQuietLaunchArmRig(
+                makeArmInput({
+                  roll,
+                  rudderAngle,
+                  holdingLantern,
+                  pickup: { active: true, side, progress },
+                }),
+              );
+              for (const point of [
+                rig.pHip,
+                rig.pNearSh,
+                rig.pFarSh,
+                rig.pLantern,
+                rig.pTillerBase,
+                rig.pTillerGrip,
+                rig.nearHand,
+                rig.farHand,
+                rig.nearElbow,
+                rig.farElbow,
+              ]) {
+                finitePoint(point);
+              }
+              expect(Number.isFinite(rig.roll)).toBe(true);
+              expect(Number.isFinite(rig.lean)).toBe(true);
+              expect(Number.isFinite(rig.twist)).toBe(true);
+
+              // Upper-arm length is invariant even when the visual hand target is beyond reach.
+              expect(
+                Math.abs(dist(rig.pNearSh, rig.nearElbow) - QUIET_LAUNCH_UPPER_ARM),
+              ).toBeLessThan(1e-6);
+              expect(
+                Math.abs(dist(rig.pFarSh, rig.farElbow) - QUIET_LAUNCH_UPPER_ARM),
+              ).toBeLessThan(1e-6);
+
+              // Whenever the target lies inside the two-bone reach, the forearm locks to the hand.
+              if (
+                dist(rig.pFarSh, rig.farHand) <=
+                QUIET_LAUNCH_UPPER_ARM + QUIET_LAUNCH_FOREARM - 0.16
+              ) {
+                expect(
+                  Math.abs(dist(rig.farElbow, rig.farHand) - QUIET_LAUNCH_FOREARM),
+                ).toBeLessThan(1e-3);
+                reachableChecks++;
+              }
+              if (
+                dist(rig.pNearSh, rig.nearHand) <=
+                QUIET_LAUNCH_UPPER_ARM + QUIET_LAUNCH_FOREARM - 0.16
+              ) {
+                expect(
+                  Math.abs(dist(rig.nearElbow, rig.nearHand) - QUIET_LAUNCH_FOREARM),
+                ).toBeLessThan(1e-3);
+                reachableChecks++;
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(reachableChecks).toBeGreaterThan(100);
+  });
+
+  it('keeps the elbow on a continuous bend branch without flips during pickup/release sweeps', () => {
+    for (const side of ['port', 'starboard'] as const) {
+      let prevAngle: number | null = null;
+      let maxStep = 0;
+      for (let p = 0; p <= 1.0001; p += 0.02) {
+        const progress = Math.min(1, p);
+        const rig = computeQuietLaunchArmRig(
+          makeArmInput({
+            rudderAngle: 0.35,
+            pickup: { active: true, side, progress },
+          }),
+        );
+
+        // Not holding the lantern => bendDir -1, so the near elbow stays on the negative cross side.
+        const cross = crossFromShoulder(rig.pNearSh, rig.nearHand, rig.nearElbow);
+        expect(cross).toBeLessThan(0);
+
+        const elbowAngle = Math.atan2(
+          rig.nearElbow.y - rig.pNearSh.y,
+          rig.nearElbow.x - rig.pNearSh.x,
+        );
+        if (prevAngle !== null) {
+          let delta = elbowAngle - prevAngle;
+          while (delta > Math.PI) delta -= Math.PI * 2;
+          while (delta < -Math.PI) delta += Math.PI * 2;
+          maxStep = Math.max(maxStep, Math.abs(delta));
+        }
+        prevAngle = elbowAngle;
+      }
+      // The hand glides close past the shoulder mid-pickup, so the elbow sweeps briskly but
+      // continuously; a real branch flip would break the constant cross-product sign above.
+      expect(maxStep).toBeLessThan(0.75);
+    }
+  });
+
+  it('switches the near-arm bend branch cleanly for steering and held-lantern poses', () => {
+    let prevSteerAngle: number | null = null;
+    for (let rudder = -0.75; rudder <= 0.7501; rudder += 0.05) {
+      const rig = computeQuietLaunchArmRig(makeArmInput({ rudderAngle: rudder }));
+      finitePoint(rig.nearElbow);
+      expect(Math.abs(dist(rig.pNearSh, rig.nearElbow) - QUIET_LAUNCH_UPPER_ARM)).toBeLessThan(
+        1e-6,
+      );
+      expect(crossFromShoulder(rig.pNearSh, rig.nearHand, rig.nearElbow)).toBeLessThan(0);
+      const angle = Math.atan2(rig.nearElbow.y - rig.pNearSh.y, rig.nearElbow.x - rig.pNearSh.x);
+      if (prevSteerAngle !== null) {
+        let delta = angle - prevSteerAngle;
+        while (delta > Math.PI) delta -= Math.PI * 2;
+        while (delta < -Math.PI) delta += Math.PI * 2;
+        expect(Math.abs(delta)).toBeLessThan(0.2);
+      }
+      prevSteerAngle = angle;
+    }
+
+    const holding = computeQuietLaunchArmRig(makeArmInput({ holdingLantern: true }));
+    finitePoint(holding.nearElbow);
+    expect(
+      Math.abs(dist(holding.pNearSh, holding.nearElbow) - QUIET_LAUNCH_UPPER_ARM),
+    ).toBeLessThan(1e-6);
+    // Holding the lantern switches the near elbow to bendDir +1 (positive cross side).
+    expect(crossFromShoulder(holding.pNearSh, holding.nearHand, holding.nearElbow)).toBeGreaterThan(
+      0,
+    );
   });
 });

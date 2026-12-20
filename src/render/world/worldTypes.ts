@@ -6,15 +6,7 @@ import type { TimeOfDay, WeatherMode } from '../../content/palettes';
 import type { SignaturePropType } from '../../sim/world/chunkTopology';
 import type { BottleVisualVariant } from '../textures';
 
-export interface WakeSample {
-  x: number;
-  z: number;
-  nx: number;
-  nz: number;
-  age: number;
-  maxAge: number;
-  speed: number;
-}
+export type { WakeSample } from '../vfx/wake';
 
 export interface FrogState {
   present: boolean;

@@ -33,7 +33,6 @@ import {
   resolveChunkTopology,
 } from '../../sim/world/chunkTopology';
 import { WorldSim } from '../../sim/world/worldSim';
-import type { WakeSample } from '../../vfx';
 import { drawWishLanternGeometry } from '../../wishLanternArt';
 import { GraphicsContextRegistry } from '../graphicsContextRegistry';
 import { createRadialGlowTexture, getBottleTexture } from '../textures';
@@ -63,6 +62,7 @@ import type {
   MooringPierInfo,
   PondChunk,
   PondFish,
+  WakeSample,
   WishLantern,
   WorldCallbacks,
   WorldFrameOptions,
