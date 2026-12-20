@@ -12,21 +12,15 @@ import {
   worldToIsoInto,
 } from './theme';
 
+import type { WakeSample } from './render/world/worldTypes';
+
 export interface FireflyAnchor {
   x: number;
   z: number;
   kind: 'shrine' | 'reed' | 'willow' | 'bank';
 }
 
-export interface WakeSample {
-  x: number;
-  z: number;
-  nx: number;
-  nz: number;
-  age: number;
-  maxAge: number;
-  speed: number;
-}
+export type { WakeSample };
 
 interface Ripple {
   x: number;

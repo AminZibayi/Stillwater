@@ -30,7 +30,7 @@ out vec4 finalColor;
 
 uniform highp vec4 uInputSize;   // pooled input texture size; vTextureCoord is not 0..1
 uniform highp vec4 uOutputFrame; // filtered sky-rim bounds (w, h)
-uniform vec4 uResolution;   // x = viewW, y = skyHeightPx, z = camX, w = timeSec
+uniform highp vec4 uResolution;   // x = viewW, y = skyHeightPx, z = camX, w = timeSec
 uniform vec4 uZenithColor;  // rgb = zenith (0..1), a = starIntensity (0..1)
 uniform vec4 uHorizonColor; // rgb = horizon (0..1), a = wispStrength (0..1)
 uniform vec4 uWeather;      // x = mist, y = rain, z = breeze, w = awakened (0..1)

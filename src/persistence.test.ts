@@ -6,6 +6,7 @@ import {
   addUnique,
   createDefaultSave,
   loadSave,
+  readBackupSaveRaw,
   resetSave,
   saveState,
 } from './persistence';
@@ -355,6 +356,110 @@ describe('Phase 0 persistence migration & backup recovery', () => {
     expect(loaded.version).toBe(1);
     expect(loaded.litSanctuaries).toEqual(['s_lantern_cove']);
     expect(loaded.discoveredBiomes).toContain('lotus_basin');
+    expect(storage.getItem(SAVE_BACKUP_KEY)).toBeNull();
+  });
+
+  it('mirrors saves into the backup slot and recovers the latest good snapshot after primary corruption', () => {
+    const storage = createMockStorage();
+    const first: StillwaterSaveV1 = {
+      ...createDefaultSave(),
+      boathouseRestored: true,
+      litSanctuaries: ['lan:0,0'],
+    };
+    expect(saveState(first, storage)).toBe(true);
+    const firstRaw = storage.getItem(SAVE_STORAGE_KEY);
+    expect(readBackupSaveRaw(storage)).toBe(firstRaw);
+
+    const second: StillwaterSaveV1 = {
+      ...first,
+      discoveredBiomes: ['lantern_cove', 'lotus_basin'],
+      stats: { ...first.stats, totalDistanceM: 913.5 },
+    };
+    expect(saveState(second, storage)).toBe(true);
+    const secondRaw = storage.getItem(SAVE_STORAGE_KEY);
+    expect(readBackupSaveRaw(storage)).toBe(secondRaw);
+
+    storage.setItem(SAVE_STORAGE_KEY, '{corrupted-mid-write');
+    const loaded = loadSave(storage);
+    expect(loaded.boathouseRestored).toBe(true);
+    expect(loaded.litSanctuaries).toEqual(['lan:0,0']);
+    expect(loaded.discoveredBiomes).toEqual(['lantern_cove', 'lotus_basin']);
+    expect(loaded.stats.totalDistanceM).toBe(913.5);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(secondRaw);
+    expect(readBackupSaveRaw(storage)).toBe(secondRaw);
+  });
+
+  it('recovers a valid backup even when storage is read-only', () => {
+    const backupRaw = JSON.stringify({
+      version: 1,
+      litSanctuaries: ['lan:2,0'],
+      stats: { totalDistanceM: 240 },
+    });
+    const readOnlyStorage: Pick<Storage, 'getItem'> = {
+      getItem: (key) =>
+        key === SAVE_STORAGE_KEY ? '{broken' : key === SAVE_BACKUP_KEY ? backupRaw : null,
+    };
+    const loaded = loadSave(readOnlyStorage);
+    expect(loaded.litSanctuaries).toEqual(['lan:2,0']);
+    expect(loaded.stats.totalDistanceM).toBe(240);
+  });
+
+  it('auto-restores a valid backup when the primary save is corrupt JSON or invalid shape', () => {
+    const backupRaw = JSON.stringify({
+      version: 1,
+      litSanctuaries: ['lan:0,0', 'lan:1,0'],
+      discoveredBiomes: ['Lantern Cove', 'Lotus Basin'],
+      equippedCostume: 'rain_cloak',
+      unlockedCostumes: ['classic_rower', 'rain_cloak'],
+      stats: { totalDistanceM: 612 },
+    });
+    for (const corruptPrimary of ['{not valid json', '"hello"', '[1,2,3]']) {
+      const storage = createMockStorage({
+        [SAVE_STORAGE_KEY]: corruptPrimary,
+        [SAVE_BACKUP_KEY]: backupRaw,
+      });
+      const loaded = loadSave(storage);
+      expect(loaded.version).toBe(1);
+      expect(loaded.litSanctuaries).toEqual(['lan:0,0', 'lan:1,0']);
+      expect(loaded.discoveredBiomes).toContain('lotus_basin');
+      expect(loaded.equippedCostume).toBe('rain_cloak');
+      expect(loaded.stats.totalDistanceM).toBe(612);
+      // Primary slot is repaired from the backup; the valid backup is preserved.
+      expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(backupRaw);
+      expect(readBackupSaveRaw(storage)).toBe(backupRaw);
+    }
+  });
+
+  it('does not overwrite a future-version save with an older valid backup', () => {
+    const futureRaw = JSON.stringify({ version: 99, litSanctuaries: ['s_future'] });
+    const backupRaw = JSON.stringify({ version: 1, litSanctuaries: ['lan:0,0'] });
+    const storage = createMockStorage({
+      [SAVE_STORAGE_KEY]: futureRaw,
+      [SAVE_BACKUP_KEY]: backupRaw,
+    });
+    const loaded = loadSave(storage);
+    expect(loaded.version).toBe(1);
+    expect(loaded.litSanctuaries).toEqual([]);
+    expect(storage.getItem(SAVE_BACKUP_KEY)).toBe(futureRaw);
+  });
+
+  it('falls back to defaults and preserves corrupt primary when no valid backup exists', () => {
+    const storage = createMockStorage({
+      [SAVE_STORAGE_KEY]: '{still broken',
+      [SAVE_BACKUP_KEY]: '{also broken',
+    });
+    const loaded = loadSave(storage);
+    expect(loaded.litSanctuaries).toEqual([]);
+    expect(storage.getItem(SAVE_BACKUP_KEY)).toBe('{still broken');
+  });
+
+  it('clears the backup slot on resetSave so an explicit reset cannot be resurrected', () => {
+    const storage = createMockStorage({
+      [SAVE_STORAGE_KEY]: JSON.stringify({ version: 1, boathouseRestored: true }),
+      [SAVE_BACKUP_KEY]: JSON.stringify({ version: 1, boathouseRestored: true }),
+    });
+    resetSave(storage);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBeNull();
     expect(storage.getItem(SAVE_BACKUP_KEY)).toBeNull();
   });
 });

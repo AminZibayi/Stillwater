@@ -174,6 +174,7 @@ export class PondAudioEngine {
   public enabled = true;
   public userMuted = false;
   private initialized = false;
+  private toggleQueue: Promise<void> = Promise.resolve();
 
   private masterGain!: Tone.Gain;
   private waterBus!: Tone.Gain;
@@ -311,7 +312,16 @@ export class PondAudioEngine {
     }
   }
 
-  public async toggle(): Promise<boolean> {
+  public toggle(): Promise<boolean> {
+    const result = this.toggleQueue.then(() => this.performToggle());
+    this.toggleQueue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  private async performToggle(): Promise<boolean> {
     try {
       if (!this.initialized) {
         this.userMuted = false;
@@ -319,25 +329,45 @@ export class PondAudioEngine {
         this.initialized = true;
         this.enabled = true;
         await Tone.start();
+        this.resetRampGuards();
         this.applyMix();
         return true;
       }
-      this.enabled = !this.enabled;
-      this.userMuted = !this.enabled;
+      const nextEnabled = !this.enabled;
+      this.enabled = nextEnabled;
+      this.userMuted = !nextEnabled;
       const rawCtx = Tone.getContext().rawContext;
-      if (this.enabled && Tone.getContext().state !== 'running') {
+      const canSuspendResume =
+        rawCtx !== null &&
+        typeof rawCtx === 'object' &&
+        'suspend' in rawCtx &&
+        'resume' in rawCtx &&
+        typeof rawCtx.suspend === 'function' &&
+        typeof rawCtx.resume === 'function';
+      if (nextEnabled && Tone.getContext().state !== 'running') {
         await Tone.start();
-        if (rawCtx instanceof AudioContext && rawCtx.state === 'suspended') {
+        if (canSuspendResume && rawCtx.state === 'suspended') {
           await rawCtx.resume();
         }
-      } else if (!this.enabled && rawCtx instanceof AudioContext && rawCtx.state === 'running') {
-        void rawCtx.suspend();
+      } else if (!nextEnabled && canSuspendResume && rawCtx.state === 'running') {
+        await (rawCtx as unknown as { suspend: () => Promise<void> }).suspend();
+      }
+      if (nextEnabled) {
+        this.resetRampGuards();
       }
       this.applyMix();
       return this.enabled;
     } catch {
       return this.enabled;
     }
+  }
+
+  private resetRampGuards(): void {
+    this.hullGainGuard.reset();
+    this.hullFilterGuard.reset();
+    this.breezeGainGuard.reset();
+    this.breezeFilterGuard.reset();
+    this.rainGainGuard.reset();
   }
 
   private createPanner(target: Tone.ToneAudioNode): Tone.Panner3D {

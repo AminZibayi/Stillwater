@@ -86,7 +86,7 @@ export interface UnlockRitualPayload {
 
 type UnlockRitualTask = {
   payload: UnlockRitualPayload;
-  start: (complete: () => void) => void;
+  start: (complete: () => void, receive: () => void) => void;
 };
 
 /** Exact verified clockwise quadrant angles (0° = 12 o'clock / top). */
@@ -1117,7 +1117,7 @@ export class HudController {
 
   public enqueueUnlockRitual(
     payload: UnlockRitualPayload,
-    start: (complete: () => void) => void,
+    start: (complete: () => void, receive: () => void) => void,
   ): void {
     if (payload.dedupeKey) {
       if (this.seenUnlockKeys.has(payload.dedupeKey)) return;
@@ -1138,7 +1138,13 @@ export class HudController {
     if (!task) return;
     this.unlockRitualActive = true;
     let completed = false;
+    let received = false;
     let watchdogTimer = 0;
+    const receiveOnce = (): void => {
+      if (received) return;
+      received = true;
+      this.receiveUnlockInJournal();
+    };
     const complete = (): void => {
       if (completed) return;
       completed = true;
@@ -1150,16 +1156,16 @@ export class HudController {
     // Escape hatch so a dropped Pixi mote ribbon (e.g. hidden tab) never deadlocks future rituals
     watchdogTimer = window.setTimeout(() => {
       if (!completed) {
-        this.receiveUnlockInJournal();
+        receiveOnce();
         complete();
       }
     }, 6000);
 
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      this.receiveUnlockInJournal();
+      receiveOnce();
       window.setTimeout(complete, 900);
     } else {
-      task.start(complete);
+      task.start(complete, receiveOnce);
     }
   }
 

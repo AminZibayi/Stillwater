@@ -21,16 +21,57 @@ const SaveEnvelopeSchema = z
   })
   .passthrough();
 
-function backupRawSave(
-  storage: Pick<Storage, 'getItem'> & Partial<Pick<Storage, 'setItem'>>,
-  raw: string,
-): void {
+function backupRawSave(storage: Partial<Storage>, raw: string): void {
   if (typeof storage.setItem !== 'function') return;
   try {
     storage.setItem(SAVE_BACKUP_KEY, raw);
   } catch {
     // Ignore storage quota/access errors during backup preservation.
   }
+}
+
+/** Repairs the primary save slot from a recovered backup when storage is writable. */
+function restorePrimaryRaw(storage: Partial<Storage>, raw: string): void {
+  if (typeof storage.setItem !== 'function') return;
+  try {
+    storage.setItem(SAVE_STORAGE_KEY, raw);
+  } catch {
+    // Ignore storage quota/access errors; the in-memory recovered save is still valid.
+  }
+}
+
+/** Reads the raw backup save string preserved on a prior parse or version error, if any. */
+export function readBackupSaveRaw(storage?: Pick<Storage, 'getItem'>): string | null {
+  const targetStorage = resolveStorage(storage);
+  if (!targetStorage) return null;
+  try {
+    return targetStorage.getItem(SAVE_BACKUP_KEY);
+  } catch {
+    return null;
+  }
+}
+
+type SaveRecordParse =
+  | { ok: true; record: Record<string, unknown> }
+  | { ok: false; reason: 'parse' | 'shape' | 'future' };
+
+/** Parses, validates, and migrates one raw save payload without touching storage. */
+function parseSaveRaw(raw: string): SaveRecordParse {
+  let parsedUnknown: unknown;
+  try {
+    parsedUnknown = JSON.parse(raw);
+  } catch {
+    return { ok: false, reason: 'parse' };
+  }
+  const envelope = SaveEnvelopeSchema.safeParse(parsedUnknown);
+  if (!envelope.success) {
+    return { ok: false, reason: 'shape' };
+  }
+  const migrated = migrateSaveRecord(envelope.data as Record<string, unknown>);
+  if (!migrated) {
+    return { ok: false, reason: 'future' };
+  }
+  return { ok: true, record: migrated };
 }
 
 /**
@@ -323,26 +364,25 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
   }
   if (!raw) return defaults;
 
-  let parsedUnknown: unknown;
-  try {
-    parsedUnknown = JSON.parse(raw);
-  } catch {
+  let parsed: Record<string, unknown>;
+  const primary = parseSaveRaw(raw);
+  if (primary.ok) {
+    parsed = primary.record;
+  } else if (primary.reason === 'future') {
+    // A newer-than-supported save must not be downgraded or overwritten by an older backup.
     backupRawSave(targetStorage, raw);
     return defaults;
+  } else {
+    const backupRaw = readBackupSaveRaw(targetStorage);
+    const backup = backupRaw ? parseSaveRaw(backupRaw) : null;
+    if (backupRaw && backup?.ok) {
+      restorePrimaryRaw(targetStorage, backupRaw);
+      parsed = backup.record;
+    } else {
+      backupRawSave(targetStorage, raw);
+      return defaults;
+    }
   }
-
-  const envelope = SaveEnvelopeSchema.safeParse(parsedUnknown);
-  if (!envelope.success) {
-    backupRawSave(targetStorage, raw);
-    return defaults;
-  }
-
-  const migrated = migrateSaveRecord(envelope.data as Record<string, unknown>);
-  if (!migrated) {
-    backupRawSave(targetStorage, raw);
-    return defaults;
-  }
-  const parsed = migrated;
 
   const litSanctuaries = resolveStringArray(parsed.litSanctuaries, defaults.litSanctuaries);
   const discoveredBiomes = resolveDiscoveredBiomes(
@@ -437,7 +477,10 @@ export function saveState(save: StillwaterSaveV1, storage?: Pick<Storage, 'setIt
   if (!targetStorage) return false;
 
   try {
-    targetStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(save));
+    const raw = JSON.stringify(save);
+    targetStorage.setItem(SAVE_STORAGE_KEY, raw);
+    // Mirror the last good snapshot so a later corrupt primary can be recovered on load.
+    backupRawSave(targetStorage, raw);
     return true;
   } catch {
     return false;
@@ -450,10 +493,12 @@ export function saveState(save: StillwaterSaveV1, storage?: Pick<Storage, 'setIt
 export function resetSave(storage?: Pick<Storage, 'removeItem'>): StillwaterSaveV1 {
   const targetStorage = resolveStorage(storage);
   if (targetStorage) {
-    try {
-      targetStorage.removeItem(SAVE_STORAGE_KEY);
-    } catch {
-      // Ignore storage access errors during reset so callers still receive clean state.
+    for (const key of [SAVE_STORAGE_KEY, SAVE_BACKUP_KEY]) {
+      try {
+        targetStorage.removeItem(key);
+      } catch {
+        // Ignore storage access errors during reset so callers still receive clean state.
+      }
     }
   }
   return createDefaultSave();
