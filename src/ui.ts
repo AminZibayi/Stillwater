@@ -360,6 +360,7 @@ export class HudController {
   private bannerTween: gsap.core.Tween | null = null;
   private readonly overlayManager = new OverlayManager();
   private journalDirty = false;
+  private journalRenderedOnce = false;
   private latestSave: StillwaterSaveV1 | null = null;
   private currentTools: UnlockedTools = {
     waterBell: false,
@@ -925,6 +926,7 @@ export class HudController {
     this.renderWardrobe(save);
     if (this.overlayManager.has('journal')) {
       this.journalDirty = false;
+      this.journalRenderedOnce = true;
       this.renderJournal(save);
     } else {
       this.journalDirty = true;
@@ -1199,8 +1201,9 @@ export class HudController {
     this.journalUnreadPip.classList.add('hidden');
     this.closeDrawers();
     this.overlayManager.open('journal');
-    if (this.latestSave && (this.journalDirty || !this.journalDrawer.classList.contains('open'))) {
+    if (this.latestSave && (this.journalDirty || !this.journalRenderedOnce)) {
       this.journalDirty = false;
+      this.journalRenderedOnce = true;
       this.renderJournal(this.latestSave);
     }
     this.journalBackdrop?.classList.add('open');
