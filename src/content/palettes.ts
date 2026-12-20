@@ -1,4 +1,11 @@
-export { CHUNK_SIZE, ISO_SQUASH, isoToWorld, isoToWorldInto, worldToIso, worldToIsoInto } from '../core/iso';
+export {
+  CHUNK_SIZE,
+  ISO_SQUASH,
+  isoToWorld,
+  isoToWorldInto,
+  worldToIso,
+  worldToIsoInto,
+} from '../core/iso';
 
 export type TimeOfDay = 'midnight' | 'dawn' | 'jade' | 'dusk';
 export type WeatherMode = 'still' | 'breeze' | 'mist' | 'rain';
@@ -446,5 +453,3 @@ export function blendPalette(cur: PondPalette, target: PondPalette, t: number): 
   cur.skyHorizon = lerpRgb(cur.skyHorizon, target.skyHorizon, t);
   cur.cloudTint = lerpRgb(cur.cloudTint, target.cloudTint, t);
 }
-
-

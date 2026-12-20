@@ -1,12 +1,23 @@
 import {
   type BiomeDefinition,
-  type BiomeId,
   getBiomeAt,
   getChunkLanternWorldPos,
   hasOutpostPier,
 } from '../../content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH } from '../../core/iso';
 import { wrapChunkX, wrapChunkZ } from '../../core/torus';
+
+export type SignaturePropType =
+  | 'wind_chime_post'
+  | 'willow_canopy'
+  | 'giant_lotus_altar'
+  | 'bell_buoy'
+  | 'shrine_plinth'
+  | 'offering_rock'
+  | 'ruined_boardwalk'
+  | 'sun_cairn'
+  | 'mirror_torii'
+  | 'hollow_stump';
 
 export interface ChunkTopology {
   renderKey: string;

@@ -327,10 +327,10 @@ export class PondAudioEngine {
       const rawCtx = Tone.getContext().rawContext;
       if (this.enabled && Tone.getContext().state !== 'running') {
         await Tone.start();
-        if (rawCtx.state === 'suspended') {
+        if (rawCtx instanceof AudioContext && rawCtx.state === 'suspended') {
           await rawCtx.resume();
         }
-      } else if (!this.enabled && rawCtx.state === 'running') {
+      } else if (!this.enabled && rawCtx instanceof AudioContext && rawCtx.state === 'running') {
         void rawCtx.suspend();
       }
       this.applyMix();

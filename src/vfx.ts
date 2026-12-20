@@ -1,10 +1,5 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import {
-  WORLD_SIZE_X,
-  WORLD_SIZE_Z,
-  toroidalDeltaX,
-  toroidalDeltaZ,
-} from './biomes';
+import { WORLD_SIZE_X, WORLD_SIZE_Z, toroidalDeltaX, toroidalDeltaZ } from './biomes';
 import { clamp, lerp } from './rowing';
 import { createRadialGlowTexture, loadGoldenLineArtStampTexture } from './textures';
 import {
@@ -1650,10 +1645,7 @@ export class PondVfx {
         const t1 = s / turns;
         const r1 = (ed.r + p * 11) * (0.22 + t1 * 0.82);
         const a1 = baseA + t1 * Math.PI * 2.4 * ed.spin;
-        ug.lineTo(
-          eddyIso.x + Math.cos(a1) * r1,
-          eddyIso.y + Math.sin(a1) * r1 * ISO_SQUASH,
-        );
+        ug.lineTo(eddyIso.x + Math.cos(a1) * r1, eddyIso.y + Math.sin(a1) * r1 * ISO_SQUASH);
       }
       ug.stroke({
         width: 0.95 * (1 - p * 0.5),

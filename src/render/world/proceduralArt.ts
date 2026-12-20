@@ -1,7 +1,15 @@
 import type { Graphics } from 'pixi.js';
 import type { BiomeId } from '../../content/biomes';
-import { type RGB, lerpRgb, rgbToHex } from '../../content/palettes';
-import { clamp } from '../../core/math';
+import {
+  type PondPalette,
+  type RGB,
+  type TimeOfDay,
+  type WeatherMode,
+  lerpRgb,
+  rgbToHex,
+} from '../../content/palettes';
+import { ISO_SQUASH } from '../../core/iso';
+import { clamp, lerp } from '../../core/math';
 import type { BottleVisualVariant } from '../../textures';
 import type { HeronPuzzlePhase } from '../../world';
 
@@ -673,13 +681,9 @@ export function drawProceduralStoneShrine(
     color: stoneLight,
     alpha: 0.55,
   });
-  g.moveTo(-0.5, 0.5)
-    .lineTo(-0.4, -13.2)
-    .stroke({ width: 0.8, color: INK, alpha: 0.45 });
+  g.moveTo(-0.5, 0.5).lineTo(-0.4, -13.2).stroke({ width: 0.8, color: INK, alpha: 0.45 });
   // Carved horizontal collar ring mid-pillar
-  g.roundRect(-4.9, -7.6, 9.8, 2.2, 0.9)
-    .fill(stoneHighlight)
-    .stroke({ width: 0.95, color: INK });
+  g.roundRect(-4.9, -7.6, 9.8, 2.2, 0.9).fill(stoneHighlight).stroke({ width: 0.95, color: INK });
 
   // Moss tufts nestled along plinth & pillar base
   g.ellipse(-6.8, 1.6, 3.2, 1.4).fill(mossDark);
@@ -697,15 +701,11 @@ export function drawProceduralStoneShrine(
     .quadraticCurveTo(4.0, -14.2, 6.2, -16.2)
     .stroke({ width: 0.85, color: INK, alpha: 0.55 });
   // Top ledge rim
-  g.roundRect(-8.8, -19.0, 17.6, 2.4, 1.0)
-    .fill(stoneHighlight)
-    .stroke({ width: 1.1, color: INK });
+  g.roundRect(-8.8, -19.0, 17.6, 2.4, 1.0).fill(stoneHighlight).stroke({ width: 1.1, color: INK });
 
   // 5. Open mullioned firebox (hibukuro)
   // Recessed dark interior backing
-  g.rect(-6.4, -29.2, 12.8, 10.4)
-    .fill(0x212930)
-    .stroke({ width: 1.2, color: INK });
+  g.rect(-6.4, -29.2, 12.8, 10.4).fill(0x212930).stroke({ width: 1.2, color: INK });
 
   // Glowing inner bulb & flame ONLY on `bg` (GlowFilter layer)
   if (activeGlow) {
@@ -772,9 +772,7 @@ export function drawProceduralStoneShrine(
   g.ellipse(-6.4, -31.9, 1.6, 0.65).fill({ color: mossLight, alpha: 0.85 });
 
   // 7. Carved lotus-bud finial (hōju)
-  g.roundRect(-3.2, -38.4, 6.4, 1.8, 0.8)
-    .fill(stoneHighlight)
-    .stroke({ width: 0.95, color: INK });
+  g.roundRect(-3.2, -38.4, 6.4, 1.8, 0.8).fill(stoneHighlight).stroke({ width: 0.95, color: INK });
   g.moveTo(0, -43.0)
     .quadraticCurveTo(2.6, -40.4, 2.0, -38.4)
     .lineTo(-2.0, -38.4)
@@ -783,7 +781,6 @@ export function drawProceduralStoneShrine(
     .fill(stoneHighlight)
     .stroke({ width: 1.1, color: INK, join: 'round' });
 }
-
 
 /**
  * Draws a mossy carved Stone Sundial with a bronze gnomon casting a live shadow
@@ -1232,4 +1229,3 @@ export function drawProceduralBottle(g: Graphics, variant: BottleVisualVariant):
     .stroke({ width: 1.35, color: glassHi, alpha: 0.55, cap: 'round' });
   g.ellipse(1.6, 10.5, 5.5, 3.2).fill({ color: glassLow, alpha: 0.45 });
 }
-

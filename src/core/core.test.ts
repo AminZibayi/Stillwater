@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EventBus } from './eventBus';
-import { CHUNK_SIZE, ISO_SQUASH, isoToWorld, isoToWorldInto, worldToIso, worldToIsoInto } from './iso';
+import {
+  CHUNK_SIZE,
+  ISO_SQUASH,
+  isoToWorld,
+  isoToWorldInto,
+  worldToIso,
+  worldToIsoInto,
+} from './iso';
 import { addUnique, clamp, lerp } from './math';
 import { OriginShiftRegistry } from './originShift';
 import { SeededRng } from './prng';

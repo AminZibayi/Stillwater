@@ -1,9 +1,16 @@
-import { type PondPalette, type TimeOfDay, type WeatherMode, lerpRgb, rgbToHex } from '../../content/palettes';
+import {
+  type PondPalette,
+  type TimeOfDay,
+  type WeatherMode,
+  rgbToHex,
+} from '../../content/palettes';
 import { ISO_SQUASH, worldToIso } from '../../core/iso';
-import { clamp } from '../../core/math';
+import { clamp, lerp } from '../../core/math';
+import { SIGNATURE_PROP_PHYSICS } from '../../sim/world/chunkTopology';
 import type { WakeSample } from '../../vfx';
 import type {
   BiomeSignatureProp,
+  HeronPuzzlePhase,
   HeronPuzzleState,
   LilyPad,
   PondChunk,
@@ -14,7 +21,6 @@ import {
   drawPerchedHeron,
   drawProceduralPlinth,
   drawProceduralSubmergedSlate,
-  drawProceduralWeatherVane,
   mixColor,
 } from './proceduralArt';
 
@@ -29,7 +35,7 @@ export interface SignaturePropViewContext {
 }
 
 export function updateAndRenderSignaturePropView(
-ctx: SignaturePropViewContext,
+  ctx: SignaturePropViewContext,
   prop: BiomeSignatureProp,
   dt: number,
   nowSec: number,
@@ -110,8 +116,7 @@ ctx: SignaturePropViewContext,
   const curX = prop.x + prop.ox;
   const curZ = prop.z + prop.oz;
 
-  prop.container.visible =
-    vis && prop.type !== 'giant_lotus_altar' && prop.type !== 'mirror_torii';
+  prop.container.visible = vis && prop.type !== 'giant_lotus_altar' && prop.type !== 'mirror_torii';
   if (prop.surfaceGfx) prop.surfaceGfx.visible = vis;
   if (prop.airContainer) prop.airContainer.visible = vis;
   if (prop.extraContainers) {
@@ -828,9 +833,7 @@ ctx: SignaturePropViewContext,
           pg.clear();
           pg.ellipse(0, 2, 11, 5.2).stroke({ width: 0.95, color: rippleHex, alpha: 0.38 });
           pg.ellipse(0, 0, 8.5, 4.2).fill(slateDarkTone).stroke({ width: 1.25, color: INK });
-          pg.roundRect(-4.2, -42, 8.4, 43, 1.6)
-            .fill(stoneTone)
-            .stroke({ width: 1.45, color: INK });
+          pg.roundRect(-4.2, -42, 8.4, 43, 1.6).fill(stoneTone).stroke({ width: 1.45, color: INK });
         }
       }
       if (prop.airContainer && prop.airGfx) {

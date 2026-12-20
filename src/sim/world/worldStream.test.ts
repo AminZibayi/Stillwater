@@ -17,16 +17,17 @@ describe('src/sim/world headless streaming & timers', () => {
   });
 
   it('computeChunkCoverage keeps load window strictly inside keep hysteresis window', () => {
-    const win = computeChunkStreamWindow(1280, 720, 1.0);
-    expect(win.loadRadiusX).toBeGreaterThanOrEqual(1);
-    expect(win.keepRadiusX).toBeGreaterThanOrEqual(win.loadRadiusX);
+    const win = computeChunkStreamWindow(0, 0, 1280, 720, 1.0);
+    expect(win.load.maxCx).toBeGreaterThanOrEqual(win.load.minCx);
+    expect(win.keep.minCx).toBeLessThanOrEqual(win.load.minCx);
+    expect(win.keep.maxCx).toBeGreaterThanOrEqual(win.load.maxCx);
 
     const cov = computeChunkCoverage(0, 0, {
       camX: 0,
       camZ: 0,
       viewW: 1280,
       viewH: 720,
-      cameraZoom: 1.0,
+      zoom: 1.0,
     });
     expect(cov.keep.minCx).toBeLessThanOrEqual(cov.load.minCx);
     expect(cov.keep.maxCx).toBeGreaterThanOrEqual(cov.load.maxCx);

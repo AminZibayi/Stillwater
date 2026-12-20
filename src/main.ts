@@ -8,7 +8,6 @@ import {
 } from './app/systems/worldQueries';
 import { PondAtmosphere } from './atmosphere';
 import { type ChimeTimbre as AudioChimeTimbre, PondAudioEngine } from './audio';
-import { OriginShiftRegistry } from './core/originShift';
 import {
   WORLD_HALF_X,
   WORLD_HALF_Z,
@@ -25,12 +24,14 @@ import {
   toroidalDistance,
 } from './biomes';
 import { BoatRenderer } from './boatRenderer';
+import { OriginShiftRegistry } from './core/originShift';
 import {
   DRIFT_BOTTLE_CATALOG,
   JOURNAL_NOTES,
   evaluateCosmeticUnlocks,
   evaluateQuietLaunchUnlock,
 } from './cosmetics';
+import { HORIZON_CREST } from './horizonCurve';
 import {
   getBiomeName,
   getBoatSkinCopy,
@@ -71,6 +72,7 @@ import {
 import { addUnique, loadSave, resetSave, saveState } from './persistence';
 import { BoatSimulation, computeSteerVector, lerp, projectTargetOutOfIslands } from './rowing';
 import { DIURNAL_INTERVALS, type DiurnalPace, ScenarioDirector } from './scenarios';
+import { SkyCanopyFilter } from './skyShader';
 import { mountSplashScreen } from './splashScreen';
 import { preloadBottleTextures } from './textures';
 import {
@@ -94,8 +96,6 @@ import {
   type WorldInstrumentStatus,
 } from './ui';
 import { PondVfx } from './vfx';
-import { HORIZON_CREST } from './horizonCurve';
-import { SkyCanopyFilter } from './skyShader';
 import { WaterSurfaceFilter } from './waterShader';
 import { PondWorld, type WorldCallbacks } from './world';
 
@@ -487,8 +487,6 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   let wasMoored = false;
   let autosaveTimer = 10;
-
-
 
   let nearbyWorldInstrument: (WorldInstrumentStatus & { x: number; z: number }) | null = null;
   let prevHeading = boat.heading;
@@ -1843,8 +1841,6 @@ async function bootstrap(): Promise<void> {
           id: String(l.id),
           x: l.x,
           z: l.z,
-          releasedDistFromRock: l.releasedDistFromRock,
-          upstreamQualified: l.upstreamQualified,
           hullTouched: l.hullTouched,
         })),
         targetLilyCluster,

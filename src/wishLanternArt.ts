@@ -1,13 +1,9 @@
-import { Graphics } from 'pixi.js';
+import type { Graphics } from 'pixi.js';
 import { ISO_SQUASH } from './theme';
 
 const INK = 0x10161b;
 
-function mixHex(
-  baseHex: number,
-  targetRgb: readonly [number, number, number],
-  t: number,
-): number {
+function mixHex(baseHex: number, targetRgb: readonly [number, number, number], t: number): number {
   const br = (baseHex >> 16) & 0xff;
   const bg = (baseHex >> 8) & 0xff;
   const bb = baseHex & 0xff;
@@ -35,10 +31,7 @@ export interface WishLanternDrawOptions {
  * Single source of truth for Wish Lantern geometry — used both when held in
  * the rower's hands (`boatRenderer.ts`) and when floating on the pond (`world.ts`).
  */
-export function drawWishLanternGeometry(
-  g: Graphics,
-  opts: WishLanternDrawOptions,
-): void {
+export function drawWishLanternGeometry(g: Graphics, opts: WishLanternDrawOptions): void {
   const {
     mode,
     x = 0,
@@ -54,9 +47,7 @@ export function drawWishLanternGeometry(
   } = opts;
 
   const flicker =
-    0.9 +
-    Math.sin(nowSec * 7.2 + phase) * 0.06 +
-    Math.sin(nowSec * 13.7 + phase * 1.9) * 0.04;
+    0.9 + Math.sin(nowSec * 7.2 + phase) * 0.06 + Math.sin(nowSec * 13.7 + phase * 1.9) * 0.04;
 
   const px = (lx: number) => x + lx * scale;
   const py = (ly: number) => y + ly * scale;
@@ -118,7 +109,11 @@ export function drawWishLanternGeometry(
   const unlitPaper = 0xdccbb0;
   const paperOuter = mixHex(
     mode === 'held'
-      ? mixHex(unlitPaper, [(lanHex >> 16) & 0xff, (lanHex >> 8) & 0xff, lanHex & 0xff], 0.35 + warmth * 0.65)
+      ? mixHex(
+          unlitPaper,
+          [(lanHex >> 16) & 0xff, (lanHex >> 8) & 0xff, lanHex & 0xff],
+          0.35 + warmth * 0.65,
+        )
       : lanHex,
     [242, 206, 148],
     0.25,
@@ -149,10 +144,12 @@ export function drawWishLanternGeometry(
   // Flickering inner teardrop flame core shining through paper
   if (warmth > 0.12) {
     const flameH = 3.8 * flicker * (0.45 + warmth * 0.55);
-    g.ellipse(px(0), py(-5.2), 3.4 * flicker * scale * warmth, 4.2 * flicker * scale * warmth).fill({
-      color: 0xffd77c,
-      alpha: 0.52 * flicker * warmth,
-    });
+    g.ellipse(px(0), py(-5.2), 3.4 * flicker * scale * warmth, 4.2 * flicker * scale * warmth).fill(
+      {
+        color: 0xffd77c,
+        alpha: 0.52 * flicker * warmth,
+      },
+    );
     g.moveTo(px(0), py(-5.2 - flameH))
       .quadraticCurveTo(px(2.1), py(-5.2), px(0), py(-2.6))
       .quadraticCurveTo(px(-2.1), py(-5.2), px(0), py(-5.2 - flameH))

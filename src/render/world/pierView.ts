@@ -1,5 +1,6 @@
-import { type PondPalette, type TimeOfDay, lerpRgb, rgbToHex } from '../../content/palettes';
+import { type PondPalette, type TimeOfDay, rgbToHex } from '../../content/palettes';
 import { ISO_SQUASH, worldToIso } from '../../core/iso';
+import { clamp, lerp } from '../../core/math';
 import { BOATHOUSE_LAYOUT } from '../../sim/world/chunkTopology';
 import type { MooringPier } from '../../world';
 import { traceSmoothClosedLoop } from './geometryHelpers';
@@ -8,7 +9,7 @@ import { drawProceduralSundial, mixColor } from './proceduralArt';
 const INK = 0x10161b;
 
 export function renderMooringPierView(
-boathouseRestored: boolean,
+  boathouseRestored: boolean,
   pier: MooringPier,
   nowSec: number,
   boatX: number,

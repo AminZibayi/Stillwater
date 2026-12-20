@@ -78,8 +78,6 @@ const ARC_2_BOTTLES: readonly string[] = [
   'bottle_04_curtain',
 ];
 
-
-
 const DEFAULT_BIOME: BiomeId = 'lantern_cove';
 const DEFAULT_CHUNK = '0,0';
 const DEFAULT_COSTUME = 'classic_rower';
@@ -460,5 +458,3 @@ export function resetSave(storage?: Pick<Storage, 'removeItem'>): StillwaterSave
   }
   return createDefaultSave();
 }
-
-

@@ -8,16 +8,13 @@ import {
   type BiomeId,
   type ShrineActType,
   type SignaturePropType,
-  getBiomeAt,
   getBiomeAtWorld,
   getBiomeCurrentAt,
   getBiomeShrineAct,
-  getChunkLanternWorldPos,
   getChunkSignaturePropWorldPos,
   getWaterAwakeningThreshold,
   getWaterChunks,
   hasFixedWeatherVane,
-  hasOutpostPier,
   hasPierSundial,
   toroidalDeltaX,
   toroidalDeltaZ,
@@ -25,30 +22,26 @@ import {
   wrapChunkX,
   wrapChunkZ,
 } from './biomes';
-import { traceSmoothClosedLoop } from './render/world/geometryHelpers';
-import { renderHorizonLineView } from './render/world/horizonView';
-import { renderMooringPierView } from './render/world/pierView';
-import { updateAndRenderSignaturePropView } from './render/world/signaturePropView';
 import {
   type DriftBottlePlacement,
   type NearbySanctuaryInfo,
   type NearbySignaturePropInfo,
   getDriftBottleSpawnPlan,
 } from './missions';
+import { traceSmoothClosedLoop } from './render/world/geometryHelpers';
+import { renderHorizonLineView } from './render/world/horizonView';
+import { renderMooringPierView } from './render/world/pierView';
 import {
   computeBottleHeave,
   drawArticulatedFish,
   drawFlyingHeron,
-  drawPerchedHeron,
   drawProceduralBottle,
-  drawProceduralPlinth,
   drawProceduralStoneShrine,
-  drawProceduralSubmergedSlate,
-  drawProceduralSundial,
   drawProceduralWeatherVane,
   mixColor,
   resolveBottleVisualVariant,
 } from './render/world/proceduralArt';
+import { updateAndRenderSignaturePropView } from './render/world/signaturePropView';
 import { type IslandObstacle, clamp, lerp } from './rowing';
 import {
   BOATHOUSE_LAYOUT,
@@ -66,16 +59,15 @@ import {
   type RGB,
   type TimeOfDay,
   type WeatherMode,
-  lerpRgb,
   rgbToHex,
   worldToIso,
 } from './theme';
-import { drawWishLanternGeometry } from './wishLanternArt';
 import type { WakeSample } from './vfx';
+import { drawWishLanternGeometry } from './wishLanternArt';
 
 const INK = 0x10161b;
 
-
+import { SIGNATURE_PROP_PHYSICS } from './sim/world/chunkTopology';
 
 export {
   BOATHOUSE_LAYOUT,
@@ -83,6 +75,7 @@ export {
   type ChunkStreamView,
   type ChunkStreamWindow,
   type ChunkTopology,
+  SIGNATURE_PROP_PHYSICS,
   computeChunkCoverage,
   computeChunkStreamWindow,
   resolveChunkTopology,

@@ -8,14 +8,19 @@ export interface RampableAudioParam {
  */
 export class ParamRampGuard {
   private lastValue = Number.NaN;
-  private lastTimeMs = -Infinity;
+  private lastTimeMs = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly epsilon: number,
     private readonly minIntervalMs = 50,
   ) {}
 
-  public update(param: RampableAudioParam, target: number, rampSec: number, nowMs: number): boolean {
+  public update(
+    param: RampableAudioParam,
+    target: number,
+    rampSec: number,
+    nowMs: number,
+  ): boolean {
     if (Number.isFinite(this.lastValue) && Math.abs(target - this.lastValue) < this.epsilon) {
       return false;
     }
@@ -30,6 +35,6 @@ export class ParamRampGuard {
 
   public reset(): void {
     this.lastValue = Number.NaN;
-    this.lastTimeMs = -Infinity;
+    this.lastTimeMs = Number.NEGATIVE_INFINITY;
   }
 }

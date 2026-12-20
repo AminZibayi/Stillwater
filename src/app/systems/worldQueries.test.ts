@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  findLotusTriangleCornerIndex,
-  isSlackTideNow,
-  isWellInsideChunk,
-} from './worldQueries';
+import { findLotusTriangleCornerIndex, isSlackTideNow, isWellInsideChunk } from './worldQueries';
 
 describe('src/app/systems/worldQueries', () => {
   it('isWellInsideChunk rejects boundary skims and accepts chunk interiors', () => {
@@ -21,6 +17,7 @@ describe('src/app/systems/worldQueries', () => {
   it('findLotusTriangleCornerIndex detects all 3 vertices around a giant_lotus_altar', () => {
     const altar = {
       type: 'giant_lotus_altar' as const,
+      biomeId: 'lotus_basin' as const,
       x: 1000,
       z: 500,
       dist: 180,
