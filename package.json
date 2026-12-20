@@ -3,6 +3,10 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.0.0",
+  "engines": {
+    "node": ">=22"
+  },
   "description": "Stillwater — Illustrated 2.5D open-world ambient rowing game built with PixiJS v8, Rapier2D, Tone.js HRTF 3D audio, GSAP, and TypeScript.",
   "scripts": {
     "dev": "vite",
