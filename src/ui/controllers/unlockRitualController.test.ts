@@ -61,4 +61,34 @@ describe('src/ui/controllers/UnlockRitualController', () => {
     expect(started).toHaveBeenCalledTimes(1);
     ctrl.dispose();
   });
+
+  it('invalidates watchdog, reduced-motion, and late ribbon callbacks on dispose', () => {
+    vi.useFakeTimers();
+    const onReceive = vi.fn();
+    const captured: { receive: (() => void) | null; complete: (() => void) | null } = {
+      receive: null,
+      complete: null,
+    };
+
+    const ctrl = new UnlockRitualController<{ id: string; dedupeKey?: string }>({
+      isOverlayOpen: () => false,
+      onReceiveInJournal: onReceive,
+      prefersReducedMotion: () => false,
+      watchdogMs: 6000,
+    });
+
+    ctrl.enqueue({ id: 'c' }, (complete, receive) => {
+      captured.complete = complete;
+      captured.receive = receive;
+    });
+
+    vi.advanceTimersByTime(0);
+    ctrl.dispose();
+
+    // Advancing past watchdog and calling late callbacks must not fire onReceive
+    vi.advanceTimersByTime(10000);
+    captured.receive?.();
+    captured.complete?.();
+    expect(onReceive).not.toHaveBeenCalled();
+  });
 });

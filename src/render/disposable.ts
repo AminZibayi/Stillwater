@@ -16,12 +16,24 @@ export class DisposableBag {
   }
 
   public disposeAll(): void {
-    for (let i = this.items.length - 1; i >= 0; i--) {
-      const item = this.items[i];
+    const snapshot = this.items.splice(0, this.items.length);
+    let firstError: unknown;
+    let hasError = false;
+    for (let i = snapshot.length - 1; i >= 0; i--) {
+      const item = snapshot[i];
       if (typeof item.destroy === 'function') {
-        item.destroy();
+        try {
+          item.destroy();
+        } catch (err) {
+          if (!hasError) {
+            hasError = true;
+            firstError = err;
+          }
+        }
       }
     }
-    this.items.length = 0;
+    if (hasError) {
+      throw firstError;
+    }
   }
 }

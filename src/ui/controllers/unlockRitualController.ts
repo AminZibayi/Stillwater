@@ -23,7 +23,10 @@ export class UnlockRitualController<TPayload extends { dedupeKey?: string }>
   private readonly queue: Array<UnlockRitualControllerTask<TPayload>> = [];
   private readonly seenKeys = new Set<string>();
   private active = false;
+  private generation = 0;
   private pumpTimer: ReturnType<typeof setTimeout> | null = null;
+  private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private reducedMotionTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly watchdogMs: number;
   private readonly reducedMotionHoldMs: number;
 
@@ -48,16 +51,27 @@ export class UnlockRitualController<TPayload extends { dedupeKey?: string }>
     if (this.pumpTimer !== null) {
       globalThis.clearTimeout(this.pumpTimer);
     }
+    const gen = this.generation;
     this.pumpTimer = globalThis.setTimeout(() => {
       this.pumpTimer = null;
+      if (gen !== this.generation) return;
       this.pump();
     }, 0);
   }
 
   public dispose(): void {
+    this.generation++;
     if (this.pumpTimer !== null) {
       globalThis.clearTimeout(this.pumpTimer);
       this.pumpTimer = null;
+    }
+    if (this.watchdogTimer !== null) {
+      globalThis.clearTimeout(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+    if (this.reducedMotionTimer !== null) {
+      globalThis.clearTimeout(this.reducedMotionTimer);
+      this.reducedMotionTimer = null;
     }
     this.queue.length = 0;
     this.active = false;
@@ -69,32 +83,36 @@ export class UnlockRitualController<TPayload extends { dedupeKey?: string }>
     if (!task) return;
     this.active = true;
 
+    const gen = this.generation;
     let completed = false;
     let received = false;
-    let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
 
     const receiveOnce = (): void => {
-      if (received) return;
+      if (received || gen !== this.generation) return;
       received = true;
       this.deps.onReceiveInJournal();
     };
 
     const complete = (): void => {
-      if (completed) return;
+      if (completed || gen !== this.generation) return;
       completed = true;
-      if (watchdogTimer !== null) {
-        globalThis.clearTimeout(watchdogTimer);
-        watchdogTimer = null;
+      if (this.watchdogTimer !== null) {
+        globalThis.clearTimeout(this.watchdogTimer);
+        this.watchdogTimer = null;
+      }
+      if (this.reducedMotionTimer !== null) {
+        globalThis.clearTimeout(this.reducedMotionTimer);
+        this.reducedMotionTimer = null;
       }
       this.active = false;
       this.schedulePump();
     };
 
-    watchdogTimer = globalThis.setTimeout(() => {
-      if (!completed) {
-        receiveOnce();
-        complete();
-      }
+    this.watchdogTimer = globalThis.setTimeout(() => {
+      this.watchdogTimer = null;
+      if (gen !== this.generation || completed) return;
+      receiveOnce();
+      complete();
     }, this.watchdogMs);
 
     const reduced =
@@ -105,7 +123,10 @@ export class UnlockRitualController<TPayload extends { dedupeKey?: string }>
 
     if (reduced) {
       receiveOnce();
-      globalThis.setTimeout(complete, this.reducedMotionHoldMs);
+      this.reducedMotionTimer = globalThis.setTimeout(() => {
+        this.reducedMotionTimer = null;
+        complete();
+      }, this.reducedMotionHoldMs);
     } else {
       task.start(complete, receiveOnce);
     }

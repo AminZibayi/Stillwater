@@ -517,13 +517,13 @@ export class PondVfx {
     while (this.waterStampReflections.length > 4) {
       const oldest = this.waterStampReflections.shift();
       if (oldest) {
+        this.waterStampLayer.removeChild(oldest.glowSprite, oldest.sprite);
+        oldest.glowSprite.destroy();
+        oldest.sprite.destroy();
         if (!oldest.handoffFired) {
           oldest.handoffFired = true;
           oldest.onHandoff(oldest.wx, oldest.wz);
         }
-        this.waterStampLayer.removeChild(oldest.glowSprite, oldest.sprite);
-        oldest.glowSprite.destroy();
-        oldest.sprite.destroy();
       }
     }
   }

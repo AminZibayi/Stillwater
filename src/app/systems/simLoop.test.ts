@@ -48,4 +48,15 @@ describe('src/app/systems/FixedStepLoop', () => {
     expect(isFixedStepFlagEnabled('?fixedStep=0')).toBe(false);
     expect(isFixedStepFlagEnabled('')).toBe(false);
   });
+
+  it('keeps alpha strictly in [0, 1) on exact cap boundary and ignores non-positive dt', () => {
+    const loop = new FixedStepLoop(FIXED_STEP_SEC, 0.1, 5);
+    const nonPos = loop.advance(Number.NaN, () => {});
+    expect(nonPos).toEqual({ steps: 0, alpha: 0 });
+
+    const exactCap = loop.advance(6 * FIXED_STEP_SEC, () => {});
+    expect(exactCap.steps).toBe(5);
+    expect(exactCap.alpha).toBeGreaterThanOrEqual(0);
+    expect(exactCap.alpha).toBeLessThan(1);
+  });
 });

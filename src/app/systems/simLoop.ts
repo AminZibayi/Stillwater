@@ -32,12 +32,12 @@ export class FixedStepLoop {
       steps++;
     }
 
-    // Drop excess remainder if we hit the spiral-of-death cap
-    if (steps === this.maxSubsteps && this.accumulator > this.stepSec) {
+    // Drop excess remainder if we hit the spiral-of-death cap so alpha stays strictly in [0, 1)
+    if (steps === this.maxSubsteps && this.accumulator >= this.stepSec - 1e-9) {
       this.accumulator = 0;
     }
 
-    return { steps, alpha: this.accumulator / this.stepSec };
+    return { steps, alpha: Math.min(Math.max(this.accumulator / this.stepSec, 0), 1 - 1e-9) };
   }
 
   public reset(): void {
