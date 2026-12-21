@@ -34,6 +34,10 @@ export class OriginShiftSystem {
           this.ctx.hoverWorld.x += dx;
           this.ctx.hoverWorld.z += dz;
         }
+        if (this.ctx.bottlePickup) {
+          this.ctx.bottlePickup.x += dx;
+          this.ctx.bottlePickup.z += dz;
+        }
       },
     });
     this.registry.register({
