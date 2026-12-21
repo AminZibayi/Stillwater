@@ -36,6 +36,7 @@ import {
   computeChunkStreamWindow,
   resolveChunkTopology,
 } from '@/sim/world/chunkTopology';
+import type { SimEvent } from '@/sim/world/worldEvents';
 import { computeBottleHeave, resolveBottleVisualVariant } from './proceduralArt';
 import { WorldView } from './worldView';
 
@@ -280,16 +281,6 @@ describe('Drift-Bottle Visual Mood & Harmonic Buoyancy Contracts', () => {
 });
 
 describe('WorldView Simulation-Clock Chime Echoes', () => {
-  const callbacks = {
-    onLanternLit: vi.fn(),
-    onFrogLeap: () => {},
-    onFrogCroak: () => {},
-    onFishBreach: () => {},
-    onFishSplash: () => {},
-    onReedRustle: () => {},
-    onDragonflyPerch: () => {},
-  };
-
   it('fires due chime-echo lanterns from advanceSimClock, not render time', () => {
     let acousticChunk: { cx: number; cz: number } | null = null;
     for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z && !acousticChunk; cz++) {
@@ -311,9 +302,8 @@ describe('WorldView Simulation-Clock Chime Echoes', () => {
     expect(chunk?.lantern.shrineAct).toBe('acoustic');
     if (!chunk) return;
 
-    callbacks.onLanternLit.mockClear();
-    world.advanceSimClock(10, callbacks);
-    world.triggerChimeWave(chunk.lantern.x, chunk.lantern.z, callbacks);
+    world.advanceSimClock(10);
+    world.triggerChimeWave(chunk.lantern.x, chunk.lantern.z);
 
     // Rendering far in the future must not drain simulation timers ahead of the fixed step.
     world.updateAndRender(
@@ -331,7 +321,7 @@ describe('WorldView Simulation-Clock Chime Echoes', () => {
       null,
       [],
       THEMES.dawn,
-      callbacks,
+      {},
       1.0,
       1.0,
       1.0,
@@ -340,27 +330,25 @@ describe('WorldView Simulation-Clock Chime Echoes', () => {
       { weather: 'mist', timeOfDay: 'dawn' },
     );
     expect(chunk.lantern.lit).toBe(false);
-    expect(callbacks.onLanternLit).not.toHaveBeenCalled();
+    const renderEvents: SimEvent[] = [];
+    world.sim.events.drain((event) => renderEvents.push(event));
+    expect(renderEvents.some((event) => event.kind === 'lanternLit')).toBe(false);
 
-    world.advanceSimClock(10.1, callbacks);
+    world.advanceSimClock(10.1);
     expect(chunk.lantern.lit).toBe(false);
 
-    world.advanceSimClock(10.2, callbacks);
+    world.advanceSimClock(10.2);
     expect(chunk.lantern.lit).toBe(true);
-    expect(callbacks.onLanternLit).toHaveBeenCalledTimes(1);
+    const events: SimEvent[] = [];
+    world.sim.events.drain((event) => events.push(event));
+    const lanternEvents = events.filter((event) => event.kind === 'lanternLit');
+    expect(lanternEvents).toHaveLength(1);
+    expect(lanternEvents[0]).toMatchObject({ kind: 'lanternLit', lanternId: chunk.lantern.id });
   });
 });
 
 describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon', () => {
-  const noopCallbacks = {
-    onLanternLit: () => {},
-    onFrogLeap: () => {},
-    onFrogCroak: () => {},
-    onFishBreach: () => {},
-    onFishSplash: () => {},
-    onReedRustle: () => {},
-    onDragonflyPerch: () => {},
-  };
+  const noopCallbacks = {};
 
   it('returns up to 48 nearby world-space firefly anchors within 900u including lit shrines, reeds, banks, and willows', () => {
     const world = new WorldView();

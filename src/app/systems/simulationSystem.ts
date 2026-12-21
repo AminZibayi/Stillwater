@@ -12,6 +12,7 @@ import { getBiomeName, m } from '@/platform/i18n';
 import type { GameContext } from './gameContext';
 import type { InputSystem } from './inputSystem';
 import type { MissionSystem } from './missionSystem';
+import { handleSimEvent } from './worldCallbacks';
 import { isWellInsideChunk } from './worldQueries';
 
 /**
@@ -57,9 +58,15 @@ export class SimulationSystem {
       palette,
     } = ctx;
 
+    const drainSimEvents = (): void => {
+      world.sim.events.drain((event) => handleSimEvent(ctx, mission, event));
+    };
+    drainSimEvents();
+
     ctx.simElapsed += dt;
     ctx.boatPose.capture(boat);
-    world.advanceSimClock(ctx.simElapsed, ctx.worldCallbacks);
+    world.advanceSimClock(ctx.simElapsed);
+    drainSimEvents();
     ctx.bumpCooldown = Math.max(0, ctx.bumpCooldown - dt);
 
     if (ctx.bottlePickup) {
@@ -359,7 +366,7 @@ export class SimulationSystem {
         totalFrogsLeaped: journal.frogsLeaped,
         nearbyProps,
         signatureProp: nearbyProps[0] ?? null,
-        wishLanterns: this.fillWishLanternScratch(world.wishLanterns),
+        wishLanterns: this.fillWishLanternScratch(world.sim.wishLanterns.lanterns),
         targetLilyCluster,
       },
       dt,
@@ -378,6 +385,8 @@ export class SimulationSystem {
     if (ctx.weather === 'rain') {
       save.stats.rainRowingSec += dt;
     }
+
+    drainSimEvents();
   }
 
   private fillWishLanternScratch(

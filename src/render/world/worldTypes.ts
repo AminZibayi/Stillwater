@@ -139,23 +139,6 @@ export interface Dragonfly {
   perchCooldown: number;
 }
 
-export interface WishLantern {
-  id: number;
-  x: number;
-  z: number;
-  releasedX: number;
-  releasedZ: number;
-  hullTouched: boolean;
-  vx: number;
-  vz: number;
-  age: number;
-  phase: number;
-  orbitTarget?: { x: number; z: number; angle: number };
-  container: Container;
-  gfx: Graphics;
-  lightPool: Sprite;
-}
-
 export interface GoldenKoiVisitor {
   x: number;
   z: number;
@@ -231,18 +214,6 @@ export interface MooringPier {
   cabinGfx?: Graphics;
 }
 
-export interface MooringPierInfo {
-  id: string;
-  kind: 'boathouse' | 'outpost';
-  biomeId: BiomeId;
-  x: number;
-  z: number;
-  slipX: number;
-  slipZ: number;
-  dist: number;
-  inSlip: boolean;
-}
-
 export type DriftBottlePickupState = 'floating' | 'lifting' | 'collected';
 
 export interface DriftBottleActor {
@@ -307,22 +278,17 @@ export interface PondChunk {
   dragonflies: Dragonfly[];
 }
 
+/**
+ * Cosmetic-only world reactions (audio/VFX). Gameplay/state changes travel through
+ * `WorldSim.events` as `SimEvent`s and are handled by `SimulationSystem`.
+ */
 export interface WorldCallbacks {
-  onLanternLit: (lan: StoneLantern) => void;
-  onFrogLeap: (wx: number, wz: number) => void;
-  onFrogCroak: (wx: number, wz: number) => void;
-  onFishBreach: (wx: number, wz: number) => void;
-  onFishSplash: (wx: number, wz: number) => void;
-  onReedRustle: (wx: number, wz: number) => void;
-  onDragonflyPerch: () => void;
-  onWishLanternReclaim?: (wx: number, wz: number) => void;
-  onBottleCollected?: (bottleId: string, wx: number, wz: number) => void;
-  onBottleTroughRipple?: (wx: number, wz: number) => void;
-  onApproachedFirstShrine?: (lanX: number, lanZ: number) => void;
-  onReedPostBrushed?: (postIdx: 0 | 1 | 2, wx: number, wz: number) => void;
+  onFrogCroak?: (wx: number, wz: number) => void;
+  onFishSplash?: (wx: number, wz: number) => void;
+  onReedRustle?: (wx: number, wz: number) => void;
   onBuoyToll?: (wx: number, wz: number, beatIdx: number) => void;
   onHeronCall?: (wx: number, wz: number) => void;
-  onFinalePlinthLit?: (idx: 0 | 1 | 2, px: number, pz: number) => void;
+  onBottleTroughRipple?: (wx: number, wz: number) => void;
 }
 
 export interface WorldFrameOptions {

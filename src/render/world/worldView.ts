@@ -2,9 +2,7 @@ import {
   type BiomeDefinition,
   type BiomeId,
   type SignaturePropType,
-  getBiomeCurrentAt,
   hasFixedWeatherVane,
-  hasPierSundial,
 } from '@/content/biomes';
 import {
   CHUNK_SIZE,
@@ -34,6 +32,11 @@ import {
   type ChunkStreamView,
   resolveChunkTopology,
 } from '@/sim/world/chunkTopology';
+import type {
+  SimChunkGameplay,
+  SimMooringPierInfo,
+  SimPadLeapState,
+} from '@/sim/world/simChunkGameplay';
 import { WorldSim } from '@/sim/world/worldSim';
 import alea from 'alea';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
@@ -59,18 +62,21 @@ import type {
   FireflyAnchor,
   GoldenKoiVisitor,
   HeronPuzzleState,
-  LilyPad,
   MooringPier,
-  MooringPierInfo,
   PondChunk,
-  PondFish,
   WakeSample,
-  WishLantern,
   WorldCallbacks,
   WorldFrameOptions,
 } from './worldTypes';
 
 const INK = 0x10161b;
+
+interface WishLanternView {
+  id: number;
+  container: Container;
+  gfx: Graphics;
+  lightPool: Sprite;
+}
 
 export class WorldView {
   public readonly horizonLayer = new Container();
@@ -83,7 +89,7 @@ export class WorldView {
 
   public readonly sim: WorldSim;
   public readonly chunks = new Map<string, PondChunk>();
-  public readonly wishLanterns: WishLantern[] = [];
+  public readonly wishLanternViews = new Map<number, WishLanternView>();
   public readonly goldenKoi: GoldenKoiVisitor[] = [];
   private readonly ambientBirds: {
     x: number;
@@ -131,10 +137,6 @@ export class WorldView {
   private readonly glowPoolTex: Texture;
   private readonly bottlePlanByChunk = new Map<string, DriftBottlePlacement>();
   private readonly chunkView: ChunkView;
-  private readonly activeAwakenedWaters = new Set<BiomeId>();
-  private nextWishLanternId = 1;
-  private firstShrineApproached = false;
-  private lastShowWeatherVanes = false;
 
   public get discovered(): Set<string> {
     return this.sim.discovered;
@@ -252,11 +254,11 @@ export class WorldView {
     return best ? { x: best.x, z: best.z } : null;
   }
 
-  /** Finalizes collection of a drift bottle id in any chunk, firing `onBottleCollected` once. */
-  public collectDriftBottleById(bottleId: string, cb: WorldCallbacks): boolean {
+  /** Finalizes collection of a drift bottle id in any chunk, queuing a `bottleCollected` event. */
+  public collectDriftBottleById(bottleId: string): boolean {
     for (const ch of this.chunks.values()) {
       if (ch.driftBottle?.id === bottleId) {
-        this.collectDriftBottleActor(ch, cb);
+        this.collectDriftBottleActor(ch);
         return true;
       }
     }
@@ -346,14 +348,7 @@ export class WorldView {
   }
 
   public shiftForWrap(shiftX: number, shiftZ: number): void {
-    for (const wl of this.wishLanterns) {
-      wl.x += shiftX;
-      wl.z += shiftZ;
-      if (wl.orbitTarget) {
-        wl.orbitTarget.x += shiftX;
-        wl.orbitTarget.z += shiftZ;
-      }
-    }
+    this.sim.wishLanterns.shiftOrigin(shiftX, shiftZ);
     for (const koi of this.goldenKoi) {
       koi.x += shiftX;
       koi.z += shiftZ;
@@ -370,7 +365,7 @@ export class WorldView {
       const oldest = this.goldenKoi.shift();
       oldest?.glow.destroy();
     }
-    const angle = Math.random() * Math.PI * 2;
+    const angle = this.sim.rng.next() * Math.PI * 2;
     // Soft additive golden aura riding just beneath the koi on the water surface
     const glow = new Sprite(this.glowPoolTex);
     glow.anchor.set(0.5);
@@ -386,7 +381,7 @@ export class WorldView {
       vz: Math.sin(angle + 1.4) * 14,
       age: 0,
       maxAge: 11,
-      phase: Math.random() * Math.PI * 2,
+      phase: this.sim.rng.next() * Math.PI * 2,
       glow,
     });
   }
@@ -419,16 +414,6 @@ export class WorldView {
     nearest.perchCooldown = 0;
     nearest.stateTimer = 5.0;
     return true;
-  }
-
-  /** Anchors a drifting wish lantern into a calm circular orbit around an altar or stump. */
-  public orbitWishLantern(wl: WishLantern, centerX: number, centerZ: number): void {
-    if (wl.orbitTarget) return;
-    wl.orbitTarget = {
-      x: centerX,
-      z: centerZ,
-      angle: Math.atan2(wl.z - centerZ, wl.x - centerX),
-    };
   }
 
   public getNearestUnlitLantern(wx: number, wz: number): { x: number; z: number } | null {
@@ -546,55 +531,7 @@ export class WorldView {
     boatX: number,
     boatZ: number,
   ): { kind: 'sundial' | 'weather_vane'; x: number; z: number; biomeId: BiomeId } | null {
-    let best: {
-      kind: 'sundial' | 'weather_vane';
-      x: number;
-      z: number;
-      biomeId: BiomeId;
-      dist: number;
-    } | null = null;
-    for (const ch of this.chunks.values()) {
-      if (
-        ch.pier &&
-        ch.pier.kind === 'outpost' &&
-        ch.pier.hasSundial &&
-        hasPierSundial(ch.cx, ch.cz)
-      ) {
-        const d = Math.hypot(ch.pier.x - boatX, ch.pier.z - boatZ);
-        if (d <= 140 && (!best || d < best.dist)) {
-          best = {
-            kind: 'sundial',
-            x: ch.pier.x,
-            z: ch.pier.z,
-            biomeId: ch.biome.id,
-            dist: d,
-          };
-        }
-      }
-      const isWaterAwakened =
-        this.activeAwakenedWaters.has(ch.biome.id) || this.getWaterAwakeningRatio(ch.biome.id) >= 1;
-      const vaneActive =
-        ch.lantern.hasWeatherVane &&
-        hasFixedWeatherVane(ch.cx, ch.cz) &&
-        (Boolean(ch.lantern.weatherVaneGfx?.visible) ||
-          this.lastShowWeatherVanes ||
-          isWaterAwakened);
-      if (vaneActive) {
-        const vx = ch.lantern.x + 28;
-        const vz = ch.lantern.z - 6;
-        const d = Math.hypot(vx - boatX, vz - boatZ);
-        if (d <= 140 && (!best || d < best.dist)) {
-          best = {
-            kind: 'weather_vane',
-            x: vx,
-            z: vz,
-            biomeId: ch.biome.id,
-            dist: d,
-          };
-        }
-      }
-    }
-    return best ? { kind: best.kind, x: best.x, z: best.z, biomeId: best.biomeId } : null;
+    return this.sim.getNearbyWorldInstrument(boatX, boatZ);
   }
 
   /**
@@ -749,30 +686,20 @@ export class WorldView {
     return null;
   }
 
-  public getNearestMooringPier(boatX: number, boatZ: number): MooringPierInfo | null {
-    let best: MooringPierInfo | null = null;
-    for (const ch of this.chunks.values()) {
-      const pier = ch.pier;
-      if (!pier) continue;
-      const dist = Math.hypot(boatX - pier.slipX, boatZ - pier.slipZ);
-      if (!best || dist < best.dist) {
-        best = {
-          id: pier.id,
-          kind: pier.kind,
-          biomeId: pier.biomeId,
-          x: pier.x,
-          z: pier.z,
-          slipX: pier.slipX,
-          slipZ: pier.slipZ,
-          dist,
-          inSlip: dist <= pier.slipRadius,
-        };
-      }
-    }
-    return best;
+  public getNearestMooringPier(boatX: number, boatZ: number): SimMooringPierInfo | null {
+    return this.sim.getNearestMooringPier(boatX, boatZ);
   }
 
-  public spawnWishLantern(wx: number, wz: number): WishLantern {
+  public spawnWishLantern(wx: number, wz: number): void {
+    const { id, evictedId } = this.sim.wishLanterns.spawn(wx, wz, () => this.sim.rng.next());
+    if (evictedId !== null) this.disposeWishLanternView(evictedId);
+    this.ensureWishLanternView(id);
+  }
+
+  private ensureWishLanternView(id: number): WishLanternView {
+    const existing = this.wishLanternViews.get(id);
+    if (existing) return existing;
+
     const container = new Container();
     const gfx = new Graphics();
     container.addChild(gfx);
@@ -785,30 +712,26 @@ export class WorldView {
     lightPool.alpha = 0.44;
     this.lightLayer.addChild(lightPool);
 
-    const wl: WishLantern = {
-      id: this.nextWishLanternId++,
-      x: wx,
-      z: wz,
-      releasedX: wx,
-      releasedZ: wz,
-      hullTouched: false,
-      vx: 6.5 + (Math.random() - 0.5) * 4,
-      vz: -3.5 + (Math.random() - 0.5) * 4,
-      age: 0,
-      phase: Math.random() * Math.PI * 2,
-      container,
-      gfx,
-      lightPool,
-    };
-    this.wishLanterns.push(wl);
-    if (this.wishLanterns.length > 16) {
-      const old = this.wishLanterns.shift();
-      if (old) {
-        old.container.destroy({ children: true });
-        old.lightPool.destroy();
-      }
+    const view: WishLanternView = { id, container, gfx, lightPool };
+    this.wishLanternViews.set(id, view);
+    return view;
+  }
+
+  private disposeWishLanternView(id: number): void {
+    const view = this.wishLanternViews.get(id);
+    if (!view) return;
+    view.container.destroy({ children: true });
+    view.lightPool.destroy();
+    this.wishLanternViews.delete(id);
+  }
+
+  private syncWishLanternViews(): void {
+    const liveIds = new Set<number>();
+    for (const wl of this.sim.wishLanterns.lanterns) liveIds.add(wl.id);
+    for (const id of [...this.wishLanternViews.keys()]) {
+      if (!liveIds.has(id)) this.disposeWishLanternView(id);
     }
-    return wl;
+    for (const wl of this.sim.wishLanterns.lanterns) this.ensureWishLanternView(wl.id);
   }
 
   /**
@@ -845,6 +768,7 @@ export class WorldView {
       if (!this.chunks.has(topo.renderKey)) {
         const ch = this.chunkView.generateChunk(topo, colliders);
         this.chunks.set(topo.renderKey, ch);
+        this.sim.registerChunkGameplay(this.toSimChunkGameplay(ch));
         this.islandsDirty = true;
       }
     }
@@ -867,6 +791,7 @@ export class WorldView {
 
   private unloadChunk(ch: PondChunk, colliders: StaticColliderRegistry): void {
     unloadChunkView(ch, colliders, (db) => this.disposeDriftBottleActor(db));
+    this.sim.unregisterChunkGameplay(ch.key);
   }
 
   public dispose(colliders: StaticColliderRegistry = new NullStaticColliders()): void {
@@ -874,8 +799,24 @@ export class WorldView {
       this.unloadChunk(ch, colliders);
     }
     this.chunks.clear();
+    for (const id of [...this.wishLanternViews.keys()]) this.disposeWishLanternView(id);
     this.sim.activeChunks.clear();
     this.graphicsContextRegistry.destroyAll();
+  }
+
+  private toSimChunkGameplay(ch: PondChunk): SimChunkGameplay {
+    return {
+      key: ch.key,
+      canonKey: ch.canonKey,
+      cx: ch.cx,
+      cz: ch.cz,
+      biomeId: ch.biomeId,
+      lantern: ch.lantern,
+      pier: ch.pier,
+      signatureProp: ch.signatureProp,
+      pads: ch.pads,
+      fish: ch.fish,
+    };
   }
 
   public syncDriftBottleVisual(db: DriftBottleActor): void {
@@ -892,36 +833,30 @@ export class WorldView {
     wz: number,
     boatX: number,
     boatZ: number,
-    cb: WorldCallbacks,
+    cb?: WorldCallbacks,
     hitScale = 1,
   ): boolean {
     const scale = Number.isFinite(hitScale) && hitScale > 0 ? hitScale : 1;
 
     // 0. Nearby drifting wish lantern click -> reclaim back into boat!
-    for (let i = this.wishLanterns.length - 1; i >= 0; i--) {
-      const wl = this.wishLanterns[i];
+    const lanterns = this.sim.wishLanterns.lanterns;
+    for (let i = lanterns.length - 1; i >= 0; i--) {
+      const wl = lanterns[i];
       if (
         Math.hypot(wx - wl.x, wz - wl.z) < 34 * scale &&
         Math.hypot(boatX - wl.x, boatZ - wl.z) < 135
       ) {
-        const lx = wl.x;
-        const lz = wl.z;
-        wl.container.destroy({ children: true });
-        wl.lightPool.destroy();
-        this.wishLanterns.splice(i, 1);
-        cb.onWishLanternReclaim?.(lx, lz);
+        this.disposeWishLanternView(wl.id);
+        this.sim.reclaimWishLantern(wl.id);
         return true;
       }
     }
 
-    for (const ch of this.chunks.values()) {
+    for (const ch of this.sim.chunkGameplay.values()) {
       // 1. Stone lantern click
       const lan = ch.lantern;
       if (Math.hypot(wx - lan.x, wz - lan.z) < 52 * scale) {
-        lan.lit = true;
-        lan.glowBoost = 1.2;
-        this.litSanctuaries.add(lan.id);
-        cb.onLanternLit(lan);
+        this.sim.lightLanternById(lan.id, 1.2);
         return true;
       }
 
@@ -940,7 +875,7 @@ export class WorldView {
       // 3. Swimming fish click -> breach & splash
       for (const f of ch.fish) {
         if (!f.breaching && Math.hypot(wx - f.x, wz - f.z) < 42 * scale) {
-          this.triggerFishBreach(f, cb);
+          this.sim.triggerFishBreach(f);
           return true;
         }
       }
@@ -949,7 +884,7 @@ export class WorldView {
   }
 
   /** Water chime echoes off acoustic Shrines (within 220 * rangeMul) & startles fish into leaping. */
-  public triggerChimeWave(wx: number, wz: number, cb: WorldCallbacks, rangeMul = 1.0): void {
+  public triggerChimeWave(wx: number, wz: number, _cb?: WorldCallbacks, rangeMul = 1.0): void {
     const echoRadius = 220 * rangeMul;
     for (const ch of this.chunks.values()) {
       const lan = ch.lantern;
@@ -962,7 +897,7 @@ export class WorldView {
       for (const f of ch.fish) {
         const fd = Math.hypot(f.x - wx, f.z - wz);
         if (!f.breaching && fd < 280) {
-          this.triggerFishBreach(f, cb);
+          this.sim.triggerFishBreach(f);
         }
       }
     }
@@ -975,7 +910,7 @@ export class WorldView {
       const d = Math.hypot(ch.lantern.x - boatX, ch.lantern.z - boatZ);
       best = Math.max(best, clamp(1 - d / 260, 0, 1));
     }
-    for (const wl of this.wishLanterns) {
+    for (const wl of this.sim.wishLanterns.lanterns) {
       const d = Math.hypot(wl.x - boatX, wl.z - boatZ);
       best = Math.max(best, clamp(1 - d / 190, 0, 0.8));
     }
@@ -993,10 +928,10 @@ export class WorldView {
         if (Math.hypot(f.x - boatX, f.z - boatZ) < 380) count++;
       }
     }
-    return count + this.wishLanterns.length;
+    return count + this.sim.wishLanterns.lanterns.length;
   }
 
-  private collectDriftBottleActor(ch: PondChunk, cb: WorldCallbacks): void {
+  private collectDriftBottleActor(ch: PondChunk): void {
     const db = ch.driftBottle;
     if (!db) return;
     const { id } = db;
@@ -1011,44 +946,26 @@ export class WorldView {
         other.driftBottle = undefined;
       }
     }
-    cb.onBottleCollected?.(id, x, z);
+    this.sim.events.push({ kind: 'bottleCollected', bottleId: id, x, z });
   }
 
-  private triggerFrogLeap(pad: LilyPad, dx: number, dz: number, cb: WorldCallbacks): void {
+  private triggerFrogLeap(pad: SimPadLeapState, dx: number, dz: number, cb?: WorldCallbacks): void {
     const frog = pad.frog;
     if (!frog) return;
-    const len = Math.hypot(dx, dz) || 1;
     const fx = pad.x + pad.ox;
     const fz = pad.z + pad.oz;
-    frog.leaping = true;
-    frog.leapT = 0;
-    frog.startX = fx;
-    frog.startZ = fz;
-    frog.targetX = fx + (dx / len) * 68;
-    frog.targetZ = fz + (dz / len) * 52;
-    cb.onFrogCroak(fx, fz);
-    cb.onFrogLeap(fx, fz);
-  }
-
-  private triggerFishBreach(f: PondFish, cb: WorldCallbacks): void {
-    this.sim.startFishBreach(f);
-    cb.onFishBreach(f.x, f.z);
+    if (this.sim.triggerFrogLeap(pad, dx, dz)) {
+      cb?.onFrogCroak?.(fx, fz);
+    }
   }
 
   /** Advances the world's simulation clock and fires due chime-echo lanterns. Called from the fixed step. */
-  public advanceSimClock(simNowSec: number, cb: WorldCallbacks): void {
+  public advanceSimClock(simNowSec: number): void {
     this.sim.timeSec = simNowSec;
     this.sim.timers.drainDue(simNowSec, ({ chunkKey, lanternId }) => {
       const targetChunk = this.chunks.get(chunkKey);
       if (!targetChunk) return;
-      for (const other of this.chunks.values()) {
-        if (other.lantern.id === lanternId) {
-          other.lantern.lit = true;
-          other.lantern.glowBoost = 1.15;
-        }
-      }
-      this.litSanctuaries.add(lanternId);
-      cb.onLanternLit(targetChunk.lantern);
+      this.sim.lightLanternById(lanternId, 1.15);
     });
   }
 
@@ -1078,7 +995,6 @@ export class WorldView {
     const weather: WeatherMode = options?.weather ?? 'still';
     const timeOfDay: TimeOfDay = options?.timeOfDay ?? 'dusk';
     const showWeatherVanes = options?.showWeatherVanes ?? false;
-    this.lastShowWeatherVanes = showWeatherVanes;
     const mooredPierActive = options?.mooredPierActive ?? false;
     const jadeClarity = clamp(options?.jadeClarity ?? 0, 0, 1);
     const isSlackTide = options?.isSlackTide ?? false;
@@ -1088,12 +1004,7 @@ export class WorldView {
     if (options?.boathouseRestored !== undefined) {
       this.boathouseRestored = options.boathouseRestored;
     }
-    this.activeAwakenedWaters.clear();
-    if (options?.awakenedWaters) {
-      for (const b of options.awakenedWaters) {
-        this.activeAwakenedWaters.add(b);
-      }
-    }
+    this.sim.setWorldInstrumentContext(showWeatherVanes, options?.awakenedWaters ?? []);
 
     const boatSpeed = Math.hypot(boatVx, boatVz);
     const safeZoom = Math.max(0.25, cameraZoom);
@@ -1134,7 +1045,7 @@ export class WorldView {
 
     for (const ch of this.chunks.values()) {
       const isWaterAwakened =
-        this.activeAwakenedWaters.has(ch.biome.id) || this.getWaterAwakeningRatio(ch.biome.id) >= 1;
+        this.sim.awakenedWaters.has(ch.biome.id) || this.getWaterAwakeningRatio(ch.biome.id) >= 1;
       const chunkAwakeRatio = isWaterAwakened ? 1 : this.getWaterAwakeningRatio(ch.biome.id);
       const dormantFactor = clamp(1 - chunkAwakeRatio, 0, 1);
       const floraMute = dormantFactor * 0.24;
@@ -1161,7 +1072,7 @@ export class WorldView {
               czMid + (m === 0 ? -115 : 125) + Math.cos(nowSec * 0.22 + ch.cz + m * 1.7) * 22;
             const nearLitShrine =
               ch.lantern.lit && Math.hypot(mx - ch.lantern.x, mz - ch.lantern.z) < 230;
-            const nearWishLantern = this.wishLanterns.some(
+            const nearWishLantern = this.sim.wishLanterns.lanterns.some(
               (wl) => Math.hypot(mx - wl.x, mz - wl.z) < 165,
             );
             if (nearLitShrine || nearWishLantern) continue;
@@ -1280,8 +1191,8 @@ export class WorldView {
             if (fg.leapT >= fg.leapDur) {
               fg.leaping = false;
               fg.present = false;
-              fg.returnTimer = 8.0 + Math.random() * 5.0;
-              cb.onFrogLeap(fg.targetX, fg.targetZ);
+              fg.returnTimer = 8.0 + this.sim.rng.next() * 5.0;
+              this.sim.events.push({ kind: 'frogLeaped', x: fg.targetX, z: fg.targetZ });
             }
           } else if (!fg.present) {
             fg.returnTimer -= dt;
@@ -1290,11 +1201,11 @@ export class WorldView {
             }
           } else {
             fg.blinkTimer -= dt;
-            if (fg.blinkTimer < -0.14) fg.blinkTimer = 2.4 + Math.random() * 4.5;
+            if (fg.blinkTimer < -0.14) fg.blinkTimer = 2.4 + this.sim.rng.next() * 4.5;
             fg.croakTimer -= dt;
             if (fg.croakTimer <= 0 && d < 360) {
-              cb.onFrogCroak(px, pz);
-              fg.croakTimer = 5.5 + Math.random() * 8;
+              cb.onFrogCroak?.(px, pz);
+              fg.croakTimer = 5.5 + this.sim.rng.next() * 8;
             }
             fg.eatCooldown = Math.max(0, fg.eatCooldown - dt);
             if (fg.tongueActive) {
@@ -1309,15 +1220,15 @@ export class WorldView {
                 const df = ch.dragonflies[di];
                 if (df.state === 'perched_pad' || df.state === 'perched') continue;
                 const dfDist = Math.hypot(df.x - px, df.z - pz);
-                if (dfDist < 68 && df.h < 28 && Math.random() < dt * 0.55) {
+                if (dfDist < 68 && df.h < 28 && this.sim.rng.next() < dt * 0.55) {
                   fg.tongueActive = true;
                   fg.tongueT = 0;
                   fg.tongueTargetX = df.x;
                   fg.tongueTargetZ = df.z;
                   fg.tongueTargetH = df.h;
-                  fg.eatCooldown = 10 + Math.random() * 9;
+                  fg.eatCooldown = 10 + this.sim.rng.next() * 9;
                   ch.dragonflies.splice(di, 1);
-                  cb.onFrogCroak(px, pz);
+                  cb.onFrogCroak?.(px, pz);
                   break;
                 }
               }
@@ -1446,7 +1357,7 @@ export class WorldView {
         if (d < 96) {
           targetBend = (boatX < reed.x ? 1 : -1) * (96 - d) * 0.28;
           if (reed.rustleCooldown <= 0 && Math.hypot(boatVx, boatVz) > 16) {
-            cb.onReedRustle(reed.x, reed.z);
+            cb.onReedRustle?.(reed.x, reed.z);
             reed.rustleCooldown = 1.4;
           }
         } else if (d < 240 && wake.length > 0) {
@@ -1506,30 +1417,12 @@ export class WorldView {
       const isOpeningShrine = !lan.lit && ch.canonicalCx === 0 && ch.canonicalCz === 0;
 
       // Stage 2 Water Bell unlock callback when approaching Lantern Cove's canonical Shrine while unlit
-      if (!this.firstShrineApproached && isOpeningShrine && dLan < 150) {
-        this.firstShrineApproached = true;
-        cb.onApproachedFirstShrine?.(lan.x, lan.z);
+      if (!this.sim.firstShrineApproached && isOpeningShrine && dLan < 150) {
+        this.sim.markFirstShrineApproached(lan.x, lan.z);
       }
 
       // Earned Stillness Shrine act: hold still (<12 u/s) within 145u for 2.5s
-      if (!lan.lit && lan.shrineAct === 'stillness') {
-        if (dLan < 145 && boatSpeed < 12) {
-          lan.stillnessT = Math.min(2.5, lan.stillnessT + dt);
-          if (lan.stillnessT >= 2.5) {
-            for (const other of this.chunks.values()) {
-              if (other.lantern.id === lan.id) {
-                other.lantern.lit = true;
-                other.lantern.glowBoost = 1.15;
-                other.lantern.stillnessT = 2.5;
-              }
-            }
-            this.litSanctuaries.add(lan.id);
-            cb.onLanternLit(lan);
-          }
-        } else {
-          lan.stillnessT = Math.max(0, lan.stillnessT - dt * 0.45);
-        }
-      }
+      this.sim.updateStillnessShrine(lan, dLan, boatSpeed, dt);
 
       // Curated Scarcity: Weather-Vane only exists on the 3 landmark Shrines
       const vaneVisible =
@@ -1751,12 +1644,12 @@ export class WorldView {
           visible: isVisible(f.x, f.z),
         });
         if (fishEvents.breachStarted) {
-          cb.onFishBreach(f.x, f.z);
+          this.sim.events.push({ kind: 'fishBreached', x: f.x, z: f.z });
         }
         if (wasBreaching) {
           if (fishEvents.splash) {
             f.container.visible = false;
-            cb.onFishSplash(f.x, f.z);
+            cb.onFishSplash?.(f.x, f.z);
           } else if (isVisible(f.x, f.z)) {
             f.container.visible = true;
             const iso = worldToIso(f.x, f.z);
@@ -1952,7 +1845,7 @@ export class WorldView {
         if (db.pickupState === 'lifting') {
           db.pickupProgress = Math.min(1, db.pickupProgress + dt / 0.85);
           if (db.pickupProgress >= 1) {
-            this.collectDriftBottleActor(ch, cb);
+            this.collectDriftBottleActor(ch);
             continue;
           }
         }
@@ -2153,7 +2046,7 @@ export class WorldView {
           const gp = db.glintPlay / 1.15;
           if (gp >= 1) {
             db.glintPlay = -1;
-            db.glintTimer = 5.2 + Math.random() * 2.4;
+            db.glintTimer = 5.2 + this.sim.rng.next() * 2.4;
             db.glintGfx.clear();
             if (glintWrap) glintWrap.visible = false;
           } else {
@@ -2235,179 +2128,43 @@ export class WorldView {
       }
     }
 
-    // 3. Floating Paper Wish Lanterns with fluid boat sweep/push & solid collision separation
+    // 3. Floating Paper Wish Lanterns — simulated by WorldSim, rendered as pure views
     const solids = this.getActiveIslands();
-    for (let i = 0; i < this.wishLanterns.length; i++) {
-      const wl = this.wishLanterns[i];
-      wl.age += dt;
+    this.sim.stepWishLanterns({
+      dt,
+      nowSec,
+      boatX,
+      boatZ,
+      boatVx,
+      boatVz,
+      boatFacing,
+      weather,
+      wake,
+      wakeStride: wakeSampleStride,
+      solids,
+    });
+    this.syncWishLanternViews();
 
-      if (wl.orbitTarget) {
-        // Gentle tranquil spiral orbit around offering rock / hollow stump
-        wl.orbitTarget.angle += dt * 0.65;
-        const ox = wl.orbitTarget.x + Math.cos(wl.orbitTarget.angle) * 44;
-        const oz = wl.orbitTarget.z + Math.sin(wl.orbitTarget.angle) * 36;
-        wl.x = lerp(wl.x, ox, Math.min(1, dt * 2.2));
-        wl.z = lerp(wl.z, oz, Math.min(1, dt * 2.2));
-        wl.vx = 0;
-        wl.vz = 0;
-      } else {
-        // Biome water current + gentle directional Breeze drift + decay of boat-imparted sweep velocity
-        const wlCur = getBiomeCurrentAt(wl.x, wl.z, nowSec);
-        const breezeVx = weather === 'breeze' ? 14.5 : 0;
-        const breezeVz = weather === 'breeze' ? -6.5 : 0;
-        const baseVx = 1.8 + breezeVx + wlCur.vx * 0.55 + Math.sin(nowSec * 0.65 + wl.phase) * 2.2;
-        const baseVz = -0.8 + breezeVz + wlCur.vz * 0.55 + Math.cos(nowSec * 0.55 + wl.phase) * 1.8;
-        wl.vx = lerp(wl.vx, baseVx, Math.min(1, dt * 1.4));
-        wl.vz = lerp(wl.vz, baseVz, Math.min(1, dt * 1.4));
-
-        // Boat wake gently nudges nearby wish lanterns
-        if (Math.hypot(boatX - wl.x, boatZ - wl.z) < 220) {
-          for (let wi = 0; wi < wake.length; wi += wakeSampleStride) {
-            const wk = wake[wi];
-            const spread = 10 + wk.age * (24 + wk.speed * 0.22);
-            const wd = Math.hypot(wl.x - wk.x, wl.z - wk.z);
-            if (Math.abs(wd - spread) < 22 && wd > 1) {
-              const push = (1 - wk.age / wk.maxAge) * clamp(wk.speed / 55, 0.2, 1.2) * 26;
-              wl.vx += ((wl.x - wk.x) / wd) * push * dt;
-              wl.vz += ((wl.z - wk.z) / wd) * push * dt;
-              break;
-            }
-          }
-        }
-
-        wl.x += wl.vx * dt;
-        wl.z += wl.vz * dt;
-
-        // Earned Offering Shrine ignition: floating Wish Lantern drifts within 115u
-        for (const ch of this.chunks.values()) {
-          const lan = ch.lantern;
-          if (
-            !lan.lit &&
-            lan.shrineAct === 'offering' &&
-            Math.hypot(wl.x - lan.x, wl.z - lan.z) < 115
-          ) {
-            for (const other of this.chunks.values()) {
-              if (other.lantern.id === lan.id) {
-                other.lantern.lit = true;
-                other.lantern.glowBoost = 1.2;
-              }
-            }
-            this.litSanctuaries.add(lan.id);
-            cb.onLanternLit(lan);
-            this.orbitWishLantern(wl, lan.x, lan.z);
-            break;
-          }
-        }
-
-        // Stamp 10 Finale: check 3 sunken hexagonal plinths around Origin harbor triangle (195, 165)
-        for (const ch of this.chunks.values()) {
-          if (ch.canonicalCx !== 0 || ch.canonicalCz !== 0 || !ch.signatureProp) continue;
-          const basePx = ch.signatureProp.x;
-          const basePz = ch.signatureProp.z;
-          const offsets: readonly [number, number][] = [
-            [0, -48],
-            [-54, 34],
-            [54, 34],
-          ];
-          for (let pi = 0; pi < 3; pi++) {
-            const pIdx = pi as 0 | 1 | 2;
-            const px = basePx + offsets[pi][0];
-            const pz = basePz + offsets[pi][1];
-            if (Math.hypot(wl.x - px, wl.z - pz) < 48) {
-              if (!this.sim.finalePlinthsLit[pIdx] && !this.sim.finalePlinthLitFired[pIdx]) {
-                this.sim.finalePlinthLitFired[pIdx] = true;
-                this.sim.finalePlinthsLit[pIdx] = true;
-                cb.onFinalePlinthLit?.(pIdx, px, pz);
-              }
-              this.orbitWishLantern(wl, px, pz);
-              break;
-            }
-          }
-        }
-
-        // Smooth suction into tranquil orbit when approaching an offering rock or hollow stump
-        for (const ch of this.chunks.values()) {
-          const prop = ch.signatureProp;
-          if (!prop || (prop.type !== 'offering_rock' && prop.type !== 'hollow_stump')) continue;
-          if (Math.hypot(wl.x - prop.x, wl.z - prop.z) < 65) {
-            this.orbitWishLantern(wl, prop.x, prop.z);
-            break;
-          }
-        }
-      }
-
-      // Prevent boat from passing through wish lanterns: smoothly sweep/push them aside
-      if (!wl.orbitTarget) {
-        const bdx = wl.x - boatX;
-        const bdz = wl.z - boatZ;
-        const bDist = Math.hypot(bdx, bdz);
-        const boatMinDist = 42;
-        if (bDist < boatMinDist) {
-          wl.hullTouched = true;
-          const nx = bDist > 0.01 ? bdx / bDist : boatFacing;
-          const nz = bDist > 0.01 ? bdz / bDist : 1;
-          const pen = boatMinDist - bDist;
-          wl.x += nx * pen;
-          wl.z += nz * pen;
-          // Impart smooth sweeping momentum from the hull
-          wl.vx += nx * (36 + pen * 3.5) + boatVx * 0.35;
-          wl.vz += nz * (36 + pen * 3.5) + boatVz * 0.35;
-        }
-      }
-
-      // Slide wish lanterns cleanly around islands & stone lanterns (never overlap!)
-      for (const s of solids) {
-        const sdx = wl.x - s.x;
-        const sdz = wl.z - s.z;
-        const sDist = Math.hypot(sdx, sdz);
-        const sMin = s.r + 12;
-        if (sDist < sMin && sDist > 0.01) {
-          const nx = sdx / sDist;
-          const nz = sdz / sDist;
-          wl.x = s.x + nx * sMin;
-          wl.z = s.z + nz * sMin;
-          const vn = wl.vx * nx + wl.vz * nz;
-          if (vn < 0) {
-            wl.vx -= nx * vn * 1.15;
-            wl.vz -= nz * vn * 1.15;
-          }
-        }
-      }
-
-      // Separate wish lanterns from each other so they never stack
-      for (let j = i + 1; j < this.wishLanterns.length; j++) {
-        const other = this.wishLanterns[j];
-        const odx = other.x - wl.x;
-        const odz = other.z - wl.z;
-        const oDist = Math.hypot(odx, odz);
-        const oMin = 22;
-        if (oDist < oMin && oDist > 0.01) {
-          const nx = odx / oDist;
-          const nz = odz / oDist;
-          const push = (oMin - oDist) * 0.5;
-          wl.x -= nx * push;
-          wl.z -= nz * push;
-          other.x += nx * push;
-          other.z += nz * push;
-        }
-      }
+    for (const wl of this.sim.wishLanterns.lanterns) {
+      const view = this.wishLanternViews.get(wl.id);
+      if (!view) continue;
 
       const iso = worldToIso(wl.x, wl.z);
       const bob = Math.sin(nowSec * 2.2 + wl.phase) * 1.5;
-      wl.container.position.set(iso.x, iso.y + bob);
-      wl.container.zIndex = Math.round(wl.z);
-      wl.lightPool.position.set(iso.x, iso.y - 5);
+      view.container.position.set(iso.x, iso.y + bob);
+      view.container.zIndex = Math.round(wl.z);
+      view.lightPool.position.set(iso.x, iso.y - 5);
       if (isDaylight) {
-        wl.lightPool.scale.set(1.48, 0.96);
-        wl.lightPool.tint = timeOfDay === 'jade' ? 0xfff0b8 : 0xffe6a4;
-        wl.lightPool.alpha = 0.38 + Math.sin(nowSec * 2.6 + wl.phase) * 0.05;
+        view.lightPool.scale.set(1.48, 0.96);
+        view.lightPool.tint = timeOfDay === 'jade' ? 0xfff0b8 : 0xffe6a4;
+        view.lightPool.alpha = 0.38 + Math.sin(nowSec * 2.6 + wl.phase) * 0.05;
       } else {
-        wl.lightPool.scale.set(1.15, 0.75);
-        wl.lightPool.tint = lanHex;
-        wl.lightPool.alpha = 0.34 + Math.sin(nowSec * 2.6 + wl.phase) * 0.04;
+        view.lightPool.scale.set(1.15, 0.75);
+        view.lightPool.tint = lanHex;
+        view.lightPool.alpha = 0.34 + Math.sin(nowSec * 2.6 + wl.phase) * 0.04;
       }
 
-      const g = wl.gfx;
+      const g = view.gfx;
       g.clear();
       drawWishLanternGeometry(g, {
         mode: 'water',
@@ -2430,7 +2187,6 @@ export class WorldView {
       boatVz,
       boatFacing,
       palette,
-      cb,
       motorActive,
     );
   }
@@ -2478,7 +2234,6 @@ export class WorldView {
     boatVz: number,
     boatFacing: number,
     palette: PondPalette,
-    cb: WorldCallbacks,
     motorActive = false,
   ): void {
     const g = this.dragonflyGfx;
@@ -2515,7 +2270,7 @@ export class WorldView {
         });
         anyPerched = result.anyPerched;
         if (result.perchStarted) {
-          cb.onDragonflyPerch();
+          this.sim.events.push({ kind: 'dragonflyPerched' });
         }
 
         if (Math.abs(df.x - boatX) > cullX || Math.abs(df.z - boatZ) > cullZ) continue;
@@ -2677,6 +2432,7 @@ export class WorldView {
         setHeronPuzzleState: (state) => {
           this.sim.setHeronPuzzleState(state);
         },
+        emit: (event) => this.sim.events.push(event),
         triggerFrogLeap: (pad, dx, dz, callbacks) => this.triggerFrogLeap(pad, dx, dz, callbacks),
       },
       prop,

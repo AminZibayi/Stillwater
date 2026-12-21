@@ -13,6 +13,7 @@ import { wakeSampleStride } from '@/render/vfx/wake';
 import { describe, expect, it } from 'vitest';
 import signaturePropViewSrc from '../render/world/signaturePropView.ts?raw';
 import worldViewSrc from '../render/world/worldView.ts?raw';
+import wishLanternSimSrc from '../sim/world/wishLanternSim.ts?raw';
 
 describe('Phase 0 characterization baselines', () => {
   it('pins canonical 16x8 toroidal world dimensions (128 chunks)', () => {
@@ -33,13 +34,15 @@ describe('Phase 0 characterization baselines', () => {
   });
 
   it('pins current wake stride-3 coupling sites before any feel retune', () => {
-    // Intentional pre-retune characterization: world.ts currently iterates dense wake
-    // samples with += 3 across 5 prop-coupling loops. Keep behavior identical during
-    // structural refactoring and update only in a dedicated feel-tuning PR.
-    const combined = `${worldViewSrc}\n${signaturePropViewSrc}`;
+    // Intentional pre-retune characterization: the pond iterates dense wake samples
+    // with += wakeSampleStride across 5 prop-coupling loops. One loop now lives in
+    // WishLanternSim and takes the stride as an injected `wakeStride` argument.
+    const combined = `${worldViewSrc}\n${signaturePropViewSrc}\n${wishLanternSimSrc}`;
     expect(wakeSampleStride).toBe(1);
     const strideMatches =
-      combined.match(/for \(let \w+ = 0; \w+ < wake\.length; \w+ \+= wakeSampleStride\)/g) ?? [];
+      combined.match(
+        /for \(let \w+ = 0; \w+ < wake\.length; \w+ \+= (?:wakeSampleStride|stride)\)/g,
+      ) ?? [];
     expect(strideMatches.length).toBe(5);
   });
 });
