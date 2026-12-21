@@ -1,3 +1,4 @@
+import { clamp, easeInOutCubic, lerp } from '@/core/math';
 import type { CraftType } from '@/core/saveTypes';
 import type RAPIER from '@dimforge/rapier2d-compat';
 
@@ -64,19 +65,6 @@ interface BladeEventCallbacks {
   onLanternTouchWater?: (wx: number, wz: number) => void;
   onLanternReclaimed?: () => void;
   onBottleApproachArrived?: (bottleId: string, side: 'port' | 'starboard') => void;
-}
-
-export function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
-}
-
-export function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-export function easeInOutCubic(t: number): number {
-  const c = clamp(t, 0, 1);
-  return c < 0.5 ? 4 * c * c * c : 1 - (-2 * c + 2) ** 3 / 2;
 }
 
 /** Projects boat-local 3D coordinates (lx forward, ly lateral, lz up) into 2.5D canvas offsets (Y down). */

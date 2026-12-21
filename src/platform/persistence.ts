@@ -9,6 +9,10 @@ export { addUnique };
 
 export const SAVE_STORAGE_KEY = 'stillwater_save_v1';
 export const SAVE_BACKUP_KEY = 'stillwater_save_backup';
+export const SAVE_SHADOW_KEY = 'stillwater_save_shadow';
+
+/** Storages whose primary or backup slot holds a save from a newer build; never write those slots. */
+const futureLockedStorages = new WeakSet<object>();
 
 const SaveEnvelopeSchema = z
   .object({
@@ -36,6 +40,17 @@ function restorePrimaryRaw(storage: Partial<Storage>, raw: string): void {
 }
 
 /** Reads the raw backup save string preserved on a prior parse or version error, if any. */
+function readShadowRecord(storage: Pick<Storage, 'getItem'>): Record<string, unknown> | null {
+  let raw: string | null = null;
+  try {
+    raw = storage.getItem(SAVE_SHADOW_KEY);
+  } catch {
+    return null;
+  }
+  const shadow = raw ? parseSaveRaw(raw) : null;
+  return shadow?.ok ? shadow.record : null;
+}
+
 export function readBackupSaveRaw(storage?: Pick<Storage, 'getItem'>): string | null {
   const targetStorage = resolveStorage(storage);
   if (!targetStorage) return null;
@@ -364,15 +379,23 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
   if (primary.ok) {
     parsed = primary.record;
   } else if (primary.reason === 'future') {
-    // A newer-than-supported save must not be downgraded or overwritten by an older backup.
-    backupRawSave(targetStorage, raw);
-    return defaults;
+    // Newer build owns the primary and backup slots: never write to either.
+    futureLockedStorages.add(targetStorage);
+    const shadow = readShadowRecord(targetStorage);
+    if (!shadow) return defaults;
+    parsed = shadow;
   } else {
     const backupRaw = readBackupSaveRaw(targetStorage);
     const backup = backupRaw ? parseSaveRaw(backupRaw) : null;
     if (backupRaw && backup?.ok) {
       restorePrimaryRaw(targetStorage, backupRaw);
       parsed = backup.record;
+    } else if (backup && !backup.ok && backup.reason === 'future') {
+      // Corrupt primary but the backup is from a newer build: keep it intact.
+      futureLockedStorages.add(targetStorage);
+      const shadow = readShadowRecord(targetStorage);
+      if (!shadow) return defaults;
+      parsed = shadow;
     } else {
       backupRawSave(targetStorage, raw);
       return defaults;
@@ -473,9 +496,13 @@ export function saveState(save: StillwaterSaveV1, storage?: Pick<Storage, 'setIt
 
   try {
     const raw = JSON.stringify(save);
-    targetStorage.setItem(SAVE_STORAGE_KEY, raw);
-    // Mirror the last good snapshot so a later corrupt primary can be recovered on load.
-    backupRawSave(targetStorage, raw);
+    if (futureLockedStorages.has(targetStorage)) {
+      targetStorage.setItem(SAVE_SHADOW_KEY, raw);
+    } else {
+      targetStorage.setItem(SAVE_STORAGE_KEY, raw);
+      // Mirror the last good snapshot so a later corrupt primary can be recovered on load.
+      backupRawSave(targetStorage, raw);
+    }
     return true;
   } catch {
     return false;
@@ -484,11 +511,15 @@ export function saveState(save: StillwaterSaveV1, storage?: Pick<Storage, 'setIt
 
 /**
  * Clears any persisted save entry and returns a fresh Run-1 default save.
+ * When a storage is future-version locked, clears only the shadow slot so a newer build's save is never deleted.
  */
 export function resetSave(storage?: Pick<Storage, 'removeItem'>): StillwaterSaveV1 {
   const targetStorage = resolveStorage(storage);
   if (targetStorage) {
-    for (const key of [SAVE_STORAGE_KEY, SAVE_BACKUP_KEY]) {
+    const keys = futureLockedStorages.has(targetStorage)
+      ? [SAVE_SHADOW_KEY]
+      : [SAVE_STORAGE_KEY, SAVE_BACKUP_KEY, SAVE_SHADOW_KEY];
+    for (const key of keys) {
       try {
         targetStorage.removeItem(key);
       } catch {

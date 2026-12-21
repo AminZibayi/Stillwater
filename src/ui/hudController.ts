@@ -1,24 +1,24 @@
+import type { BiomeId } from '@/content/biomes';
+import { CHIME_TIMBRES } from '@/content/chimeTimbres';
+import type { BottleId } from '@/content/cosmetics';
+import type { RGB, TimeOfDay, WeatherMode } from '@/content/palettes';
+import { m } from '@/platform/i18n';
+import type { StillwaterSaveV1, UnlockedTools } from '@/platform/persistence';
 import gsap from 'gsap';
-import type { BiomeId } from './content/biomes';
-import type { BottleId } from './content/cosmetics';
-import type { RGB, TimeOfDay, WeatherMode } from './content/palettes';
-import { m } from './platform/i18n';
-import type { StillwaterSaveV1, UnlockedTools } from './platform/persistence';
-import { CHIME_TIMBRES } from './sim/missions/missionController';
-import { BottleLetterController } from './ui/controllers/bottleLetterController';
-import { DrawerController } from './ui/controllers/drawerController';
-import { HudControlsController } from './ui/controllers/hudControlsController';
-import { type HudDom, createHudDom, syncHudTopInset } from './ui/controllers/hudDom';
-import { registerHudDrawers } from './ui/controllers/hudDrawerSetup';
-import type { HudRuntime } from './ui/controllers/hudRuntime';
-import { JournalController } from './ui/controllers/journalController';
-import { PopoverController } from './ui/controllers/popoverController';
-import { SettingsHelpController } from './ui/controllers/settingsHelpController';
-import { TelemetryController } from './ui/controllers/telemetryController';
-import { UnlockRitualController } from './ui/controllers/unlockRitualController';
-import { VignetteController } from './ui/controllers/vignetteController';
-import { WardrobeController } from './ui/controllers/wardrobeController';
-import { WhisperController } from './ui/controllers/whisperController';
+import { BottleLetterController } from './controllers/bottleLetterController';
+import { DrawerController } from './controllers/drawerController';
+import { HudControlsController } from './controllers/hudControlsController';
+import { type HudDom, createHudDom, syncHudTopInset } from './controllers/hudDom';
+import { registerHudDrawers } from './controllers/hudDrawerSetup';
+import type { HudRuntime } from './controllers/hudRuntime';
+import { JournalController } from './controllers/journalController';
+import { PopoverController } from './controllers/popoverController';
+import { SettingsHelpController } from './controllers/settingsHelpController';
+import { TelemetryController } from './controllers/telemetryController';
+import { UnlockRitualController } from './controllers/unlockRitualController';
+import { VignetteController } from './controllers/vignetteController';
+import { WardrobeController } from './controllers/wardrobeController';
+import { WhisperController } from './controllers/whisperController';
 import {
   type HudCallbacks,
   type MooringPierStatus,
@@ -26,10 +26,10 @@ import {
   type UnlockRitualPayload,
   type WorldInstrumentStatus,
   createHudState,
-} from './ui/hudTypes';
-import { OverlayManager } from './ui/overlayManager';
+} from './hudTypes';
+import { OverlayManager } from './overlayManager';
 
-export type { PondJournalStats, UnlockRitualPayload } from './ui/hudTypes';
+export type { PondJournalStats, UnlockRitualPayload } from './hudTypes';
 
 /**
  * Thin HUD coordinator: owns overlay/drawer/popover infrastructure, unlock rituals,

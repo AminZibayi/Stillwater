@@ -9,19 +9,11 @@
  * - Supports both `auto` handoff and `tap` handoff (recommended on mobile/Safari to unlock Tone.js audio).
  */
 
+import type { SplashStrings, SplashVariant } from '@/core/splashTypes';
 import './splashScreen.css';
 
-export type SplashVariant = 'lotus' | 'lantern' | 'boat';
 export type SplashPaletteId = 'midnight' | 'dawn' | 'jade' | 'dusk';
 type SplashEntryMode = 'auto' | 'tap';
-
-export interface SplashStrings {
-  title: string;
-  enterCue: string;
-  ready: string;
-  stages: Record<SplashVariant, [string, string, string]>;
-  slowWhispers: string[];
-}
 
 interface SplashOptions {
   /** Base path where lotus.webp, lantern.webp, boat.webp are served (default: relative to vite base) */

@@ -1,5 +1,5 @@
+import type { RGB, WaterShaderParams, WeatherMode } from '@/content/palettes';
 import { Filter, GlProgram, GpuProgram, UniformGroup } from 'pixi.js';
-import type { RGB, WaterShaderParams, WeatherMode } from './content/palettes';
 
 const GL_VERT = `in vec2 aPosition;
 out vec2 vTextureCoord;

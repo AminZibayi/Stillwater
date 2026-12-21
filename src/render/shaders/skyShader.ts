@@ -1,6 +1,6 @@
+import type { RGB, TimeOfDay, WeatherMode } from '@/content/palettes';
+import { HORIZON_CREST } from '@/render/shaders/horizonCurve';
 import { Filter, GlProgram, GpuProgram, UniformGroup } from 'pixi.js';
-import type { RGB, TimeOfDay, WeatherMode } from './content/palettes';
-import { HORIZON_CREST } from './render/shaders/horizonCurve';
 
 const GL_VERT = `in vec2 aPosition;
 out vec2 vTextureCoord;

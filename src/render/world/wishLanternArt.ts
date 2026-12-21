@@ -1,5 +1,5 @@
+import { ISO_SQUASH } from '@/content/palettes';
 import type { Graphics } from 'pixi.js';
-import { ISO_SQUASH } from './content/palettes';
 
 const INK = 0x10161b;
 

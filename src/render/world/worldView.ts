@@ -16,23 +16,24 @@ import {
   rgbToHex,
   worldToIso,
 } from '@/content/palettes';
+import { clamp, lerp } from '@/core/math';
 import { GraphicsContextRegistry } from '@/render/graphicsContextRegistry';
 import { createRadialGlowTexture, getBottleTexture } from '@/render/textures';
 import { wakeSampleStride } from '@/render/vfx/wake';
+import { drawWishLanternGeometry } from '@/render/world/wishLanternArt';
 import {
   type DriftBottlePlacement,
   type NearbySanctuaryInfo,
   type NearbySignaturePropInfo,
   getDriftBottleSpawnPlan,
 } from '@/sim/missions/missionController';
-import { type IslandObstacle, clamp, lerp } from '@/sim/physics/rowingSim';
+import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import {
   BOATHOUSE_LAYOUT,
   type ChunkStreamView,
   resolveChunkTopology,
 } from '@/sim/world/chunkTopology';
 import { WorldSim } from '@/sim/world/worldSim';
-import { drawWishLanternGeometry } from '@/wishLanternArt';
 import type RAPIER from '@dimforge/rapier2d-compat';
 import alea from 'alea';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
@@ -120,7 +121,6 @@ export class WorldView {
   ];
   private activeIslandsCache: IslandObstacle[] = [];
   private islandsDirty = true;
-  private lastNowSec = 0;
 
   private readonly noise2D = createNoise2D(alea('stillwater-pond-v8'));
   private readonly horizonGfx = new Graphics();
@@ -957,7 +957,7 @@ export class WorldView {
       const dist = Math.hypot(lan.x - wx, lan.z - wz);
       if (lan.shrineAct === 'acoustic' && dist < echoRadius) {
         const delaySec = clamp(dist * 1.4, 140, 720) / 1000;
-        this.sim.timers.schedule(this.lastNowSec + delaySec, ch.key, lan.id);
+        this.sim.timers.schedule(this.sim.timeSec + delaySec, ch.key, lan.id);
       }
 
       for (const f of ch.fish) {
@@ -1036,6 +1036,23 @@ export class WorldView {
     cb.onFishBreach(f.x, f.z);
   }
 
+  /** Advances the world's simulation clock and fires due chime-echo lanterns. Called from the fixed step. */
+  public advanceSimClock(simNowSec: number, cb: WorldCallbacks): void {
+    this.sim.timeSec = simNowSec;
+    this.sim.timers.drainDue(simNowSec, ({ chunkKey, lanternId }) => {
+      const targetChunk = this.chunks.get(chunkKey);
+      if (!targetChunk) return;
+      for (const other of this.chunks.values()) {
+        if (other.lantern.id === lanternId) {
+          other.lantern.lit = true;
+          other.lantern.glowBoost = 1.15;
+        }
+      }
+      this.litSanctuaries.add(lanternId);
+      cb.onLanternLit(targetChunk.lantern);
+    });
+  }
+
   public updateAndRender(
     dt: number,
     nowSec: number,
@@ -1059,20 +1076,6 @@ export class WorldView {
     cameraZoom = 1.0,
     options?: WorldFrameOptions,
   ): void {
-    this.lastNowSec = nowSec;
-    this.sim.timeSec = nowSec;
-    this.sim.timers.drainDue(nowSec, ({ chunkKey, lanternId }) => {
-      const targetChunk = this.chunks.get(chunkKey);
-      if (!targetChunk) return;
-      for (const other of this.chunks.values()) {
-        if (other.lantern.id === lanternId) {
-          other.lantern.lit = true;
-          other.lantern.glowBoost = 1.15;
-        }
-      }
-      this.litSanctuaries.add(lanternId);
-      cb.onLanternLit(targetChunk.lantern);
-    });
     const weather: WeatherMode = options?.weather ?? 'still';
     const timeOfDay: TimeOfDay = options?.timeOfDay ?? 'dusk';
     const showWeatherVanes = options?.showWeatherVanes ?? false;

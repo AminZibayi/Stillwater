@@ -1,21 +1,23 @@
-import type { PondAtmosphere } from '@/atmosphere';
 import type { PondAudioEngine } from '@/audio';
-import type { BoatRenderer } from '@/boatRenderer';
 import type { BiomeId } from '@/content/biomes';
 import type { PondPalette, ThemeSpec, TimeOfDay, WeatherMode } from '@/content/palettes';
 import type { DiurnalPace, ScenarioDirector } from '@/content/scenarios';
 import type { InputState } from '@/platform/input';
 import type { StillwaterSaveV1 } from '@/platform/persistence';
+import type { BoatRenderer } from '@/render/boat/boatRenderer';
+import type { SkyCanopyFilter } from '@/render/shaders/skyShader';
+import type { WaterSurfaceFilter } from '@/render/shaders/waterShader';
+import type { PondVfx } from '@/render/vfx/pondVfx';
+import type { PondAtmosphere } from '@/render/world/atmosphere';
+import type { WorldCallbacks } from '@/render/world/worldTypes';
+import type { WorldView } from '@/render/world/worldView';
 import type { DriftBottlePlacement, MissionController } from '@/sim/missions/missionController';
 import type { BoatSimulation } from '@/sim/physics/rowingSim';
-import type { SkyCanopyFilter } from '@/skyShader';
-import type { SplashController } from '@/splashScreen';
-import type { HudController, PondJournalStats } from '@/ui';
-import type { PondVfx } from '@/vfx';
-import type { WaterSurfaceFilter } from '@/waterShader';
-import type { PondWorld, WorldCallbacks } from '@/world';
+import type { HudController, PondJournalStats } from '@/ui/hudController';
+import type { SplashController } from '@/ui/splash/splashScreen';
 import type RAPIER from '@dimforge/rapier2d-compat';
 import type { Application, Container, Sprite } from 'pixi.js';
+import type { BoatPoseInterpolator } from './boatPose';
 import type { PersistenceCoordinator } from './persistenceCoordinator';
 
 export interface BottlePickupState {
@@ -45,8 +47,9 @@ export interface GameContext {
   app: Application;
   splash: SplashController;
   physicsWorld: RAPIER.World;
-  world: PondWorld;
+  world: WorldView;
   boat: BoatSimulation;
+  boatPose: BoatPoseInterpolator;
   boatRenderer: BoatRenderer;
   vfx: PondVfx;
   atmosphere: PondAtmosphere;

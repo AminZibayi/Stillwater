@@ -1,6 +1,4 @@
-import { PondAtmosphere } from '@/atmosphere';
 import { type ChimeTimbre as AudioChimeTimbre, PondAudioEngine } from '@/audio';
-import { BoatRenderer } from '@/boatRenderer';
 import { getBiomeAtWorld, getChunkLanternWorldPos } from '@/content/biomes';
 import {
   JOURNAL_NOTES,
@@ -17,6 +15,7 @@ import {
 } from '@/content/palettes';
 import { type DiurnalPace, ScenarioDirector } from '@/content/scenarios';
 import {
+  applyDocumentLocale,
   getBiomeName,
   getJournalNoteCopy,
   getSplashStrings,
@@ -25,7 +24,14 @@ import {
 } from '@/platform/i18n';
 import { InputState } from '@/platform/input';
 import { addUnique, loadSave, resetSave } from '@/platform/persistence';
+import { BoatRenderer } from '@/render/boat/boatRenderer';
+import { SkyCanopyFilter } from '@/render/shaders/skyShader';
+import { WaterSurfaceFilter } from '@/render/shaders/waterShader';
 import { preloadBottleTextures } from '@/render/textures';
+import { PondVfx } from '@/render/vfx/pondVfx';
+import { PondAtmosphere } from '@/render/world/atmosphere';
+import type { WorldCallbacks } from '@/render/world/worldTypes';
+import { WorldView } from '@/render/world/worldView';
 import {
   MissionController,
   evaluateChimeUnlocks,
@@ -33,15 +39,12 @@ import {
   isFinaleBottleAvailable,
 } from '@/sim/missions/missionController';
 import { BoatSimulation } from '@/sim/physics/rowingSim';
-import { SkyCanopyFilter } from '@/skyShader';
-import { mountSplashScreen } from '@/splashScreen';
-import { HudController, type PondJournalStats } from '@/ui';
-import { PondVfx } from '@/vfx';
-import { WaterSurfaceFilter } from '@/waterShader';
-import { PondWorld, type WorldCallbacks } from '@/world';
+import { HudController, type PondJournalStats } from '@/ui/hudController';
+import { mountSplashScreen } from '@/ui/splash/splashScreen';
 import RAPIER from '@dimforge/rapier2d-compat';
 import { Application } from 'pixi.js';
 import { AudioSystem } from './systems/audioSystem';
+import { BoatPoseInterpolator } from './systems/boatPose';
 import { CameraSystem } from './systems/cameraSystem';
 import { FramePipeline } from './systems/framePipeline';
 import type { GameContext } from './systems/gameContext';
@@ -62,6 +65,7 @@ import { createWorldCallbacks } from './systems/worldCallbacks';
  * layered scene graph and extracted frame systems, then drives them through `FramePipeline`.
  */
 export async function createGameRuntime(): Promise<void> {
+  document.documentElement.dataset.stillwaterState = 'title';
   // Load save synchronously before mounting splash so Run-1 opens in Dusk + Still (or saved mood).
   const save = loadSave();
 
@@ -83,6 +87,7 @@ export async function createGameRuntime(): Promise<void> {
   document.getElementById('bootVeil')?.classList.add('is-gone');
   window.setTimeout(() => document.getElementById('bootVeil')?.remove(), 1450);
 
+  applyDocumentLocale();
   hydrateStaticDom();
   const host = document.getElementById('canvasHost') as HTMLElement;
 
@@ -105,13 +110,14 @@ export async function createGameRuntime(): Promise<void> {
   const physicsWorld = new RAPIER.World({ x: 0, y: 0 });
 
   // Core game systems & persisted journey state
-  const world = new PondWorld();
+  const world = new WorldView();
   world.hydrateSavedState(save.litSanctuaries, save.discoveredChunks, save.boathouseRestored);
   world.hydrateBloomedLotuses(save.bloomedLotusAltars);
   world.setCollectedBottles([...save.bottlesFound, ...save.bottlesCompleted]);
   world.setFinaleBottleUnlocked(isFinaleBottleAvailable(save));
   const boat = new BoatSimulation();
   boat.attachRapierBody(RAPIER, physicsWorld);
+  const boatPose = new BoatPoseInterpolator();
   boat.activeCraft = save.quietLaunchUnlocked ? save.activeCraft : 'skiff';
   const firstShrine = getChunkLanternWorldPos(0, 0);
   if (save.litSanctuaries.length === 0 && !save.tools.waterBell) {
@@ -119,6 +125,7 @@ export async function createGameRuntime(): Promise<void> {
     boat.facing = firstShrine.x >= boat.x ? 1 : -1;
     boat.facingVisual = boat.facing;
   }
+  boatPose.reset(boat);
 
   const boatRenderer = new BoatRenderer();
   boatRenderer.setCosmetics(save.equippedCostume, save.equippedBoatSkin);
@@ -164,6 +171,7 @@ export async function createGameRuntime(): Promise<void> {
     physicsWorld,
     world,
     boat,
+    boatPose,
     boatRenderer,
     vfx,
     atmosphere,
@@ -445,6 +453,7 @@ export async function createGameRuntime(): Promise<void> {
   const enterFromSplash = (): void => {
     if (!ctx.splashActive) return;
     ctx.splashActive = false;
+    document.documentElement.dataset.stillwaterState = 'playing';
     boat.autoDrift = true;
     hud.setAutoDriftActive(true);
     audioSystem.ensureUnlocked();

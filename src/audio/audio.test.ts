@@ -30,7 +30,7 @@ vi.mock('tone', () => ({
   now: vi.fn(() => 0),
 }));
 
-import { PondAudioEngine } from './audio';
+import { PondAudioEngine } from '@/audio';
 
 interface EngineInternals {
   initialized: boolean;

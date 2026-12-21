@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SAVE_BACKUP_KEY,
+  SAVE_SHADOW_KEY,
   SAVE_STORAGE_KEY,
   type StillwaterSaveV1,
   addUnique,
@@ -9,7 +10,7 @@ import {
   readBackupSaveRaw,
   resetSave,
   saveState,
-} from './platform/persistence';
+} from './persistence';
 
 function createMockStorage(initial: Record<string, string> = {}): Storage {
   const store = new Map<string, string>(Object.entries(initial));
@@ -336,13 +337,14 @@ describe('Phase 0 persistence migration & backup recovery', () => {
     expect(storage.getItem(SAVE_BACKUP_KEY)).toBe('{not valid json');
   });
 
-  it('preserves unknown future save versions in SAVE_BACKUP_KEY', () => {
+  it('leaves a future-version primary save untouched and plays on defaults', () => {
     const futureRaw = JSON.stringify({ version: 99, litSanctuaries: ['s_01'] });
     const storage = createMockStorage({ [SAVE_STORAGE_KEY]: futureRaw });
     const loaded = loadSave(storage);
     expect(loaded.version).toBe(1);
     expect(loaded.litSanctuaries).toEqual([]);
-    expect(storage.getItem(SAVE_BACKUP_KEY)).toBe(futureRaw);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(futureRaw);
+    expect(storage.getItem(SAVE_BACKUP_KEY)).toBeNull();
   });
 
   it('migrates legacy version-0 save objects to v1 without data loss', () => {
@@ -430,7 +432,7 @@ describe('Phase 0 persistence migration & backup recovery', () => {
     }
   });
 
-  it('does not overwrite a future-version save with an older valid backup', () => {
+  it('does not overwrite a future-version save or its backup on load', () => {
     const futureRaw = JSON.stringify({ version: 99, litSanctuaries: ['s_future'] });
     const backupRaw = JSON.stringify({ version: 1, litSanctuaries: ['lan:0,0'] });
     const storage = createMockStorage({
@@ -440,7 +442,68 @@ describe('Phase 0 persistence migration & backup recovery', () => {
     const loaded = loadSave(storage);
     expect(loaded.version).toBe(1);
     expect(loaded.litSanctuaries).toEqual([]);
-    expect(storage.getItem(SAVE_BACKUP_KEY)).toBe(futureRaw);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(futureRaw);
+    expect(storage.getItem(SAVE_BACKUP_KEY)).toBe(backupRaw);
+  });
+
+  it('routes autosaves to SAVE_SHADOW_KEY when primary is future-version locked', () => {
+    const futureRaw = JSON.stringify({ version: 99, litSanctuaries: ['s_future'] });
+    const storage = createMockStorage({ [SAVE_STORAGE_KEY]: futureRaw });
+    const loaded = loadSave(storage);
+    loaded.litSanctuaries.push('lan:0,0');
+    expect(saveState(loaded, storage)).toBe(true);
+
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(futureRaw);
+    expect(storage.getItem(SAVE_BACKUP_KEY)).toBeNull();
+    const shadowRaw = storage.getItem(SAVE_SHADOW_KEY);
+    expect(shadowRaw).not.toBeNull();
+    expect(JSON.parse(shadowRaw as string).version).toBe(1);
+
+    const reloaded = loadSave(storage);
+    expect(reloaded.litSanctuaries).toEqual(['lan:0,0']);
+  });
+
+  it('locks and preserves a future-version backup when primary is corrupt', () => {
+    const futureBackup = JSON.stringify({ version: 99, litSanctuaries: ['s_future_bk'] });
+    const storage = createMockStorage({
+      [SAVE_STORAGE_KEY]: '{corrupt',
+      [SAVE_BACKUP_KEY]: futureBackup,
+    });
+    const loaded = loadSave(storage);
+    loaded.litSanctuaries.push('lan:1,0');
+    expect(saveState(loaded, storage)).toBe(true);
+    expect(storage.getItem(SAVE_BACKUP_KEY)).toBe(futureBackup);
+    expect(storage.getItem(SAVE_SHADOW_KEY)).not.toBeNull();
+  });
+
+  it('clears only the shadow slot on resetSave when future-version locked', () => {
+    const futureRaw = JSON.stringify({ version: 99, litSanctuaries: ['s_future'] });
+    const storage = createMockStorage({ [SAVE_STORAGE_KEY]: futureRaw });
+    const loaded = loadSave(storage);
+    saveState(loaded, storage);
+    expect(storage.getItem(SAVE_SHADOW_KEY)).not.toBeNull();
+
+    resetSave(storage);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(futureRaw);
+    expect(storage.getItem(SAVE_SHADOW_KEY)).toBeNull();
+  });
+
+  it('never writes SAVE_SHADOW_KEY for unlocked v1 saves', () => {
+    const storage = createMockStorage();
+    expect(saveState(createDefaultSave(), storage)).toBe(true);
+    expect(storage.getItem(SAVE_SHADOW_KEY)).toBeNull();
+  });
+
+  it('returns false when setItem throws while future-version locked', () => {
+    const futureRaw = JSON.stringify({ version: 99, litSanctuaries: ['s_future'] });
+    const throwingStorage: Pick<Storage, 'getItem' | 'setItem'> = {
+      getItem: (key) => (key === SAVE_STORAGE_KEY ? futureRaw : null),
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    const loaded = loadSave(throwingStorage);
+    expect(saveState(loaded, throwingStorage)).toBe(false);
   });
 
   it('falls back to defaults and preserves corrupt primary when no valid backup exists', () => {

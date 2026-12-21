@@ -36,7 +36,7 @@ module.exports = {
       name: 'sim-is-headless',
       severity: 'error',
       comment: 'src/sim/ must remain 100% Pixi-free, Tone-free, GSAP-free, and UI-free.',
-      from: { path: '^src/sim/' },
+      from: { path: '^src/sim/', pathNot: '\\.test\\.ts$' },
       to: {
         path: [
           '^src/(render|audio|ui|platform|app)/',
@@ -73,6 +73,17 @@ module.exports = {
       severity: 'error',
       from: { path: '^src/ui/' },
       to: { path: ['^src/(render|audio|sim|app)/', '^src/(world|main|vfx|audio)\\.ts$'] },
+    },
+    {
+      name: 'no-root-modules',
+      severity: 'error',
+      comment:
+        'Keep src/ root empty apart from entrypoints and temporary audio.ts (TODO: remove audio.ts exemption in PR 2 Track 2.1).',
+      from: { path: '^src/' },
+      to: {
+        path: '^src/[^/]+\\.(ts|tsx)$',
+        pathNot: '^src/(main\\.ts|audio\\.ts|vite-env\\.d\\.ts|alea\\.d\\.ts)$',
+      },
     },
   ],
   options: {

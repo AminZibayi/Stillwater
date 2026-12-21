@@ -50,7 +50,7 @@ export class FramePipeline {
       this.systems.input(dt);
       this.systems.simulation(dt);
       this.systems.originShift(dt);
-      this.systems.render(dt, 0);
+      this.systems.render(dt, 1);
       this.systems.audio(dt);
       this.systems.hud(dt);
       this.systems.persistence(dt);

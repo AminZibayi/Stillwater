@@ -24,12 +24,14 @@ function createHarness() {
   };
   const clickTarget = { x: 100, z: 200 };
   const hoverWorld = { x: 300, z: 400 };
+  const boatPose = { shift: vi.fn() };
   const vfx = { shiftOrigin: vi.fn() };
   const world = { shiftForWrap: vi.fn() };
   const audio = { shiftOrigin: vi.fn() };
   const camera = { shiftOrigin: vi.fn() };
   const ctx = {
     boat,
+    boatPose,
     bottlePickup,
     clickTarget,
     hoverWorld,
@@ -41,6 +43,7 @@ function createHarness() {
   return {
     system: new OriginShiftSystem(ctx, camera as unknown as CameraSystem),
     boat,
+    boatPose,
     bottlePickup,
     clickTarget,
     hoverWorld,
@@ -61,6 +64,7 @@ describe('src/app/systems/OriginShiftSystem', () => {
 
     expect(harness.boat.x).toBe(-WORLD_HALF_X);
     expect(harness.boat.body.setTranslation).toHaveBeenCalledWith({ x: -WORLD_HALF_X, y: 0 }, true);
+    expect(harness.boatPose.shift).toHaveBeenCalledWith(-WORLD_SIZE_X, 0);
     expect(harness.bottlePickup.x).toBe(120 - WORLD_SIZE_X);
     expect(harness.bottlePickup.z).toBe(40);
     expect(harness.clickTarget).toEqual({ x: 100 - WORLD_SIZE_X, z: 200 });
@@ -79,6 +83,7 @@ describe('src/app/systems/OriginShiftSystem', () => {
     harness.system.update();
 
     expect(harness.boat.z).toBe(-WORLD_HALF_Z);
+    expect(harness.boatPose.shift).toHaveBeenCalledWith(0, -WORLD_SIZE_Z);
     expect(harness.bottlePickup.x).toBe(120);
     expect(harness.bottlePickup.z).toBe(40 - WORLD_SIZE_Z);
     expect(harness.camera.shiftOrigin).toHaveBeenCalledWith(0, -WORLD_SIZE_Z);

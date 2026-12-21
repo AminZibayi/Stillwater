@@ -1,7 +1,14 @@
 {
   "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
   "files": {
-    "ignore": ["generated/**", "project.inlang/cache/**", "dist/**"]
+    "ignore": [
+      "generated/**",
+      "project.inlang/cache/**",
+      "dist/**",
+      "coverage/**",
+      "playwright-report/**",
+      "test-results/**"
+    ]
   },
   "organizeImports": {
     "enabled": true

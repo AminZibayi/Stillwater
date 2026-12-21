@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="public/brand/stillwater-logo-dark.png" alt="Stillwater — a glowing paper lantern on still water" width="560" />
+  <img src="public/brand/stillwater-logo-dark.png" alt="Stillwater - a glowing paper lantern on still water" width="560" />
 </p>
 
 # Stillwater (PixiJS v8 + TypeScript)
 
-A quiet, illustrated 2.5D open-world ambient rowing game with a real-time 3D HRTF spatial soundscape, built with **PixiJS v8**, **Rapier2D**, **Tone.js**, **GSAP**, and modern TypeScript tooling (**Vite 6**, **Biome**, **Vitest**).
+A quiet, illustrated 2.5D open-world ambient rowing game with a real-time 3D HRTF spatial soundscape, built with **PixiJS v8**, **Rapier2D**, **Tone.js**, **GSAP**, and TypeScript tooling (**Vite 6**, **Biome**, **Vitest**).
 
 ## Quick Start
 
@@ -24,11 +24,29 @@ The dev server is pinned to `http://127.0.0.1:5173`.
 | `pnpm dev` | Start the Vite hot-reload dev server |
 | `pnpm build` | Compile i18n, typecheck, and build the production bundle to `dist/` |
 | `pnpm preview` | Preview the production build locally |
-| `pnpm test` | Compile i18n and run the Vitest unit tests |
-| `pnpm typecheck` | Compile i18n and run the strict TypeScript check |
 | `pnpm lint` | Run Biome lint and format checks |
 | `pnpm format` | Auto-format the codebase with Biome |
-| `pnpm i18n:compile` | Regenerate Paraglide messages from `messages/en.json` |
+| `pnpm typecheck` | Compile i18n and run the strict TypeScript check |
+| `pnpm test` | Compile i18n and run the Vitest unit tests |
+| `pnpm test:coverage` | Run Vitest with V8 coverage and enforce per-layer coverage floors |
+| `pnpm e2e` | Build-independent Playwright smoke and RTL checks against `dist/` via `serve:dist` |
+| `pnpm e2e:visual` | Run the manual Playwright visual baseline spec |
+| `pnpm serve:dist` | Serve `dist/` under `/stillwater/` on `127.0.0.1:4173` |
+| `pnpm i18n:compile` | Regenerate Paraglide messages from `messages/*.json` |
+| `pnpm i18n:check` | Verify every message catalog matches `en.json` keys and `{placeholders}` |
+| `pnpm arch:check` | Enforce layered architecture boundaries with dependency-cruiser |
+| `pnpm deadcode` | Check for unused exports, files, and dependencies with Knip |
+| `pnpm smoke:subpath` | Verify the built `dist/` loads all assets under the `/stillwater/` subpath |
+| `pnpm verify:all` | Run lint, typecheck, i18n check, architecture check, tests, and build |
+
+## Environment Variables
+
+Optional build-time settings (see `.env.example`):
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_SITE_URL` | Absolute `http(s)` public origin used to build `og:image` and `twitter:image` URLs in `index.html`. When unset or invalid, social image meta tags are omitted so deployments never emit relative scraper URLs. |
+| `SOURCEMAP` | Set to `1` to emit production `.map` files. Source maps are disabled by default. |
 
 ## Brand & Web Metadata
 
@@ -37,41 +55,42 @@ The brand web pack is installed in `public/`, so every file ships with the produ
 | Asset | Purpose |
 | --- | --- |
 | `favicon.ico`, `favicon-16x16.png`, `favicon-32x32.png`, `favicon-48x48.png` | Browser favicons |
-| `apple-touch-icon.png` | iOS home-screen icon (180×180) |
+| `apple-touch-icon.png` | iOS home-screen icon (180x180) |
 | `icon-192.png`, `icon-512.png`, `icon-512-maskable.png` | PWA and Android install icons |
 | `site.webmanifest` | Installable web app manifest (standalone display, `#19232c` theme) |
-| `og-image.png` | 1200×630 Open Graph and Twitter preview |
+| `og-image.png` | 1200x630 Open Graph and Twitter preview |
 | `brand/stillwater-logo-dark.png`, `brand/stillwater-logo-transparent.png` | Wordmark lockups for docs, press, and store pages |
 
-`index.html` wires the favicons, manifest, theme colour, Open Graph, and Twitter card tags. Social scrapers require an absolute `og:image` URL; the current value is root-relative (`/og-image.png`), so point it at the production origin once a canonical domain is available.
+`index.html` wires favicons, the manifest, theme colour, Open Graph, and Twitter card tags. Set `VITE_SITE_URL` at build time to publish an absolute preview image URL.
 
 ## Architecture
 
-- `src/main.ts` — PixiJS v8 Application, Rapier2D initialization, and main game loop
+Code lives under `src/` in enforced layers. The `src/` root holds only entrypoints (`main.ts`, `styles.css`, ambient type declarations) and the temporary `audio.ts` exemption until its PR 2 decomposition:
 
-- `src/theme.ts` — 4 Time-of-Day palettes (Midnight, Dawn, Dusk, Jade) & `worldToIso` (ISO_SQUASH = 0.58)
+- `src/core/` — pure math, 16×8 torus helpers, deterministic RNG, origin-shift registry, save types, splash types
+- `src/content/` — biomes, palettes, cosmetics, chime timbres, scenarios, sanctuary chart data
+- `src/sim/` — headless, 100% Pixi-free simulation: rowing physics, missions, chunk topology, world sim, timer queue
+- `src/render/` — PixiJS v8 views, shaders (`shaders/`), boat/world/VFX rendering, `GraphicsContextRegistry`
+- `src/audio/` — `ParamRampGuard` and spatial Tone.js audio systems
+- `src/ui/` — HUD controller (`hudController.ts`), splash screen, drawers, popovers, journal, overlays, styles
+- `src/platform/` — persistence, input, i18n, asset URL helpers
+- `src/app/` — runtime composition and ordered frame systems (`FramePipeline`, `FixedStepLoop`)
+- `src/integration/` — cross-layer characterization and shader contract tests
 
-- `src/rowing.ts` — 5-stage 3D rowing kinematics, fixed gunwale oarlock pivot, 2-bone IK solver, Rapier2D impulse propulsion, exponential drag, asymmetrical yaw + keel tracking, and hull roll/pitch/heave
+`pnpm arch:check` blocks forbidden cross-layer imports, including PixiJS/UI dependencies inside `sim` and `core`, and rejects new modules at the `src/` root.
 
-- `src/boatRenderer.ts` — PixiJS v8 Graphics strict Z=0..5 welded manifold hull, thick gunwale rim, inner bench, oarlock sockets, anatomical doodle rower occluded by outer rim, submerged blade silhouette, and waterline meniscus
+## Internationalization & Persian RTL
 
-- `src/world.ts` — Deterministic chunk streaming (simplex-noise + alea), Rapier2D static island colliders, wake-reactive lily pads & cattails, beckoning GlowFilter lanterns, breaching fish, and dragonflies
+English copy lives in `messages/en.json` and is compiled by Paraglide into `generated/paraglide/` (generated, not committed). `pnpm dev`, `pnpm build`, and `pnpm test` regenerate it automatically.
 
-- `src/vfx.ts` — Expanding V-shaped stern wake, concentric blade entry/exit ripples, gravity-arced droplets with impact rings, and ambient fireflies & soft rain
+Persian (`fa`) is on the localization roadmap. Do **not** machine-generate `messages/fa.json`. To add Persian copy:
 
-- `src/audio.ts` — Tone.js 3D HRTF spatial audio engine (Tone.Panner3D, Tone.Reverb, procedural synths & pink-noise water)
+1. Author a complete `messages/fa.json` with the same keys and `{placeholder}` names as `messages/en.json`.
+2. Add `"fa"` to `locales` in `project.inlang/settings.json`.
+3. Run `pnpm i18n:check`, `pnpm i18n:compile`, `pnpm test`, and `pnpm e2e`.
 
-- `src/ui.ts` — GSAP-animated minimal illustrated HUD (unboxed serif title/area, compact circular top-right icon controls, click-to-expand nautical compass, ephemeral first-play hint, Help/Atmosphere popovers, Zen mode)
-
-- `src/i18n.ts` — Paraglide message accessors and static DOM hydration for titles, labels, tooltips, and ARIA text
-
-- `src/textures.ts` — Canvas2D radial-gradient textures for lantern glows, mist, and other soft light
-
-
-## Internationalization
-
-English copy lives in `messages/en.json` and is compiled by Paraglide into `src/paraglide/` (generated, not committed). `pnpm dev`, `pnpm build`, and `pnpm test` regenerate it automatically; run `pnpm i18n:compile` when you only need fresh message accessors.
+At boot `applyDocumentLocale()` synchronizes `<html lang>` and `<html dir>` with the active Paraglide locale; `fa`, `ar`, `he`, and `ur` switch the document to `dir="rtl"`.
 
 ## Deployment
 
-`render.yaml` defines a Render static site that builds with `pnpm install --frozen-lockfile && pnpm build` and publishes `dist/`. Pull-request previews are enabled, and hashed assets under `/assets/*` are cached immutably.
+`render.yaml` defines a Render static site that builds with `pnpm install --frozen-lockfile && pnpm build` and publishes `dist/`. Pull-request previews are enabled, and hashed assets under `/assets/*` are cached immutably. Set `VITE_SITE_URL` to the canonical site origin for social previews.

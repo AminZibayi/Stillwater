@@ -13,6 +13,7 @@ import {
   wrapChunkX,
   wrapChunkZ,
 } from '@/content/biomes';
+import { CHIME_TIMBRES, type ChimeTimbreId } from '@/content/chimeTimbres';
 import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
 import { CHUNK_SIZE, type TimeOfDay, type WeatherMode } from '@/content/palettes';
 import { addUnique } from '@/core/math';
@@ -25,36 +26,6 @@ export type RitualId =
   | 'lotus_awakening'
   | 'silent_oar'
   | 'stillness_encounter';
-
-export type ChimeTimbreId = 'default_bell' | 'bamboo_chime' | 'singing_bowl' | 'warm_kalimba';
-
-interface ChimeTimbre {
-  id: ChimeTimbreId;
-  requiredStamps: number;
-}
-
-export const CHIME_TIMBRES: readonly ChimeTimbre[] = [
-  {
-    id: 'default_bell',
-    requiredStamps: 0,
-  },
-  {
-    id: 'bamboo_chime',
-    requiredStamps: 3,
-  },
-  {
-    id: 'singing_bowl',
-    requiredStamps: 6,
-  },
-  {
-    id: 'warm_kalimba',
-    requiredStamps: 10,
-  },
-];
-
-export function getChimeTimbre(id: string): ChimeTimbre {
-  return CHIME_TIMBRES.find((timbre) => timbre.id === id) ?? CHIME_TIMBRES[0];
-}
 
 /**
  * Evaluates which chime timbres should be unlocked based on collected Keepsake Stamps

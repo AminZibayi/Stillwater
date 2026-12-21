@@ -22,6 +22,14 @@ export class SimulationSystem {
   private prevHeading: number;
   private prevHeronFlushed = false;
   private readonly passedBoardwalkSpans = new Set<number>();
+  private readonly wishLanternScratch: Array<{
+    id: string;
+    x: number;
+    z: number;
+    releasedX: number | undefined;
+    releasedZ: number | undefined;
+    hullTouched: boolean | undefined;
+  }> = [];
 
   constructor(
     private readonly ctx: GameContext,
@@ -50,6 +58,8 @@ export class SimulationSystem {
     } = ctx;
 
     ctx.simElapsed += dt;
+    ctx.boatPose.capture(boat);
+    world.advanceSimClock(ctx.simElapsed, ctx.worldCallbacks);
     ctx.bumpCooldown = Math.max(0, ctx.bumpCooldown - dt);
 
     if (ctx.bottlePickup) {
@@ -349,14 +359,7 @@ export class SimulationSystem {
         totalFrogsLeaped: journal.frogsLeaped,
         nearbyProps,
         signatureProp: nearbyProps[0] ?? null,
-        wishLanterns: world.wishLanterns.map((l) => ({
-          id: String(l.id),
-          x: l.x,
-          z: l.z,
-          releasedX: l.releasedX,
-          releasedZ: l.releasedZ,
-          hullTouched: l.hullTouched,
-        })),
+        wishLanterns: this.fillWishLanternScratch(world.wishLanterns),
         targetLilyCluster,
       },
       dt,
@@ -375,5 +378,40 @@ export class SimulationSystem {
     if (ctx.weather === 'rain') {
       save.stats.rainRowingSec += dt;
     }
+  }
+
+  private fillWishLanternScratch(
+    lanterns: readonly {
+      id: number;
+      x: number;
+      z: number;
+      releasedX?: number;
+      releasedZ?: number;
+      hullTouched?: boolean;
+    }[],
+  ) {
+    this.wishLanternScratch.length = lanterns.length;
+    for (let i = 0; i < lanterns.length; i++) {
+      const l = lanterns[i];
+      let slot = this.wishLanternScratch[i];
+      if (!slot) {
+        slot = {
+          id: '',
+          x: 0,
+          z: 0,
+          releasedX: undefined,
+          releasedZ: undefined,
+          hullTouched: undefined,
+        };
+        this.wishLanternScratch[i] = slot;
+      }
+      slot.id = String(l.id);
+      slot.x = l.x;
+      slot.z = l.z;
+      slot.releasedX = l.releasedX;
+      slot.releasedZ = l.releasedZ;
+      slot.hullTouched = l.hullTouched;
+    }
+    return this.wishLanternScratch;
   }
 }

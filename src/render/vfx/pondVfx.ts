@@ -1,4 +1,3 @@
-import { Container, Graphics, type Texture } from 'pixi.js';
 import {
   ISO_SQUASH,
   type PondPalette,
@@ -6,17 +5,18 @@ import {
   type WeatherMode,
   rgbToHex,
   worldToIso,
-} from './content/palettes';
-import { createRadialGlowTexture } from './render/textures';
-import { SILENT_OAR_SILVER, lerpHexColor } from './render/vfx/color';
-import { EddySystem } from './render/vfx/eddies';
-import { type FireflyAnchor, FireflySystem } from './render/vfx/fireflies';
-import { LanternGlowSystem } from './render/vfx/lanternGlow';
-import { RippleSystem, type SoftWaterRingOptions } from './render/vfx/ripples';
-import { StampReflectionSystem } from './render/vfx/stampReflection';
-import { type WakeSample, WakeSystem } from './render/vfx/wake';
-import { WeatherSystem } from './render/vfx/weather';
-import { clamp } from './sim/physics/rowingSim';
+} from '@/content/palettes';
+import { clamp } from '@/core/math';
+import { createRadialGlowTexture } from '@/render/textures';
+import { SILENT_OAR_SILVER, lerpHexColor } from '@/render/vfx/color';
+import { EddySystem } from '@/render/vfx/eddies';
+import { type FireflyAnchor, FireflySystem } from '@/render/vfx/fireflies';
+import { LanternGlowSystem } from '@/render/vfx/lanternGlow';
+import { RippleSystem, type SoftWaterRingOptions } from '@/render/vfx/ripples';
+import { StampReflectionSystem } from '@/render/vfx/stampReflection';
+import { type WakeSample, WakeSystem } from '@/render/vfx/wake';
+import { WeatherSystem } from '@/render/vfx/weather';
+import { Container, Graphics, type Texture } from 'pixi.js';
 
 /**
  * Quiet, editorial fluid VFX engine orchestrating the modular render/vfx systems:

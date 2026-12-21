@@ -1,4 +1,4 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["scripts/subpath-smoke.mjs"]
+  "entry": ["scripts/check-message-keys.mjs", "scripts/serve-dist.mjs", "scripts/subpath-smoke.mjs"]
 }

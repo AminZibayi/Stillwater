@@ -26,18 +26,17 @@ import {
   hasFixedWeatherVane,
   hasOutpostPier,
   hasPierSundial,
-} from './content/biomes';
-import { CHUNK_SIZE, ISO_SQUASH, THEMES } from './content/palettes';
+} from '@/content/biomes';
+import { CHUNK_SIZE, ISO_SQUASH, THEMES } from '@/content/palettes';
 import {
   BOATHOUSE_LAYOUT,
-  PondWorld,
   SIGNATURE_PROP_PHYSICS,
-  computeBottleHeave,
   computeChunkCoverage,
   computeChunkStreamWindow,
-  resolveBottleVisualVariant,
   resolveChunkTopology,
-} from './world';
+} from '@/sim/world/chunkTopology';
+import { computeBottleHeave, resolveBottleVisualVariant } from './proceduralArt';
+import { WorldView } from './worldView';
 
 const BOAT_RADIUS = 34;
 
@@ -122,13 +121,13 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
     expect(eastSig.x - WORLD_SIZE_X).toBeCloseTo(westSig.x, 4);
     expect(eastSig.z).toBeCloseTo(westSig.z, 4);
 
-    const world = new PondWorld();
+    const world = new WorldView();
     const cluster = world.getSunCairnClusterPos(0, 0);
     expect(Math.hypot(cluster.x - originSig.x, cluster.z - originSig.z)).toBeCloseTo(210, 3);
   });
 
   it('computes Water awakening ratio and earned Shrine acts cleanly', () => {
-    const world = new PondWorld();
+    const world = new WorldView();
     // Run-1 starts with 0 lit Shrines; lantern_cove threshold is 2
     expect(world.getWaterAwakeningRatio('lantern_cove')).toBe(0);
     expect(world.getWaterAwakeningRatio('whispering_reeds')).toBe(0);
@@ -279,6 +278,78 @@ describe('Drift-Bottle Visual Mood & Harmonic Buoyancy Contracts', () => {
   });
 });
 
+describe('WorldView Simulation-Clock Chime Echoes', () => {
+  const callbacks = {
+    onLanternLit: vi.fn(),
+    onFrogLeap: () => {},
+    onFrogCroak: () => {},
+    onFishBreach: () => {},
+    onFishSplash: () => {},
+    onReedRustle: () => {},
+    onDragonflyPerch: () => {},
+  };
+
+  it('fires due chime-echo lanterns from advanceSimClock, not render time', () => {
+    let acousticChunk: { cx: number; cz: number } | null = null;
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z && !acousticChunk; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        if (getBiomeShrineAct(getBiomeAt(cx, cz).id) === 'acoustic') {
+          acousticChunk = { cx, cz };
+          break;
+        }
+      }
+    }
+    expect(acousticChunk).not.toBeNull();
+    if (!acousticChunk) return;
+
+    const world = new WorldView();
+    const wx = (acousticChunk.cx + 0.5) * CHUNK_SIZE;
+    const wz = (acousticChunk.cz + 0.5) * CHUNK_SIZE;
+    world.ensureChunks(wx, wz, null, null, () => {});
+    const chunk = world.chunks.get(`${acousticChunk.cx},${acousticChunk.cz}`);
+    expect(chunk?.lantern.shrineAct).toBe('acoustic');
+    if (!chunk) return;
+
+    callbacks.onLanternLit.mockClear();
+    world.advanceSimClock(10, callbacks);
+    world.triggerChimeWave(chunk.lantern.x, chunk.lantern.z, callbacks);
+
+    // Rendering far in the future must not drain simulation timers ahead of the fixed step.
+    world.updateAndRender(
+      0.016,
+      30.0,
+      chunk.lantern.x,
+      chunk.lantern.z,
+      0,
+      0,
+      1,
+      chunk.lantern.x,
+      chunk.lantern.z,
+      1280,
+      720,
+      null,
+      [],
+      THEMES.dawn,
+      callbacks,
+      1.0,
+      1.0,
+      1.0,
+      false,
+      1.0,
+      { weather: 'mist', timeOfDay: 'dawn' },
+    );
+    expect(chunk.lantern.lit).toBe(false);
+    expect(callbacks.onLanternLit).not.toHaveBeenCalled();
+
+    world.advanceSimClock(10.1, callbacks);
+    expect(chunk.lantern.lit).toBe(false);
+
+    world.advanceSimClock(10.2, callbacks);
+    expect(chunk.lantern.lit).toBe(true);
+    expect(callbacks.onLanternLit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon', () => {
   const noopCallbacks = {
     onLanternLit: () => {},
@@ -291,7 +362,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
   };
 
   it('returns up to 48 nearby world-space firefly anchors within 900u including lit shrines, reeds, banks, and willows', () => {
-    const world = new PondWorld();
+    const world = new WorldView();
     world.ensureChunks(0, 0, null, null, () => {});
 
     const unlitAnchors = world.getFireflyAnchors(0, 0);
@@ -349,7 +420,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
 
     // 1. Outpost Pier WITH sundial exposes sundial instrument; pier WITHOUT sundial does not
     if (sundialChunk && plainPierChunk) {
-      const world = new PondWorld();
+      const world = new WorldView();
       const sx = (sundialChunk.cx + 0.5) * CHUNK_SIZE;
       const sz = (sundialChunk.cz + 0.5) * CHUNK_SIZE;
       world.ensureChunks(sx, sz, null, null, () => {});
@@ -375,7 +446,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
 
     // 2. Landmark Shrine Weather-Vane is gated by hasFixedWeatherVane && (showWeatherVanes || isWaterAwakened)
     if (vaneChunk) {
-      const world = new PondWorld();
+      const world = new WorldView();
       const vx = (vaneChunk.cx + 0.5) * CHUNK_SIZE;
       const vz = (vaneChunk.cz + 0.5) * CHUNK_SIZE;
       world.ensureChunks(vx, vz, null, null, () => {});
@@ -481,7 +552,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
   });
 
   it('pulses the unlit opening shrine light pool even at distance', () => {
-    const world = new PondWorld();
+    const world = new WorldView();
     world.ensureChunks(0, 0, null, null, () => {});
     world.spawnWishLantern(40, 40);
 

@@ -5,6 +5,11 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# Test artifacts & coverage
+playwright-report/
+test-results/
+coverage/
+
 # Paraglide generated output
 generated/paraglide/
 project.inlang/cache/
@@ -13,6 +18,7 @@ project.inlang/cache/
 *.log
 .env
 .env.*
+!.env.example
 
 # Editor / OS
 .DS_Store

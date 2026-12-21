@@ -1,6 +1,7 @@
+import { TIME_ORDER, blendTheme, getThemeSpec, isoToWorld, worldToIso } from '@/content/palettes';
+import { easeInOutCubic } from '@/core/math';
 import alea from 'alea';
 import { describe, expect, it } from 'vitest';
-import { TIME_ORDER, blendTheme, getThemeSpec, isoToWorld, worldToIso } from './content/palettes';
 import {
   BOTTLE_APPROACH_SIDE_OFFSET,
   BoatSimulation,
@@ -8,11 +9,10 @@ import {
   applyIslandAvoidance,
   computeBottleApproachTarget,
   computeSteerVector,
-  easeInOutCubic,
   projBoat3D,
   projectTargetOutOfIslands,
   solveTwoBoneIK,
-} from './sim/physics/rowingSim';
+} from './rowingSim';
 
 const noopCallbacks = {
   onCatch: () => {},

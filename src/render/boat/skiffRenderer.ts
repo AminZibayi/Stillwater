@@ -1,10 +1,9 @@
 import type { BoatSkin, RowerCostume } from '@/content/cosmetics';
 import { type PondPalette, rgbToHex } from '@/content/palettes';
+import { clamp, lerp } from '@/core/math';
 import {
   type BoatSimulation,
   type PaddleRig3D,
-  clamp,
-  lerp,
   projBoat3D,
   solveTwoBoneIK,
 } from '@/sim/physics/rowingSim';

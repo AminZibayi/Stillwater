@@ -1,9 +1,11 @@
+import { BIOME_LIST } from '@/content/biomes';
+import { CHIME_TIMBRES } from '@/content/chimeTimbres';
+import { BOAT_SKINS, COSTUMES, DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES } from '@/content/cosmetics';
+import { BIOME_MOMENTS, GLOBAL_PHENOMENA } from '@/content/scenarios';
+import type { RitualId } from '@/sim/missions/missionController';
 import { describe, expect, it } from 'vitest';
-import indexHtml from '../index.html?raw';
-import rawMessages from '../messages/en.json?raw';
-import { BIOME_LIST } from './content/biomes';
-import { BOAT_SKINS, COSTUMES, DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES } from './content/cosmetics';
-import { BIOME_MOMENTS, GLOBAL_PHENOMENA } from './content/scenarios';
+import indexHtml from '../../index.html?raw';
+import rawMessages from '../../messages/en.json?raw';
 import {
   STATIC_MESSAGES,
   formatNumber,
@@ -17,9 +19,8 @@ import {
   getRitualTitle,
   getScenarioName,
   getSplashStrings,
-} from './platform/i18n';
-import { SAVE_STORAGE_KEY, createDefaultSave, loadSave } from './platform/persistence';
-import { CHIME_TIMBRES, type RitualId } from './sim/missions/missionController';
+} from './i18n';
+import { SAVE_STORAGE_KEY, createDefaultSave, loadSave } from './persistence';
 
 describe('i18n facade', () => {
   it('resolves every catalog ID to non-empty localized copy', () => {

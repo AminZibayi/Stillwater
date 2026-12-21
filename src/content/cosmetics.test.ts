@@ -1,3 +1,4 @@
+import { createDefaultSave } from '@/platform/persistence';
 import { describe, expect, it } from 'vitest';
 import {
   ARC_BOTTLE_IDS,
@@ -12,8 +13,7 @@ import {
   evaluateQuietLaunchUnlock,
   getBoatSkin,
   getCostume,
-} from './content/cosmetics';
-import { createDefaultSave } from './platform/persistence';
+} from './cosmetics';
 
 describe('Cosmetics, Journal Notes & Drift-Bottle Catalog', () => {
   it('defines exactly 7 costumes, 7 boat skins, 16 journal notes, 10 drift bottles, and 5 pond arts', () => {

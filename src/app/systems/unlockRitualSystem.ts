@@ -1,5 +1,5 @@
 import { rgbToHex, worldToIso } from '@/content/palettes';
-import type { UnlockRitualPayload } from '@/ui';
+import type { UnlockRitualPayload } from '@/ui/hudController';
 import type { CameraSystem } from './cameraSystem';
 import type { GameContext } from './gameContext';
 

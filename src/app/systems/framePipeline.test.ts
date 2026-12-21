@@ -67,6 +67,7 @@ describe('src/app/systems/FramePipeline', () => {
 
     const res = pipeline.tick(1 / 60);
     expect(res).toEqual({ steps: 1, alpha: 0 });
+    expect(systems.render).toHaveBeenCalledWith(1 / 60, 1);
     expect(order).toEqual(FRAME_SYSTEM_ORDER);
   });
 
