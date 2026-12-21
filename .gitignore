@@ -5,6 +5,11 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# Test artifacts & coverage
+playwright-report/
+test-results/
+coverage/
+
 # Paraglide generated output
 generated/paraglide/
 project.inlang/cache/

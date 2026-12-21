@@ -1,0 +1,47 @@
+import { defineConfig, devices } from '@playwright/test';
+
+const isVisualRun =
+  process.env.PW_VISUAL === '1' ||
+  process.argv.some((arg) => arg.replace(/\\/g, '/').endsWith('visual.spec.ts'));
+
+export default defineConfig({
+  testDir: './e2e',
+  testIgnore: isVisualRun ? [] : ['**/visual.spec.ts'],
+  fullyParallel: false,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  workers: 1,
+  timeout: 180_000,
+  expect: {
+    timeout: 15_000,
+  },
+  reporter: [['list']],
+  use: {
+    baseURL: 'http://127.0.0.1:4173/stillwater/',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+    viewport: { width: 1280, height: 720 },
+  },
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        ...devices['Desktop Chrome'],
+        launchOptions: {
+          args: [
+            '--use-gl=angle',
+            '--use-angle=swiftshader',
+            '--enable-unsafe-swiftshader',
+            '--ignore-gpu-blocklist',
+          ],
+        },
+      },
+    },
+  ],
+  webServer: {
+    command: 'pnpm serve:dist',
+    url: 'http://127.0.0.1:4173/stillwater/',
+    reuseExistingServer: !process.env.CI,
+    timeout: 30_000,
+  },
+});

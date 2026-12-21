@@ -64,6 +64,7 @@ import { createWorldCallbacks } from './systems/worldCallbacks';
  * layered scene graph and extracted frame systems, then drives them through `FramePipeline`.
  */
 export async function createGameRuntime(): Promise<void> {
+  document.documentElement.dataset.stillwaterState = 'title';
   // Load save synchronously before mounting splash so Run-1 opens in Dusk + Still (or saved mood).
   const save = loadSave();
 
@@ -451,6 +452,7 @@ export async function createGameRuntime(): Promise<void> {
   const enterFromSplash = (): void => {
     if (!ctx.splashActive) return;
     ctx.splashActive = false;
+    document.documentElement.dataset.stillwaterState = 'playing';
     boat.autoDrift = true;
     hud.setAutoDriftActive(true);
     audioSystem.ensureUnlocked();
