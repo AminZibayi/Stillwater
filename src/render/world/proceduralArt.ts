@@ -1,4 +1,4 @@
-import type { Graphics } from 'pixi.js';
+import type { Graphics, GraphicsContext } from 'pixi.js';
 import type { BiomeId } from '../../content/biomes';
 import {
   type PondPalette,
@@ -1199,7 +1199,10 @@ export function drawProceduralSubmergedSlate(
     .stroke({ width: 0.9, color: 0xd8f8ef, alpha: alpha * 0.34, cap: 'round' });
 }
 
-export function drawProceduralBottle(g: Graphics, variant: BottleVisualVariant): void {
+export function drawProceduralBottle(
+  g: Graphics | GraphicsContext,
+  variant: BottleVisualVariant,
+): void {
   g.clear();
   const glass = variant === 'amber-glass' ? 0xb9864f : 0x72a99f;
   const glassHi = variant === 'amber-glass' ? 0xe3b77a : 0xa8d3c8;

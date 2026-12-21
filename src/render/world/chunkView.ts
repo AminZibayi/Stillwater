@@ -20,6 +20,7 @@ import {
 } from '../../sim/world/chunkTopology';
 import type { WorldSim } from '../../sim/world/worldSim';
 import { DisposableBag } from '../disposable';
+import { GraphicsContextRegistry } from '../graphicsContextRegistry';
 import { type BottleVisualVariant, getBottleTexture } from '../textures';
 import { traceSmoothClosedLoop } from './geometryHelpers';
 import { drawProceduralBottle } from './proceduralArt';
@@ -159,6 +160,7 @@ export interface ChunkViewDeps {
   noise2D: (x: number, y: number) => number;
   sim: WorldSim;
   bottlePlanByChunk: ReadonlyMap<string, DriftBottlePlacement>;
+  graphicsContextRegistry: GraphicsContextRegistry;
 }
 
 /**
@@ -193,22 +195,31 @@ export class ChunkView {
     lowerWrap.addChild(submergedSprite);
     upperWrap.addChild(bottleSprite);
 
-    const upperMaskGfx = new Graphics().rect(-30, -34, 60, 38.5).fill(0xffffff);
-    const lowerMaskGfx = new Graphics().rect(-30, 4.5, 60, 30).fill(0xffffff);
+    const registry = this.deps.graphicsContextRegistry;
+    const upperMaskGfx = registry.instantiate('bottle:upper-mask', (ctx) => {
+      ctx.rect(-30, -34, 60, 38.5).fill(0xffffff);
+    });
+    const lowerMaskGfx = registry.instantiate('bottle:lower-mask', (ctx) => {
+      ctx.rect(-30, 4.5, 60, 30).fill(0xffffff);
+    });
     upperWrap.mask = upperMaskGfx;
     lowerWrap.mask = lowerMaskGfx;
 
     // 5a. Soft caustic shoulder sparkle (replaces hard-edged geometric sheen)
     const glintWrap = new Container();
     const glintGfx = new Graphics();
-    const glintMaskGfx = new Graphics().ellipse(0, -7, 18, 12).fill(0xffffff);
+    const glintMaskGfx = registry.instantiate('bottle:glint-mask', (ctx) => {
+      ctx.ellipse(0, -7, 18, 12).fill(0xffffff);
+    });
     glintWrap.addChild(glintGfx, glintMaskGfx);
     glintWrap.mask = glintMaskGfx;
     glintWrap.visible = false;
 
-    // Procedural fallback if sprites have not loaded yet
-    const fallbackGfx = new Graphics();
-    drawProceduralBottle(fallbackGfx, 'sea-glass');
+    // Procedural fallback if sprites have not loaded yet (shared per visual variant)
+    const variant: BottleVisualVariant = biomeId === 'lantern_cove' ? 'amber-glass' : 'sea-glass';
+    const fallbackGfx = registry.instantiate(`bottle:fallback:${variant}`, (ctx) => {
+      drawProceduralBottle(ctx, variant);
+    });
 
     rig.addChild(lowerWrap, upperWrap, glintWrap, fallbackGfx);
     // Waterline masks live in container-local coordinates so the water plane stays horizontal
@@ -223,7 +234,6 @@ export class ChunkView {
     glow.alpha = 0.1;
     this.deps.lightLayer.addChild(glow);
 
-    const variant: BottleVisualVariant = biomeId === 'lantern_cove' ? 'amber-glass' : 'sea-glass';
     const actor: DriftBottleActor = {
       id,
       x: bx,
@@ -254,7 +264,7 @@ export class ChunkView {
       bottleSprite,
       submergedSprite,
       fallbackGfx,
-      fallbackVariant: null,
+      fallbackVariant: variant,
       upperMaskGfx,
       lowerMaskGfx,
       meniscusGfx,
@@ -284,9 +294,18 @@ export class ChunkView {
         db.bottleSprite.scale.set(sx, sy);
         db.submergedSprite.scale.set(sx, sy);
       }
-    } else if (db.fallbackVariant !== db.variant) {
-      drawProceduralBottle(db.fallbackGfx, db.variant);
-      db.fallbackVariant = db.variant;
+    }
+    if (db.fallbackVariant !== db.variant) {
+      // Templates are immutable and shared across chunks: switch to the registry entry for the
+      // new variant instead of redrawing into the previously borrowed shared context.
+      const variant = db.variant;
+      db.fallbackGfx.context = this.deps.graphicsContextRegistry.getOrCreate(
+        `bottle:fallback:${variant}`,
+        (ctx) => {
+          drawProceduralBottle(ctx, variant);
+        },
+      );
+      db.fallbackVariant = variant;
     }
   }
 
@@ -294,6 +313,13 @@ export class ChunkView {
     if (db.bottleSprite.parent) db.bottleSprite.parent.mask = null;
     if (db.submergedSprite.parent) db.submergedSprite.parent.mask = null;
     if (db.glintGfx.parent) db.glintGfx.parent.mask = null;
+    if (db.glintMaskGfx.parent) db.glintMaskGfx.parent.mask = null;
+    // These instances borrow shared contexts owned by GraphicsContextRegistry; detach and
+    // release them with `{ context: false }` before the container tree is destroyed.
+    for (const shared of [db.upperMaskGfx, db.lowerMaskGfx, db.glintMaskGfx, db.fallbackGfx]) {
+      shared.removeFromParent();
+      GraphicsContextRegistry.releaseInstance(shared);
+    }
     db.container.destroy({ children: true });
     db.glow.destroy();
   }

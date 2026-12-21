@@ -182,6 +182,7 @@ export class WorldView {
       noise2D: this.noise2D,
       sim: this.sim,
       bottlePlanByChunk: this.bottlePlanByChunk,
+      graphicsContextRegistry: this.graphicsContextRegistry,
     });
   }
 
