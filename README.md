@@ -65,13 +65,13 @@ The brand web pack is installed in `public/`, so every file ships with the produ
 
 ## Architecture
 
-Code lives under `src/` in enforced layers. The `src/` root holds only entrypoints (`main.ts`, `styles.css`, ambient type declarations) and the temporary `audio.ts` exemption until its PR 2 decomposition:
+Code lives under `src/` in enforced layers. The `src/` root holds only entrypoints (`main.ts`, `styles.css`, ambient type declarations):
 
 - `src/core/` — pure math, 16×8 torus helpers, deterministic RNG, origin-shift registry, save types, splash types
 - `src/content/` — biomes, palettes, cosmetics, chime timbres, scenarios, sanctuary chart data
 - `src/sim/` — headless, 100% Pixi-free simulation: rowing physics, missions, chunk topology, world sim, timer queue
 - `src/render/` — PixiJS v8 views, shaders (`shaders/`), boat/world/VFX rendering, `GraphicsContextRegistry`
-- `src/audio/` — `ParamRampGuard` and spatial Tone.js audio systems
+- `src/audio/` - pooled-voice Tone.js engine, audio graph builder, `ParamRampGuard`, and pure cue modules
 - `src/ui/` — HUD controller (`hudController.ts`), splash screen, drawers, popovers, journal, overlays, styles
 - `src/platform/` — persistence, input, i18n, asset URL helpers
 - `src/app/` — runtime composition and ordered frame systems (`FramePipeline`, `FixedStepLoop`)
