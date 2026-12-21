@@ -13,8 +13,6 @@ import { renderQuietLaunch } from './render/boat/quietLaunchRenderer';
 import { renderSkiff } from './render/boat/skiffRenderer';
 import { type BoatSimulation, clamp, lerp } from './sim/physics/rowingSim';
 
-export type { GunwaleFrogState, PickupPoseState } from './render/boat/boatScene';
-
 /**
  * Hand-inked editorial boat & rower renderer supporting 7 unlockable Character Costumes,
  * 7 Rowboat Skiff Skins, velocity-trailing scarves/sprigs, and live Pier Wardrobe previews.

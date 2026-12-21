@@ -1,4 +1,4 @@
-export interface OriginShiftable {
+interface OriginShiftable {
   shiftOrigin(dx: number, dz: number): void;
 }
 

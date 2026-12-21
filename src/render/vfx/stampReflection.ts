@@ -3,7 +3,7 @@ import { loadGoldenLineArtStampTexture } from '@/render/textures';
 import { clamp } from '@/sim/physics/rowingSim';
 import { type Container, type Graphics, Sprite, type Texture } from 'pixi.js';
 
-export const MAX_WATER_STAMP_REFLECTIONS = 4;
+const MAX_WATER_STAMP_REFLECTIONS = 4;
 
 export interface EvictableStampReflection {
   wx: number;

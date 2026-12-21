@@ -1,11 +1,11 @@
 import type { UiController } from './types';
 
-export interface UnlockRitualControllerTask<TPayload extends { dedupeKey?: string }> {
+interface UnlockRitualControllerTask<TPayload extends { dedupeKey?: string }> {
   payload: TPayload;
   start: (complete: () => void, receive: () => void) => void;
 }
 
-export interface UnlockRitualControllerDeps {
+interface UnlockRitualControllerDeps {
   isOverlayOpen: () => boolean;
   onReceiveInJournal: () => void;
   prefersReducedMotion?: () => boolean;

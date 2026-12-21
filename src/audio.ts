@@ -3,7 +3,7 @@ import { ParamRampGuard } from './audio/paramRampGuard';
 import type { BiomeId } from './content/biomes';
 import type { TimeOfDay, WeatherMode } from './content/palettes';
 
-export type VolumeChannel = 'master' | 'water' | 'nature' | 'music';
+type VolumeChannel = 'master' | 'water' | 'nature' | 'music';
 export type ChimeTimbre = 'default_bell' | 'bamboo_chime' | 'singing_bowl' | 'warm_kalimba';
 
 const MASTER_BPM = 66;

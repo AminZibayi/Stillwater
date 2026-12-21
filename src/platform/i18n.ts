@@ -8,37 +8,37 @@ import { getLocale } from '@generated/paraglide/runtime.js';
 
 export { m };
 
-export interface CostumeCopy {
+interface CostumeCopy {
   name: string;
   tagline: string;
   clue: string;
 }
 
-export interface BoatSkinCopy {
+interface BoatSkinCopy {
   name: string;
   tagline: string;
   clue: string;
 }
 
-export interface ChimeCopy {
+interface ChimeCopy {
   name: string;
   clue: string;
 }
 
-export interface JournalNoteCopy {
+interface JournalNoteCopy {
   title: string;
   note: string;
   clue: string;
 }
 
-export interface BottleCopy {
+interface BottleCopy {
   title: string;
   quote: string;
   hint: string;
   stampName: string;
 }
 
-export interface PondArtCopy {
+interface PondArtCopy {
   title: string;
   note: string;
 }

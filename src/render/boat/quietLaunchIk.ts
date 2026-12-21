@@ -12,7 +12,7 @@ import type { PickupPoseState } from './boatScene';
 export const QUIET_LAUNCH_UPPER_ARM = 14.2;
 export const QUIET_LAUNCH_FOREARM = 13.8;
 
-export interface PickupKinematics {
+interface PickupKinematics {
   reachWeight: number;
   handTarget: { x: number; y: number; z: number };
   leanBias: number;
@@ -97,7 +97,7 @@ export interface QuietLaunchArmInput {
   pickup: PickupPoseState;
 }
 
-export interface QuietLaunchArmRig {
+interface QuietLaunchArmRig {
   pickupKin: PickupKinematics;
   roll: number;
   pHip: Vec2;

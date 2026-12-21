@@ -8,7 +8,7 @@ import type { OverlayManager } from '@/ui/overlayManager';
 import { prefersReducedMotion } from './hudDom';
 import type { UiController } from './types';
 
-export interface BottleLetterDom {
+interface BottleLetterDom {
   backdrop: HTMLElement;
   wrap: HTMLElement;
   sheet: HTMLElement;
@@ -18,7 +18,7 @@ export interface BottleLetterDom {
   journalBtn: HTMLElement;
 }
 
-export interface BottleLetterDeps {
+interface BottleLetterDeps {
   dom: BottleLetterDom;
   overlays: OverlayManager;
   cb: Pick<HudCallbacks, 'onOpenBottleLetter' | 'onCloseBottleLetter'>;

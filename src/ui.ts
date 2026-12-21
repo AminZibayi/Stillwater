@@ -29,14 +29,7 @@ import {
 } from './ui/hudTypes';
 import { OverlayManager } from './ui/overlayManager';
 
-export type {
-  HudCallbacks,
-  MooringPierStatus,
-  PondJournalStats,
-  UnlockRitualPayload,
-  UnlockRitualStyle,
-  WorldInstrumentStatus,
-} from './ui/hudTypes';
+export type { PondJournalStats, UnlockRitualPayload } from './ui/hudTypes';
 
 /**
  * Thin HUD coordinator: owns overlay/drawer/popover infrastructure, unlock rituals,

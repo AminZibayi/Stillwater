@@ -44,9 +44,8 @@ jobs:
       - name: Check architecture boundaries
         run: pnpm arch:check
 
-      - name: Dead code report (advisory until barrel retirement)
+      - name: Dead code check
         run: pnpm run deadcode
-        continue-on-error: true
 
       - name: Run unit tests
         run: pnpm test

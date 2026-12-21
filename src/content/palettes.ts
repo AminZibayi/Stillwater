@@ -2,7 +2,6 @@ export {
   CHUNK_SIZE,
   ISO_SQUASH,
   isoToWorld,
-  isoToWorldInto,
   worldToIso,
   worldToIsoInto,
 } from '@/core/iso';
@@ -12,7 +11,6 @@ export type WeatherMode = 'still' | 'breeze' | 'mist' | 'rain';
 export type RGB = [number, number, number];
 
 export const TIME_ORDER: TimeOfDay[] = ['dawn', 'jade', 'dusk', 'midnight'];
-export const WEATHER_ORDER: WeatherMode[] = ['still', 'breeze', 'mist', 'rain'];
 
 export interface PondPalette {
   name: string;
@@ -384,7 +382,7 @@ export function getDaylightFactor(time: TimeOfDay): number {
   }
 }
 
-export function clonePalette(p: PondPalette): PondPalette {
+function clonePalette(p: PondPalette): PondPalette {
   return {
     name: p.name,
     water: [...p.water],
@@ -420,7 +418,7 @@ export function clonePalette(p: PondPalette): PondPalette {
   };
 }
 
-export function blendPalette(cur: PondPalette, target: PondPalette, t: number): void {
+function blendPalette(cur: PondPalette, target: PondPalette, t: number): void {
   cur.name = target.name;
   cur.water = lerpRgb(cur.water, target.water, t);
   cur.horizonBank = lerpRgb(cur.horizonBank, target.horizonBank, t);

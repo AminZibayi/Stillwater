@@ -18,10 +18,6 @@ import { type WakeSample, WakeSystem } from './render/vfx/wake';
 import { WeatherSystem } from './render/vfx/weather';
 import { clamp } from './sim/physics/rowingSim';
 
-export type { FireflyAnchor } from './render/vfx/fireflies';
-export type { SoftWaterRingOptions } from './render/vfx/ripples';
-export type { WakeSample } from './render/vfx/wake';
-
 /**
  * Quiet, editorial fluid VFX engine orchestrating the modular render/vfx systems:
  * - Delicate tapering curved crescent wake ripples (WakeSystem)

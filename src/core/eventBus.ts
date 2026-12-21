@@ -1,4 +1,4 @@
-export interface DomainEventMap {
+interface DomainEventMap {
   'wildlife:frogLeaped': { wx: number; wz: number };
   'wildlife:frogCroaked': { wx: number; wz: number };
   'wildlife:fishBreached': { wx: number; wz: number; inRain: boolean };

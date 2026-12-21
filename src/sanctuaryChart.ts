@@ -16,8 +16,8 @@ import type { StillwaterSaveV1 } from './platform/persistence';
 
 export const CHART_W = 960;
 export const CHART_H = 540;
-export const CHART_PAD_X = 68;
-export const CHART_PAD_Y = 58;
+const CHART_PAD_X = 68;
+const CHART_PAD_Y = 58;
 
 const BOATHOUSE_WORLD_POS = getChunkPierWorldPos(0, 0);
 const CHUNK_KEY_RE = /^(-?\d+),(-?\d+)$/;
@@ -30,7 +30,7 @@ const ORTHOGONAL_DIRS: readonly [number, number][] = [
   [0, -1],
 ];
 
-export interface ChartChunkCell {
+interface ChartChunkCell {
   key: string;
   cx: number;
   cz: number;
@@ -42,7 +42,7 @@ export interface ChartChunkCell {
   height: number;
 }
 
-export interface ChartBorderEdge {
+interface ChartBorderEdge {
   kind: 'biome_border' | 'frontier';
   x1: number;
   y1: number;
@@ -52,13 +52,13 @@ export interface ChartBorderEdge {
   y2: number;
 }
 
-export interface ChartBiomeLabel {
+interface ChartBiomeLabel {
   biomeId: BiomeId;
   x: number;
   y: number;
 }
 
-export interface ChartSanctuaryPoint {
+interface ChartSanctuaryPoint {
   id: string;
   cx: number;
   cz: number;
@@ -66,13 +66,13 @@ export interface ChartSanctuaryPoint {
   y: number;
 }
 
-export interface ChartPierPoint {
+interface ChartPierPoint {
   kind: 'boathouse' | 'outpost';
   x: number;
   y: number;
 }
 
-export interface SanctuaryChartData {
+interface SanctuaryChartData {
   cells: ChartChunkCell[];
   borders: ChartBorderEdge[];
   labels: ChartBiomeLabel[];

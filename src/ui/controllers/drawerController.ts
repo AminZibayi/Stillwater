@@ -8,7 +8,7 @@ export interface DrawerTween {
   to: gsap.TweenVars;
 }
 
-export interface DrawerConfig {
+interface DrawerConfig {
   element: HTMLElement;
   backdrop?: HTMLElement | null;
   trigger?: HTMLElement | null;
@@ -23,7 +23,7 @@ export interface DrawerConfig {
   onClose?: () => void;
 }
 
-export type DrawerDomTarget = DrawerConfig;
+type DrawerDomTarget = DrawerConfig;
 
 /**
  * Coordinates mutually exclusive drawer overlays (`settings`, `help`, `wardrobe`, `journal`)

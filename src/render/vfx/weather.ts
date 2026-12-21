@@ -47,14 +47,14 @@ type SpawnRippleFn = (
   colorOverride?: number,
 ) => void;
 
-export interface WeatherSystemDeps {
+interface WeatherSystemDeps {
   glowTex: Texture;
   underMistLayer: Container;
   overMistLayer: Container;
   screenRainLayer: Container;
 }
 
-export interface WeatherUpdateArgs {
+interface WeatherUpdateArgs {
   dt: number;
   nowSec: number;
   weather: WeatherMode;

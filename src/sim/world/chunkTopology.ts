@@ -57,14 +57,14 @@ export function resolveChunkTopology(cx: number, cz: number): ChunkTopology {
   };
 }
 
-export interface ChunkRange {
+interface ChunkRange {
   minCx: number;
   maxCx: number;
   minCz: number;
   maxCz: number;
 }
 
-export interface ChunkStreamWindow {
+interface ChunkStreamWindow {
   load: ChunkRange;
   keep: ChunkRange;
 }

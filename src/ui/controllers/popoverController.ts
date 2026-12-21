@@ -6,7 +6,7 @@ import gsap from 'gsap';
 import { prefersReducedMotion } from './hudDom';
 import type { UiController } from './types';
 
-export type DialPopoverKind = 'clock' | 'weather';
+type DialPopoverKind = 'clock' | 'weather';
 
 /** Exact verified clockwise quadrant angles (0° = 12 o'clock / top). */
 export const TIME_ANGLES: Readonly<Record<TimeOfDay, number>> = {
@@ -23,14 +23,14 @@ export const WEATHER_ANGLES: Readonly<Record<WeatherMode, number>> = {
   still: 315,
 };
 
-export function getTimeLabel(time: TimeOfDay): string {
+function getTimeLabel(time: TimeOfDay): string {
   if (time === 'dawn') return m.atmosphere_hour_dawn();
   if (time === 'jade') return m.atmosphere_hour_jade();
   if (time === 'dusk') return m.atmosphere_hour_dusk();
   return m.atmosphere_hour_midnight();
 }
 
-export function getWeatherLabel(weather: WeatherMode): string {
+function getWeatherLabel(weather: WeatherMode): string {
   if (weather === 'breeze') return m.atmosphere_weather_breeze();
   if (weather === 'mist') return m.atmosphere_weather_mist();
   if (weather === 'rain') return m.atmosphere_weather_rain();
@@ -59,7 +59,7 @@ export function degToWeather(deg: number): WeatherMode {
 }
 
 /** Wires pointer dragging on a dial face; returns a disposer that detaches all listeners. */
-export function wireDialDrag(
+function wireDialDrag(
   face: HTMLElement,
   hand: HTMLElement,
   onSnap: (deg: number) => void,
@@ -107,14 +107,14 @@ export function wireDialDrag(
   };
 }
 
-export interface DialPopoverBinding {
+interface DialPopoverBinding {
   element: HTMLElement | null;
   trigger?: HTMLElement | null;
   dialFace?: HTMLElement | null;
   hand?: HTMLElement | null;
 }
 
-export interface PopoverControllerDeps {
+interface PopoverControllerDeps {
   clock: DialPopoverBinding;
   weather: DialPopoverBinding;
   overlays?: OverlayManager;

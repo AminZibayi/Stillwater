@@ -1,8 +1,8 @@
 export const FIXED_STEP_SEC = 1 / 60;
 export const MAX_FRAME_DT_SEC = 0.1;
-export const MAX_SUBSTEPS_PER_FRAME = 5;
+const MAX_SUBSTEPS_PER_FRAME = 5;
 
-export interface FixedStepResult {
+interface FixedStepResult {
   steps: number;
   alpha: number;
 }
@@ -45,9 +45,10 @@ export class FixedStepLoop {
   }
 }
 
-/** Returns true when `?fixedStep=1` is present in the URL query string. */
+/** Fixed stepping is on by default; `?fixedStep=0` / `false` opts out for comparison runs. */
 export function isFixedStepFlagEnabled(search?: string): boolean {
   const raw = search ?? (typeof window !== 'undefined' ? window.location.search : '');
-  if (!raw) return false;
-  return new URLSearchParams(raw).get('fixedStep') === '1';
+  if (!raw) return true;
+  const value = new URLSearchParams(raw).get('fixedStep');
+  return value !== '0' && value !== 'false';
 }

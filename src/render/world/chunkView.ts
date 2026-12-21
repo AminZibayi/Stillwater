@@ -38,7 +38,7 @@ import type {
 } from './worldTypes';
 
 /** Recursively destroys all Pixi filters attached to a container subtree and clears `filters`. */
-export function destroyFiltersRecursive(node: Container): void {
+function destroyFiltersRecursive(node: Container): void {
   const filters = node.filters;
   if (Array.isArray(filters)) {
     for (const f of filters) {
@@ -150,7 +150,7 @@ export function unloadChunkView(
   }
 }
 
-export interface ChunkViewDeps {
+interface ChunkViewDeps {
   depthGroup: Container;
   entityLayer: Container;
   surfaceLayer: Container;

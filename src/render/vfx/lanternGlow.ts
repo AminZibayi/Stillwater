@@ -72,7 +72,7 @@ interface ScreenJournalMote {
   onArrived?: () => void;
 }
 
-export interface LanternGlowDeps {
+interface LanternGlowDeps {
   glowTex: Texture;
   awakeningLayer: Container;
   convergenceLayer: Container;

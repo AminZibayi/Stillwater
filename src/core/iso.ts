@@ -1,12 +1,12 @@
 export const ISO_SQUASH = 0.58;
 export const CHUNK_SIZE = 940;
 
-export interface IsoPoint {
+interface IsoPoint {
   x: number;
   y: number;
 }
 
-export interface WorldPoint {
+interface WorldPoint {
   x: number;
   z: number;
 }

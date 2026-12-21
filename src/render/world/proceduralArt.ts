@@ -50,7 +50,7 @@ export function computeBottleHeave(
   };
 }
 
-export interface ArticulatedFishStyle {
+interface ArticulatedFishStyle {
   bodyColor: number;
   bellyColor?: number;
   finColor: number;

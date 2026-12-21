@@ -39,19 +39,19 @@ export type StillnessEncounterType =
   | 'gunwale_frog'
   | 'drifting_wish';
 
-export interface GlobalPhenomenonDef {
+interface GlobalPhenomenonDef {
   id: GlobalPhenomenonId;
   specificity: 1 | 2;
   isEligible: (time: TimeOfDay, weather: WeatherMode) => boolean;
 }
 
-export interface BiomeMomentDef {
+interface BiomeMomentDef {
   id: BiomeMomentId;
   biomeId: BiomeId;
   resonanceMatch: (time: TimeOfDay, weather: WeatherMode) => boolean;
 }
 
-export interface LensModifiers {
+interface LensModifiers {
   lanternRadiusMul: number;
   fishVisibilityMul: number;
   fishBreachFreqMul: number;
@@ -70,7 +70,7 @@ export interface ActiveSpotlight {
   resonant: boolean;
 }
 
-export interface ScoredScenarioCandidate {
+interface ScoredScenarioCandidate {
   id: ScenarioId;
   kind: ScenarioKind;
   biomeId: BiomeId | null;
@@ -78,7 +78,7 @@ export interface ScoredScenarioCandidate {
   score: number;
 }
 
-export interface ScenarioTickInput {
+interface ScenarioTickInput {
   time: TimeOfDay;
   weather: WeatherMode;
   biomeId: BiomeId;
@@ -87,7 +87,7 @@ export interface ScenarioTickInput {
   steeringActive?: boolean;
 }
 
-export interface ScenarioDirectorOptions {
+interface ScenarioDirectorOptions {
   evalIntervalSec?: number;
   primingDurationSec?: number;
   activeDurationSec?: number;

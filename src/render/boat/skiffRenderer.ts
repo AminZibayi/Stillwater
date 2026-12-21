@@ -231,7 +231,7 @@ export function renderSkiff(
   }
 }
 
-export function drawBoatOuterHull(
+function drawBoatOuterHull(
   gOver: Graphics,
   skin: BoatSkin,
   sternX: number,
@@ -332,7 +332,7 @@ export function drawBoatOuterHull(
   }
 }
 
-export function drawPaddleUnderwater(g: Graphics, rig: PaddleRig3D, roll: number): void {
+function drawPaddleUnderwater(g: Graphics, rig: PaddleRig3D, roll: number): void {
   if (!rig.waterHit) return;
   const pw = projBoat3D(rig.waterHit, roll);
   const pb = projBoat3D(rig.blade, roll);
@@ -341,12 +341,7 @@ export function drawPaddleUnderwater(g: Graphics, rig: PaddleRig3D, roll: number
   g.ellipse(pb.x, pb.y, 10.2, bladeH).fill({ color: 0x6f8d9c, alpha: 0.36 });
 }
 
-export function drawPaddleAboveWater(
-  g: Graphics,
-  rig: PaddleRig3D,
-  roll: number,
-  oarColor: number,
-): void {
+function drawPaddleAboveWater(g: Graphics, rig: PaddleRig3D, roll: number, oarColor: number): void {
   const pTop = projBoat3D(rig.h2, roll);
   const pEnd =
     rig.inWater && rig.waterHit ? projBoat3D(rig.waterHit, roll) : projBoat3D(rig.blade, roll);

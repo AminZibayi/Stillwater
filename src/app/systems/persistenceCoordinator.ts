@@ -1,7 +1,7 @@
 import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import { saveState } from '@/platform/persistence';
 
-export interface PersistenceCoordinatorDeps {
+interface PersistenceCoordinatorDeps {
   save: StillwaterSaveV1;
   syncStatsBeforeSave: () => void;
   evaluateUnlocks: () => void;

@@ -13,10 +13,10 @@ export interface WakeSample {
 }
 
 /**
- * Stride used when prop-less skiff visual coupling loops sample the dense wake ring buffer.
- * Kept at 3 during structural refactoring; the fixed-step feel retune lowers it to 1.
+ * Dense stride for prop-less visual coupling loops sampling the wake ring buffer.
+ * Retuned to 1 alongside fixed-step simulation so wakes read identically at 60/144 Hz.
  */
-export const wakeSampleStride = 3;
+export const wakeSampleStride = 1;
 
 /** Ring buffer of wake samples plus the soft crescent ribbon renderer. */
 export class WakeSystem {

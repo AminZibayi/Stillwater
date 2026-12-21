@@ -1,4 +1,4 @@
-export interface RampableAudioParam {
+interface RampableAudioParam {
   rampTo(value: number, rampTime: number): unknown;
 }
 

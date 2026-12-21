@@ -5,12 +5,12 @@ import gsap from 'gsap';
 import type { HudRuntime } from './hudRuntime';
 import type { UiController } from './types';
 
-export interface HudChimeOption {
+interface HudChimeOption {
   id: HudChimeTimbre;
   requiredStamps: number;
 }
 
-export interface HudControlHooks {
+interface HudControlHooks {
   toggleWardrobe: () => void;
   openLocalClockPopover: () => void;
   openLocalWeatherPopover: () => void;

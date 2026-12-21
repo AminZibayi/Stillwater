@@ -18,7 +18,7 @@ import { clamp, lerp } from '@/sim/physics/rowingSim';
 import { type ChunkStreamView, computeChunkCoverage, resolveChunkTopology } from './chunkTopology';
 import { type ScheduledChimeLit, SimTimerQueue } from './simTimerQueue';
 
-export interface WorldSimChunkStep {
+interface WorldSimChunkStep {
   loaded: string[];
   unloaded: string[];
   chimesLit: ScheduledChimeLit[];
@@ -61,7 +61,7 @@ export interface SimDragonfly {
   perchCooldown: number;
 }
 
-export interface DragonflyFrame {
+interface DragonflyFrame {
   dt: number;
   nowSec: number;
   boatX: number;
@@ -73,7 +73,7 @@ export interface DragonflyFrame {
   anyPerched: boolean;
 }
 
-export interface DragonflyStepResult {
+interface DragonflyStepResult {
   anyPerched: boolean;
   perchStarted: boolean;
 }
@@ -94,7 +94,7 @@ export interface SimFish {
   nextJumpTimer: number;
 }
 
-export interface FishFrame {
+interface FishFrame {
   dt: number;
   nowSec: number;
   boatX: number;
@@ -105,7 +105,7 @@ export interface FishFrame {
   visible: boolean;
 }
 
-export interface FishStepEvents {
+interface FishStepEvents {
   breachStarted: boolean;
   splash: boolean;
 }
@@ -119,7 +119,7 @@ export interface SimLeaf {
   rotSpeed: number;
 }
 
-export interface SimHeronPuzzleState {
+interface SimHeronPuzzleState {
   heronState: 'idle' | 'watch' | 'flight';
   heronWatching: boolean;
   flushed: boolean;

@@ -18,7 +18,7 @@ const LAUNCH_BRASS_LIGHT = 0xedd085;
 const LAUNCH_OAR = 0xc8935d;
 
 /** Evaluates a quadratic Bezier curve at parameter t in [0, 1]. */
-export function evalQuad(p0: number, cp: number, p2: number, t: number): number {
+function evalQuad(p0: number, cp: number, p2: number, t: number): number {
   const u = 1 - t;
   return u * u * p0 + 2 * u * t * cp + t * t * p2;
 }
@@ -286,7 +286,7 @@ export function renderQuietLaunch(
   }
 }
 
-export function drawQuietLaunchHull(
+function drawQuietLaunchHull(
   gOver: Graphics,
   sternX: number,
   sternFarY: number,

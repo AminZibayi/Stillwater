@@ -18,6 +18,7 @@ import {
 } from '@/content/palettes';
 import { GraphicsContextRegistry } from '@/render/graphicsContextRegistry';
 import { createRadialGlowTexture, getBottleTexture } from '@/render/textures';
+import { wakeSampleStride } from '@/render/vfx/wake';
 import {
   type DriftBottlePlacement,
   type NearbySanctuaryInfo,
@@ -1253,7 +1254,7 @@ export class WorldView {
           }
         }
         if (d < 240) {
-          for (let i = 0; i < wake.length; i += 3) {
+          for (let i = 0; i < wake.length; i += wakeSampleStride) {
             const wk = wake[i];
             const spread = 10 + wk.age * (24 + wk.speed * 0.22);
             const wd = Math.hypot(px - wk.x, pz - wk.z);
@@ -1447,7 +1448,7 @@ export class WorldView {
             reed.rustleCooldown = 1.4;
           }
         } else if (d < 240 && wake.length > 0) {
-          for (let wi = 0; wi < wake.length; wi += 3) {
+          for (let wi = 0; wi < wake.length; wi += wakeSampleStride) {
             const wk = wake[wi];
             const spread = 10 + wk.age * (26 + wk.speed * 0.25);
             const wDist = Math.hypot(reed.x - wk.x, reed.z - wk.z);
@@ -2259,7 +2260,7 @@ export class WorldView {
 
         // Boat wake gently nudges nearby wish lanterns
         if (Math.hypot(boatX - wl.x, boatZ - wl.z) < 220) {
-          for (let wi = 0; wi < wake.length; wi += 3) {
+          for (let wi = 0; wi < wake.length; wi += wakeSampleStride) {
             const wk = wake[wi];
             const spread = 10 + wk.age * (24 + wk.speed * 0.22);
             const wd = Math.hypot(wl.x - wk.x, wl.z - wk.z);

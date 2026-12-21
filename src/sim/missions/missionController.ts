@@ -28,7 +28,7 @@ export type RitualId =
 
 export type ChimeTimbreId = 'default_bell' | 'bamboo_chime' | 'singing_bowl' | 'warm_kalimba';
 
-export interface ChimeTimbre {
+interface ChimeTimbre {
   id: ChimeTimbreId;
   requiredStamps: number;
 }
@@ -229,16 +229,16 @@ export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
   return placements;
 }
 
-export const COMPASS_GLINT_ANGLE_RAD = (25 * Math.PI) / 180;
-export const SPATIAL_BEACON_RANGE = 1.5 * CHUNK_SIZE;
+const COMPASS_GLINT_ANGLE_RAD = (25 * Math.PI) / 180;
+const SPATIAL_BEACON_RANGE = 1.5 * CHUNK_SIZE;
 
-export interface CompassGlintResult {
+interface CompassGlintResult {
   aligned: boolean;
   intensity: number;
   dist: number;
 }
 
-export interface CompassBearingResult extends CompassGlintResult {
+interface CompassBearingResult extends CompassGlintResult {
   bearingRad: number;
 }
 
@@ -325,7 +325,7 @@ export interface MissionEventResult {
   progressEvent?: MissionProgressEvent;
 }
 
-export interface BottleCollectionResult {
+interface BottleCollectionResult {
   added: boolean;
   activeBottleId: string | null;
 }
@@ -345,7 +345,7 @@ export interface NearbySignaturePropInfo {
   chunkKey?: string;
 }
 
-export interface WishLanternInfo {
+interface WishLanternInfo {
   id?: string;
   x: number;
   z: number;
@@ -356,7 +356,7 @@ export interface WishLanternInfo {
   hullTouched?: boolean;
 }
 
-export interface ChimeContext {
+interface ChimeContext {
   boatX: number;
   boatZ: number;
   biomeId: BiomeId;
@@ -374,12 +374,12 @@ export interface ChimeContext {
   signatureProp?: NearbySignaturePropInfo | null;
 }
 
-export interface ChimeResult extends MissionEventResult {
+interface ChimeResult extends MissionEventResult {
   awakenedBuds: number;
   lotusProgressed: boolean;
 }
 
-export interface MissionStepInput {
+interface MissionStepInput {
   boatX: number;
   boatZ: number;
   speed: number;
@@ -398,13 +398,13 @@ export interface MissionStepInput {
   targetLilyCluster?: { x: number; z: number } | null;
 }
 
-export interface BoardwalkSpanOptions {
+interface BoardwalkSpanOptions {
   activeCraft: CraftType;
   speed: number;
   heronWatching?: boolean;
 }
 
-export interface LanternEscortOptions {
+interface LanternEscortOptions {
   boatX?: number;
   boatZ?: number;
   weather?: WeatherMode;

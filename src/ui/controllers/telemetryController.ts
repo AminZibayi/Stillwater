@@ -4,10 +4,7 @@ import type { UiController } from './types';
 
 const COMPASS_STAR_RADIUS_PX = 25;
 
-export type TelemetryDom = Pick<
-  HudDom,
-  'compassNeedle' | 'compassClueStar' | 'coordsText' | 'speedText'
->;
+type TelemetryDom = Pick<HudDom, 'compassNeedle' | 'compassClueStar' | 'coordsText' | 'speedText'>;
 
 /** Dirty-checked compass/telemetry HUD updates. */
 export class TelemetryController implements UiController {
