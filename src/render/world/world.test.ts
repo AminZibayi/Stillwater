@@ -28,6 +28,7 @@ import {
   hasPierSundial,
 } from '@/content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH, THEMES } from '@/content/palettes';
+import { NullStaticColliders } from '@/sim/physics/staticColliders';
 import {
   BOATHOUSE_LAYOUT,
   SIGNATURE_PROP_PHYSICS,
@@ -305,7 +306,7 @@ describe('WorldView Simulation-Clock Chime Echoes', () => {
     const world = new WorldView();
     const wx = (acousticChunk.cx + 0.5) * CHUNK_SIZE;
     const wz = (acousticChunk.cz + 0.5) * CHUNK_SIZE;
-    world.ensureChunks(wx, wz, null, null, () => {});
+    world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
     const chunk = world.chunks.get(`${acousticChunk.cx},${acousticChunk.cz}`);
     expect(chunk?.lantern.shrineAct).toBe('acoustic');
     if (!chunk) return;
@@ -363,7 +364,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
 
   it('returns up to 48 nearby world-space firefly anchors within 900u including lit shrines, reeds, banks, and willows', () => {
     const world = new WorldView();
-    world.ensureChunks(0, 0, null, null, () => {});
+    world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
 
     const unlitAnchors = world.getFireflyAnchors(0, 0);
     expect(unlitAnchors.length).toBeGreaterThan(0);
@@ -392,7 +393,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
     if (willowChunk) {
       const wx = (willowChunk.cx + 0.5) * CHUNK_SIZE;
       const wz = (willowChunk.cz + 0.5) * CHUNK_SIZE;
-      world.ensureChunks(wx, wz, null, null, () => {});
+      world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
       const willowAnchors = world.getFireflyAnchors(wx, wz);
       expect(willowAnchors.every((a) => Math.hypot(a.x - wx, a.z - wz) <= 900)).toBe(true);
       expect(willowAnchors.some((a) => a.kind === 'willow')).toBe(true);
@@ -423,7 +424,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       const world = new WorldView();
       const sx = (sundialChunk.cx + 0.5) * CHUNK_SIZE;
       const sz = (sundialChunk.cz + 0.5) * CHUNK_SIZE;
-      world.ensureChunks(sx, sz, null, null, () => {});
+      world.ensureChunks(sx, sz, new NullStaticColliders(), () => {});
       const ch = world.chunks.get(`${sundialChunk.cx},${sundialChunk.cz}`);
       expect(ch?.pier?.hasSundial).toBe(true);
       expect(ch?.pier?.sundialGfx).toBeDefined();
@@ -434,7 +435,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
 
       const px = (plainPierChunk.cx + 0.5) * CHUNK_SIZE;
       const pz = (plainPierChunk.cz + 0.5) * CHUNK_SIZE;
-      world.ensureChunks(px, pz, null, null, () => {});
+      world.ensureChunks(px, pz, new NullStaticColliders(), () => {});
       const plainCh = world.chunks.get(`${plainPierChunk.cx},${plainPierChunk.cz}`);
       if (plainCh?.pier) {
         expect(plainCh.pier.hasSundial).toBe(false);
@@ -449,7 +450,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       const world = new WorldView();
       const vx = (vaneChunk.cx + 0.5) * CHUNK_SIZE;
       const vz = (vaneChunk.cz + 0.5) * CHUNK_SIZE;
-      world.ensureChunks(vx, vz, null, null, () => {});
+      world.ensureChunks(vx, vz, new NullStaticColliders(), () => {});
       const vch = world.chunks.get(`${vaneChunk.cx},${vaneChunk.cz}`);
       expect(vch?.lantern.hasWeatherVane).toBe(true);
       expect(vch?.lantern.weatherVaneGfx).toBeDefined();
@@ -511,7 +512,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       }
 
       // Non-vane Shrine (0, 0) never shows a weather vane even when awakened & showWeatherVanes: true
-      world.ensureChunks(0, 0, null, null, () => {});
+      world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
       const originCh = world.chunks.get('0,0');
       expect(originCh?.lantern.hasWeatherVane).toBe(false);
       expect(originCh?.lantern.weatherVaneGfx).toBeUndefined();
@@ -553,7 +554,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
 
   it('pulses the unlit opening shrine light pool even at distance', () => {
     const world = new WorldView();
-    world.ensureChunks(0, 0, null, null, () => {});
+    world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
     world.spawnWishLantern(40, 40);
 
     // Opening shrine (0, 0) while unlit keeps its warm invitation lightPool visible even at distance

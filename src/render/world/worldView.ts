@@ -28,13 +28,13 @@ import {
   getDriftBottleSpawnPlan,
 } from '@/sim/missions/missionController';
 import type { IslandObstacle } from '@/sim/physics/rowingSim';
+import { NullStaticColliders, type StaticColliderRegistry } from '@/sim/physics/staticColliders';
 import {
   BOATHOUSE_LAYOUT,
   type ChunkStreamView,
   resolveChunkTopology,
 } from '@/sim/world/chunkTopology';
 import { WorldSim } from '@/sim/world/worldSim';
-import type RAPIER from '@dimforge/rapier2d-compat';
 import alea from 'alea';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { createNoise2D } from 'simplex-noise';
@@ -829,8 +829,7 @@ export class WorldView {
   public ensureChunks(
     boatX: number,
     boatZ: number,
-    rapier: typeof RAPIER | null,
-    physicsWorld: RAPIER.World | null,
+    colliders: StaticColliderRegistry,
     onDiscoverArea: (biomeId: BiomeId) => void,
     streamView?: ChunkStreamView,
   ): void {
@@ -844,7 +843,7 @@ export class WorldView {
       const [cxStr, czStr] = key.split(',');
       const topo = resolveChunkTopology(Number(cxStr), Number(czStr));
       if (!this.chunks.has(topo.renderKey)) {
-        const ch = this.chunkView.generateChunk(topo, rapier, physicsWorld);
+        const ch = this.chunkView.generateChunk(topo, colliders);
         this.chunks.set(topo.renderKey, ch);
         this.islandsDirty = true;
       }
@@ -860,19 +859,19 @@ export class WorldView {
     for (const key of coverage.unloaded) {
       const ch = this.chunks.get(key);
       if (!ch) continue;
-      this.unloadChunk(ch, physicsWorld);
+      this.unloadChunk(ch, colliders);
       this.chunks.delete(key);
       this.islandsDirty = true;
     }
   }
 
-  private unloadChunk(ch: PondChunk, physicsWorld: RAPIER.World | null): void {
-    unloadChunkView(ch, physicsWorld, (db) => this.disposeDriftBottleActor(db));
+  private unloadChunk(ch: PondChunk, colliders: StaticColliderRegistry): void {
+    unloadChunkView(ch, colliders, (db) => this.disposeDriftBottleActor(db));
   }
 
-  public dispose(physicsWorld: RAPIER.World | null = null): void {
+  public dispose(colliders: StaticColliderRegistry = new NullStaticColliders()): void {
     for (const ch of this.chunks.values()) {
-      this.unloadChunk(ch, physicsWorld);
+      this.unloadChunk(ch, colliders);
     }
     this.chunks.clear();
     this.sim.activeChunks.clear();

@@ -39,6 +39,7 @@ import {
   isFinaleBottleAvailable,
 } from '@/sim/missions/missionController';
 import { BoatSimulation } from '@/sim/physics/rowingSim';
+import { RapierStaticColliders } from '@/sim/physics/staticColliders';
 import { HudController, type PondJournalStats } from '@/ui/hudController';
 import { mountSplashScreen } from '@/ui/splash/splashScreen';
 import RAPIER from '@dimforge/rapier2d-compat';
@@ -108,6 +109,7 @@ export async function createGameRuntime(): Promise<void> {
   await preloadBottleTextures();
   splash.setProgress(0.58, 1);
   const physicsWorld = new RAPIER.World({ x: 0, y: 0 });
+  const colliders = new RapierStaticColliders(RAPIER, physicsWorld);
 
   // Core game systems & persisted journey state
   const world = new WorldView();
@@ -169,6 +171,7 @@ export async function createGameRuntime(): Promise<void> {
     app,
     splash,
     physicsWorld,
+    colliders,
     world,
     boat,
     boatPose,

@@ -1,8 +1,8 @@
 import type { BiomeDefinition, BiomeId, ShrineActType } from '@/content/biomes';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import type { BottleVisualVariant } from '@/render/textures';
+import type { ColliderHandle } from '@/sim/physics/staticColliders';
 import type { SignaturePropType } from '@/sim/world/chunkTopology';
-import type RAPIER from '@dimforge/rapier2d-compat';
 import type { GlowFilter } from 'pixi-filters/glow';
 import type { Container, Graphics, Sprite } from 'pixi.js';
 
@@ -62,8 +62,7 @@ export interface Island {
   pts: { x: number; y: number }[];
   rocks: { dx: number; dy: number; rx: number; ry: number }[];
   tufts: { dx: number; dy: number; h: number; phase: number }[];
-  collider?: RAPIER.Collider;
-  body?: RAPIER.RigidBody;
+  colliderHandle?: ColliderHandle;
   container: Container;
   gfx: Graphics;
 }
@@ -79,7 +78,7 @@ export interface StoneLantern {
   shrineAct: ShrineActType;
   stillnessT: number;
   hasWeatherVane: boolean;
-  body?: RAPIER.RigidBody;
+  colliderHandle?: ColliderHandle;
   container: Container;
   gfx: Graphics;
   bulbGfx: Graphics;
@@ -194,7 +193,7 @@ export interface BiomeSignatureProp {
   heronReturnTimer?: number;
   reedPostCooldowns?: [number, number, number];
   lastBuoyBeatIdx?: number;
-  colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
+  colliders: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[];
   container: Container;
   gfx: Graphics;
   surfaceGfx?: Graphics;
@@ -215,7 +214,7 @@ export interface MooringPier {
   slipRadius: number;
   restored: boolean;
   hasSundial?: boolean;
-  colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
+  colliders: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[];
   container: Container;
   gfx: Graphics;
   bulbGfx: Graphics;

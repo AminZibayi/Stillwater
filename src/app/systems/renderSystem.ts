@@ -3,7 +3,6 @@ import { hasOutpostPier } from '@/content/biomes';
 import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
 import { addUnique } from '@/core/math';
 import { m } from '@/platform/i18n';
-import RAPIER from '@dimforge/rapier2d-compat';
 import type { CameraSystem } from './cameraSystem';
 import type { GameContext } from './gameContext';
 import type { InputSystem } from './inputSystem';
@@ -32,14 +31,13 @@ export class RenderSystem {
 
   /** Streams viewport-covered chunks and records discovered chunks/biomes/pier tools. */
   public streamChunks(): void {
-    const { world, boat, save, app } = this.ctx;
+    const { world, boat, save, app, colliders } = this.ctx;
     const camera = this.camera;
     const mission = this.mission;
     world.ensureChunks(
       boat.x,
       boat.z,
-      RAPIER,
-      this.ctx.physicsWorld,
+      colliders,
       () => {
         for (const k of world.discovered) {
           addUnique(save.discoveredChunks, k);

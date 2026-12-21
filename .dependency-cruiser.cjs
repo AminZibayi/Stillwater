@@ -51,6 +51,13 @@ module.exports = {
       to: { path: '^src/(audio|ui|app)/' },
     },
     {
+      name: 'render-no-physics-engine',
+      severity: 'error',
+      comment: 'src/render/ may not import the Rapier physics engine; sim owns static colliders.',
+      from: { path: '^src/render/' },
+      to: { path: '@dimforge/rapier2d-compat' },
+    },
+    {
       name: 'audio-isolated-from-render-ui-app',
       severity: 'error',
       from: { path: '^src/audio/' },
@@ -88,6 +95,7 @@ module.exports = {
   options: {
     tsPreCompilationDeps: true,
     tsConfig: { fileName: 'tsconfig.json' },
-    exclude: { path: '^(generated|dist|node_modules)/' },
+    exclude: { path: '^(generated|dist)/' },
+    doNotFollow: { path: 'node_modules' },
   },
 };

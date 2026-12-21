@@ -13,6 +13,7 @@ import type { WorldCallbacks } from '@/render/world/worldTypes';
 import type { WorldView } from '@/render/world/worldView';
 import type { DriftBottlePlacement, MissionController } from '@/sim/missions/missionController';
 import type { BoatSimulation } from '@/sim/physics/rowingSim';
+import type { StaticColliderRegistry } from '@/sim/physics/staticColliders';
 import type { HudController, PondJournalStats } from '@/ui/hudController';
 import type { SplashController } from '@/ui/splash/splashScreen';
 import type RAPIER from '@dimforge/rapier2d-compat';
@@ -47,6 +48,7 @@ export interface GameContext {
   app: Application;
   splash: SplashController;
   physicsWorld: RAPIER.World;
+  colliders: StaticColliderRegistry;
   world: WorldView;
   boat: BoatSimulation;
   boatPose: BoatPoseInterpolator;
