@@ -1,7 +1,3 @@
-import type RAPIER from '@dimforge/rapier2d-compat';
-import alea from 'alea';
-import { GlowFilter } from 'pixi-filters/glow';
-import { Container, type Filter, Graphics, Sprite, type Texture } from 'pixi.js';
 import {
   type BiomeId,
   type SignaturePropType,
@@ -9,19 +5,23 @@ import {
   getChunkSignaturePropWorldPos,
   hasFixedWeatherVane,
   hasPierSundial,
-} from '../../content/biomes';
-import { CHUNK_SIZE, ISO_SQUASH, worldToIso } from '../../content/palettes';
-import type { DriftBottlePlacement } from '../../sim/missions/missionController';
-import { clamp } from '../../sim/physics/rowingSim';
+} from '@/content/biomes';
+import { CHUNK_SIZE, ISO_SQUASH, worldToIso } from '@/content/palettes';
+import { DisposableBag } from '@/render/disposable';
+import { GraphicsContextRegistry } from '@/render/graphicsContextRegistry';
+import { type BottleVisualVariant, getBottleTexture } from '@/render/textures';
+import type { DriftBottlePlacement } from '@/sim/missions/missionController';
+import { clamp } from '@/sim/physics/rowingSim';
 import {
   BOATHOUSE_LAYOUT,
   type ChunkTopology,
   SIGNATURE_PROP_PHYSICS,
-} from '../../sim/world/chunkTopology';
-import type { WorldSim } from '../../sim/world/worldSim';
-import { DisposableBag } from '../disposable';
-import { GraphicsContextRegistry } from '../graphicsContextRegistry';
-import { type BottleVisualVariant, getBottleTexture } from '../textures';
+} from '@/sim/world/chunkTopology';
+import type { WorldSim } from '@/sim/world/worldSim';
+import type RAPIER from '@dimforge/rapier2d-compat';
+import alea from 'alea';
+import { GlowFilter } from 'pixi-filters/glow';
+import { Container, type Filter, Graphics, Sprite, type Texture } from 'pixi.js';
 import { traceSmoothClosedLoop } from './geometryHelpers';
 import { drawProceduralBottle } from './proceduralArt';
 import type {

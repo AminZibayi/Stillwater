@@ -1,12 +1,12 @@
+import type { BiomeDefinition, BiomeId, ShrineActType } from '@/content/biomes';
+import type { TimeOfDay, WeatherMode } from '@/content/palettes';
+import type { BottleVisualVariant } from '@/render/textures';
+import type { SignaturePropType } from '@/sim/world/chunkTopology';
 import type RAPIER from '@dimforge/rapier2d-compat';
 import type { GlowFilter } from 'pixi-filters/glow';
 import type { Container, Graphics, Sprite } from 'pixi.js';
-import type { BiomeDefinition, BiomeId, ShrineActType } from '../../content/biomes';
-import type { TimeOfDay, WeatherMode } from '../../content/palettes';
-import type { SignaturePropType } from '../../sim/world/chunkTopology';
-import type { BottleVisualVariant } from '../textures';
 
-export type { WakeSample } from '../vfx/wake';
+export type { WakeSample } from '@/render/vfx/wake';
 
 export interface FrogState {
   present: boolean;

@@ -6,7 +6,7 @@ import {
   lerp,
   projBoat3D,
   solveTwoBoneIK,
-} from '../../sim/physics/rowingSim';
+} from '@/sim/physics/rowingSim';
 import type { PickupPoseState } from './boatScene';
 
 export const QUIET_LAUNCH_UPPER_ARM = 14.2;

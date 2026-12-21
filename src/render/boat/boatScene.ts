@@ -1,7 +1,7 @@
+import type { BoatSkin } from '@/content/cosmetics';
+import type { CraftType } from '@/platform/persistence';
+import type { BoatSimulation } from '@/sim/physics/rowingSim';
 import type { Container, Graphics } from 'pixi.js';
-import type { BoatSkin } from '../../content/cosmetics';
-import type { CraftType } from '../../platform/persistence';
-import type { BoatSimulation } from '../../sim/physics/rowingSim';
 
 export const INK = 0x10161b;
 export const CREAM = 0xeeece2;

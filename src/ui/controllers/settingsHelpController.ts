@@ -1,6 +1,6 @@
-import { formatNumber, getBiomeName, m } from '../../platform/i18n';
-import type { UnlockedTools } from '../../platform/persistence';
-import type { HudVolumeChannel } from '../hudTypes';
+import { formatNumber, getBiomeName, m } from '@/platform/i18n';
+import type { UnlockedTools } from '@/platform/persistence';
+import type { HudVolumeChannel } from '@/ui/hudTypes';
 import type { HudRuntime } from './hudRuntime';
 import type { UiController } from './types';
 

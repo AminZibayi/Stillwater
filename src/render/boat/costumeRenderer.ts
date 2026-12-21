@@ -1,12 +1,12 @@
-import type { Graphics } from 'pixi.js';
-import type { RowerCostume } from '../../content/cosmetics';
+import type { RowerCostume } from '@/content/cosmetics';
 import {
   type BoatSimulation,
   type Vec2,
   clamp,
   easeInOutCubic,
   lerp,
-} from '../../sim/physics/rowingSim';
+} from '@/sim/physics/rowingSim';
+import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, CREAM, CREAM_FAR, INK } from './boatScene';
 
 export function drawCostumeTorso(

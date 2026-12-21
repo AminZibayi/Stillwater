@@ -1,5 +1,5 @@
+import { solveTwoBoneIK } from '@/sim/physics/rowingSim';
 import { describe, expect, it } from 'vitest';
-import { solveTwoBoneIK } from '../sim/physics/rowingSim';
 import {
   QUIET_LAUNCH_FOREARM,
   QUIET_LAUNCH_UPPER_ARM,

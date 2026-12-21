@@ -1,6 +1,6 @@
+import { ISO_SQUASH, worldToIso, worldToIsoInto } from '@/content/palettes';
+import { clamp } from '@/sim/physics/rowingSim';
 import type { Graphics } from 'pixi.js';
-import { ISO_SQUASH, worldToIso, worldToIsoInto } from '../../content/palettes';
-import { clamp } from '../../sim/physics/rowingSim';
 
 interface Eddy {
   x: number;

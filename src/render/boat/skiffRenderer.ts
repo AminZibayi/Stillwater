@@ -1,6 +1,5 @@
-import type { Graphics } from 'pixi.js';
-import type { BoatSkin, RowerCostume } from '../../content/cosmetics';
-import { type PondPalette, rgbToHex } from '../../content/palettes';
+import type { BoatSkin, RowerCostume } from '@/content/cosmetics';
+import { type PondPalette, rgbToHex } from '@/content/palettes';
 import {
   type BoatSimulation,
   type PaddleRig3D,
@@ -8,7 +7,8 @@ import {
   lerp,
   projBoat3D,
   solveTwoBoneIK,
-} from '../../sim/physics/rowingSim';
+} from '@/sim/physics/rowingSim';
+import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, INK } from './boatScene';
 import { drawArmAndHand, drawCostumeHead, drawCostumeTorso } from './costumeRenderer';
 import { getPickupKinematics } from './quietLaunchIk';

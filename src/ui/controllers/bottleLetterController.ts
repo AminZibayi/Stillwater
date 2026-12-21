@@ -1,10 +1,10 @@
-import type { BiomeId } from '../../content/biomes';
-import { type BottleId, DRIFT_BOTTLE_CATALOG } from '../../content/cosmetics';
-import type { TimeOfDay } from '../../content/palettes';
-import { assetCssUrl } from '../../platform/assetUrl';
-import { getBiomeName, getBottleCopy } from '../../platform/i18n';
-import type { HudCallbacks } from '../hudTypes';
-import type { OverlayManager } from '../overlayManager';
+import type { BiomeId } from '@/content/biomes';
+import { type BottleId, DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
+import type { TimeOfDay } from '@/content/palettes';
+import { assetCssUrl } from '@/platform/assetUrl';
+import { getBiomeName, getBottleCopy } from '@/platform/i18n';
+import type { HudCallbacks } from '@/ui/hudTypes';
+import type { OverlayManager } from '@/ui/overlayManager';
 import { prefersReducedMotion } from './hudDom';
 import type { UiController } from './types';
 

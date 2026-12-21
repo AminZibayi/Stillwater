@@ -1,5 +1,5 @@
+import { formatNumber, m } from '@/platform/i18n';
 import gsap from 'gsap';
-import { formatNumber, m } from '../../platform/i18n';
 import type { HudRuntime } from './hudRuntime';
 import type { UiController } from './types';
 

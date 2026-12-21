@@ -1,5 +1,5 @@
-import type { StillwaterSaveV1 } from '../../core/saveTypes';
-import { saveState } from '../../platform/persistence';
+import type { StillwaterSaveV1 } from '@/core/saveTypes';
+import { saveState } from '@/platform/persistence';
 
 export interface PersistenceCoordinatorDeps {
   save: StillwaterSaveV1;

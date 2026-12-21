@@ -1,4 +1,3 @@
-import alea from 'alea';
 import {
   type BiomeId,
   type SignaturePropType,
@@ -13,11 +12,12 @@ import {
   toroidalDistance,
   wrapChunkX,
   wrapChunkZ,
-} from '../../content/biomes';
-import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from '../../content/cosmetics';
-import { CHUNK_SIZE, type TimeOfDay, type WeatherMode } from '../../content/palettes';
-import { addUnique } from '../../core/math';
-import type { CraftType, StillwaterSaveV1, UnlockedTools } from '../../core/saveTypes';
+} from '@/content/biomes';
+import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
+import { CHUNK_SIZE, type TimeOfDay, type WeatherMode } from '@/content/palettes';
+import { addUnique } from '@/core/math';
+import type { CraftType, StillwaterSaveV1, UnlockedTools } from '@/core/saveTypes';
+import alea from 'alea';
 
 export type RitualId =
   | 'harmonic_lantern_chain'

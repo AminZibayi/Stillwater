@@ -5,7 +5,7 @@ export {
   isoToWorldInto,
   worldToIso,
   worldToIsoInto,
-} from '../core/iso';
+} from '@/core/iso';
 
 export type TimeOfDay = 'midnight' | 'dawn' | 'jade' | 'dusk';
 export type WeatherMode = 'still' | 'breeze' | 'mist' | 'rain';

@@ -1,12 +1,7 @@
-import {
-  type PondPalette,
-  type TimeOfDay,
-  type WeatherMode,
-  rgbToHex,
-} from '../../content/palettes';
-import { ISO_SQUASH, worldToIso } from '../../core/iso';
-import { clamp, lerp } from '../../core/math';
-import { SIGNATURE_PROP_PHYSICS } from '../../sim/world/chunkTopology';
+import { type PondPalette, type TimeOfDay, type WeatherMode, rgbToHex } from '@/content/palettes';
+import { ISO_SQUASH, worldToIso } from '@/core/iso';
+import { clamp, lerp } from '@/core/math';
+import { SIGNATURE_PROP_PHYSICS } from '@/sim/world/chunkTopology';
 import {
   drawFlyingHeron,
   drawPerchedHeron,

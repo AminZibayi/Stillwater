@@ -1,5 +1,5 @@
+import type { CraftType } from '@/core/saveTypes';
 import type RAPIER from '@dimforge/rapier2d-compat';
-import type { CraftType } from '../../core/saveTypes';
 
 export type StrokePhase = 'rest' | 'catch' | 'drive' | 'release' | 'recovery' | 'switch';
 export type LanternChoreoStage = 'idle' | 'retrieve' | 'kindle' | 'lower' | 'reclaim';

@@ -11,10 +11,10 @@ import {
   toroidalDistance,
   wrapChunkX,
   wrapChunkZ,
-} from '../../content/biomes';
-import { CHUNK_SIZE, ISO_SQUASH } from '../../core/iso';
-import { SeededRng } from '../../core/prng';
-import { clamp, lerp } from '../physics/rowingSim';
+} from '@/content/biomes';
+import { CHUNK_SIZE, ISO_SQUASH } from '@/core/iso';
+import { SeededRng } from '@/core/prng';
+import { clamp, lerp } from '@/sim/physics/rowingSim';
 import { type ChunkStreamView, computeChunkCoverage, resolveChunkTopology } from './chunkTopology';
 import { type ScheduledChimeLit, SimTimerQueue } from './simTimerQueue';
 

@@ -1,5 +1,5 @@
+import type { ActiveOverlayId, OverlayManager } from '@/ui/overlayManager';
 import gsap from 'gsap';
-import type { ActiveOverlayId, OverlayManager } from '../overlayManager';
 import { prefersReducedMotion } from './hudDom';
 import type { UiController } from './types';
 

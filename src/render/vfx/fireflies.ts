@@ -1,7 +1,7 @@
+import { WORLD_SIZE_X, WORLD_SIZE_Z, toroidalDeltaX, toroidalDeltaZ } from '@/content/biomes';
+import { ISO_SQUASH, type TimeOfDay, type WeatherMode, worldToIso } from '@/content/palettes';
+import { clamp, lerp } from '@/sim/physics/rowingSim';
 import { type Container, type Graphics, Sprite, type Texture } from 'pixi.js';
-import { WORLD_SIZE_X, WORLD_SIZE_Z, toroidalDeltaX, toroidalDeltaZ } from '../../content/biomes';
-import { ISO_SQUASH, type TimeOfDay, type WeatherMode, worldToIso } from '../../content/palettes';
-import { clamp, lerp } from '../../sim/physics/rowingSim';
 import { lerpHexColor } from './color';
 
 export interface FireflyAnchor {

@@ -1,12 +1,6 @@
-import { BOAT_SKINS, COSTUMES, QUIET_LAUNCH_MILESTONES } from '../../content/cosmetics';
-import {
-  formatNumber,
-  getBiomeName,
-  getBoatSkinCopy,
-  getCostumeCopy,
-  m,
-} from '../../platform/i18n';
-import type { CraftType, StillwaterSaveV1 } from '../../platform/persistence';
+import { BOAT_SKINS, COSTUMES, QUIET_LAUNCH_MILESTONES } from '@/content/cosmetics';
+import { formatNumber, getBiomeName, getBoatSkinCopy, getCostumeCopy, m } from '@/platform/i18n';
+import type { CraftType, StillwaterSaveV1 } from '@/platform/persistence';
 import type { HudRuntime } from './hudRuntime';
 import type { UiController } from './types';
 

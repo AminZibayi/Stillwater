@@ -1,7 +1,7 @@
-import { type PondPalette, type TimeOfDay, rgbToHex } from '../../content/palettes';
-import { ISO_SQUASH, worldToIso } from '../../core/iso';
-import { clamp, lerp } from '../../core/math';
-import { BOATHOUSE_LAYOUT } from '../../sim/world/chunkTopology';
+import { type PondPalette, type TimeOfDay, rgbToHex } from '@/content/palettes';
+import { ISO_SQUASH, worldToIso } from '@/core/iso';
+import { clamp, lerp } from '@/core/math';
+import { BOATHOUSE_LAYOUT } from '@/sim/world/chunkTopology';
 import { traceSmoothClosedLoop } from './geometryHelpers';
 import { drawProceduralSundial, mixColor } from './proceduralArt';
 import type { MooringPier } from './worldTypes';

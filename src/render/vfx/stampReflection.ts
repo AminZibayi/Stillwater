@@ -1,7 +1,7 @@
+import { ISO_SQUASH, worldToIso } from '@/content/palettes';
+import { loadGoldenLineArtStampTexture } from '@/render/textures';
+import { clamp } from '@/sim/physics/rowingSim';
 import { type Container, type Graphics, Sprite, type Texture } from 'pixi.js';
-import { ISO_SQUASH, worldToIso } from '../../content/palettes';
-import { clamp } from '../../sim/physics/rowingSim';
-import { loadGoldenLineArtStampTexture } from '../textures';
 
 export const MAX_WATER_STAMP_REFLECTIONS = 4;
 

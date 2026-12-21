@@ -1,5 +1,4 @@
-import alea from 'alea';
-import { CHUNK_SIZE } from '../core/iso';
+import { CHUNK_SIZE } from '@/core/iso';
 import {
   WORLD_CHUNKS_X,
   WORLD_CHUNKS_Z,
@@ -18,7 +17,8 @@ import {
   wrapChunkZ,
   wrapWorldX,
   wrapWorldZ,
-} from '../core/torus';
+} from '@/core/torus';
+import alea from 'alea';
 
 export {
   WORLD_CHUNKS_X,

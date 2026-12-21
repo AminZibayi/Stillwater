@@ -1,7 +1,7 @@
-import type { BiomeId } from '../content/biomes';
-import type { TimeOfDay, WeatherMode } from '../content/palettes';
-import type { DiurnalPace } from '../content/scenarios';
-import type { CraftType, StillwaterSaveV1, UnlockedTools } from '../platform/persistence';
+import type { BiomeId } from '@/content/biomes';
+import type { TimeOfDay, WeatherMode } from '@/content/palettes';
+import type { DiurnalPace } from '@/content/scenarios';
+import type { CraftType, StillwaterSaveV1, UnlockedTools } from '@/platform/persistence';
 
 /** Structural mirror of the audio engine's channel/timbre IDs so `src/ui/` stays isolated. */
 export type HudVolumeChannel = 'master' | 'water' | 'nature' | 'music';

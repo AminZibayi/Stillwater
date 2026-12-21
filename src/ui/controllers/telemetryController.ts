@@ -1,4 +1,4 @@
-import { formatNumber, m } from '../../platform/i18n';
+import { formatNumber, m } from '@/platform/i18n';
 import type { HudDom } from './hudDom';
 import type { UiController } from './types';
 

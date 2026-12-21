@@ -1,6 +1,6 @@
-import { getWaterChunks } from '../../content/biomes';
-import { DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES, POND_ARTS_CATALOG } from '../../content/cosmetics';
-import { assetCssUrl, assetUrl } from '../../platform/assetUrl';
+import { getWaterChunks } from '@/content/biomes';
+import { DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES, POND_ARTS_CATALOG } from '@/content/cosmetics';
+import { assetCssUrl, assetUrl } from '@/platform/assetUrl';
 import {
   formatNumber,
   getBiomeName,
@@ -8,10 +8,10 @@ import {
   getJournalNoteCopy,
   getPondArtCopy,
   m,
-} from '../../platform/i18n';
-import type { StillwaterSaveV1 } from '../../platform/persistence';
-import { CHART_H, CHART_W, buildSanctuaryChartData } from '../../sanctuaryChart';
-import type { PondJournalStats } from '../hudTypes';
+} from '@/platform/i18n';
+import type { StillwaterSaveV1 } from '@/platform/persistence';
+import { CHART_H, CHART_W, buildSanctuaryChartData } from '@/sanctuaryChart';
+import type { PondJournalStats } from '@/ui/hudTypes';
 import type { HudRuntime } from './hudRuntime';
 import type { UiController } from './types';
 

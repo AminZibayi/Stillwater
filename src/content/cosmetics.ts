@@ -1,5 +1,5 @@
-import { addUnique } from '../core/math';
-import type { StillwaterSaveV1 } from '../core/saveTypes';
+import { addUnique } from '@/core/math';
+import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import type { BiomeId } from './biomes';
 
 export type CostumeId =

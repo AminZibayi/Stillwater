@@ -1,6 +1,6 @@
+import { worldToIso } from '@/content/palettes';
+import { clamp } from '@/sim/physics/rowingSim';
 import type { Graphics } from 'pixi.js';
-import { worldToIso } from '../../content/palettes';
-import { clamp } from '../../sim/physics/rowingSim';
 
 export interface WakeSample {
   x: number;

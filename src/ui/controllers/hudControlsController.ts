@@ -1,7 +1,7 @@
+import { formatNumber, getChimeCopy, m } from '@/platform/i18n';
+import type { StillwaterSaveV1 } from '@/platform/persistence';
+import type { HudChimeTimbre } from '@/ui/hudTypes';
 import gsap from 'gsap';
-import { formatNumber, getChimeCopy, m } from '../../platform/i18n';
-import type { StillwaterSaveV1 } from '../../platform/persistence';
-import type { HudChimeTimbre } from '../hudTypes';
 import type { HudRuntime } from './hudRuntime';
 import type { UiController } from './types';
 

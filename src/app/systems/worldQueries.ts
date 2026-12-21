@@ -1,6 +1,6 @@
-import { CHUNK_SIZE } from '../../core/iso';
-import { toroidalDistance } from '../../core/torus';
-import type { NearbySignaturePropInfo } from '../../sim/missions/missionController';
+import { CHUNK_SIZE } from '@/core/iso';
+import { toroidalDistance } from '@/core/torus';
+import type { NearbySignaturePropInfo } from '@/sim/missions/missionController';
 
 /** Returns true when `(wx, wz)` lies strictly inside a chunk by at least `margin` world units. */
 export function isWellInsideChunk(wx: number, wz: number, margin = 18): boolean {

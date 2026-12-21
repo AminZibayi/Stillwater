@@ -1,7 +1,3 @@
-import type RAPIER from '@dimforge/rapier2d-compat';
-import alea from 'alea';
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
-import { createNoise2D } from 'simplex-noise';
 import {
   type BiomeDefinition,
   type BiomeId,
@@ -9,7 +5,7 @@ import {
   getBiomeCurrentAt,
   hasFixedWeatherVane,
   hasPierSundial,
-} from '../../content/biomes';
+} from '@/content/biomes';
 import {
   CHUNK_SIZE,
   ISO_SQUASH,
@@ -19,23 +15,27 @@ import {
   type WeatherMode,
   rgbToHex,
   worldToIso,
-} from '../../content/palettes';
+} from '@/content/palettes';
+import { GraphicsContextRegistry } from '@/render/graphicsContextRegistry';
+import { createRadialGlowTexture, getBottleTexture } from '@/render/textures';
 import {
   type DriftBottlePlacement,
   type NearbySanctuaryInfo,
   type NearbySignaturePropInfo,
   getDriftBottleSpawnPlan,
-} from '../../sim/missions/missionController';
-import { type IslandObstacle, clamp, lerp } from '../../sim/physics/rowingSim';
+} from '@/sim/missions/missionController';
+import { type IslandObstacle, clamp, lerp } from '@/sim/physics/rowingSim';
 import {
   BOATHOUSE_LAYOUT,
   type ChunkStreamView,
   resolveChunkTopology,
-} from '../../sim/world/chunkTopology';
-import { WorldSim } from '../../sim/world/worldSim';
-import { drawWishLanternGeometry } from '../../wishLanternArt';
-import { GraphicsContextRegistry } from '../graphicsContextRegistry';
-import { createRadialGlowTexture, getBottleTexture } from '../textures';
+} from '@/sim/world/chunkTopology';
+import { WorldSim } from '@/sim/world/worldSim';
+import { drawWishLanternGeometry } from '@/wishLanternArt';
+import type RAPIER from '@dimforge/rapier2d-compat';
+import alea from 'alea';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { createNoise2D } from 'simplex-noise';
 import { ChunkView, unloadChunkView } from './chunkView';
 import { traceSmoothClosedLoop } from './geometryHelpers';
 import { renderHorizonLineView } from './horizonView';

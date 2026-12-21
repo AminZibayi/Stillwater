@@ -1,13 +1,8 @@
+import type { BiomeId } from '@/content/biomes';
+import type { TimeOfDay, WeatherMode } from '@/content/palettes';
+import { addUnique } from '@/core/math';
+import type { CraftType, StillwaterSaveV1, StillwaterStats, UnlockedTools } from '@/core/saveTypes';
 import { z } from 'zod';
-import type { BiomeId } from '../content/biomes';
-import type { TimeOfDay, WeatherMode } from '../content/palettes';
-import { addUnique } from '../core/math';
-import type {
-  CraftType,
-  StillwaterSaveV1,
-  StillwaterStats,
-  UnlockedTools,
-} from '../core/saveTypes';
 
 export type { CraftType, StillwaterSaveV1, StillwaterStats, UnlockedTools };
 export { addUnique };

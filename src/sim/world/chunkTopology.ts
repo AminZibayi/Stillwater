@@ -3,9 +3,9 @@ import {
   getBiomeAt,
   getChunkLanternWorldPos,
   hasOutpostPier,
-} from '../../content/biomes';
-import { CHUNK_SIZE, ISO_SQUASH } from '../../core/iso';
-import { wrapChunkX, wrapChunkZ } from '../../core/torus';
+} from '@/content/biomes';
+import { CHUNK_SIZE, ISO_SQUASH } from '@/core/iso';
+import { wrapChunkX, wrapChunkZ } from '@/core/torus';
 
 export type SignaturePropType =
   | 'wind_chime_post'

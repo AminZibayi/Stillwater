@@ -1,6 +1,6 @@
+import { ISO_SQUASH, worldToIso } from '@/content/palettes';
+import { clamp, lerp } from '@/sim/physics/rowingSim';
 import type { Graphics } from 'pixi.js';
-import { ISO_SQUASH, worldToIso } from '../../content/palettes';
-import { clamp, lerp } from '../../sim/physics/rowingSim';
 import { SILENT_OAR_SILVER, lerpHexColor } from './color';
 
 interface Ripple {

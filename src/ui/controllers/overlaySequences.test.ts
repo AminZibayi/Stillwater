@@ -1,8 +1,8 @@
+import { assetCssUrl } from '@/platform/assetUrl';
+import { getBottleCopy } from '@/platform/i18n';
+import { OverlayManager } from '@/ui/overlayManager';
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { assetCssUrl } from '../../platform/assetUrl';
-import { getBottleCopy } from '../../platform/i18n';
-import { OverlayManager } from '../overlayManager';
 import { BottleLetterController, getBottleLetterPaper } from './bottleLetterController';
 import { DrawerController } from './drawerController';
 import {
