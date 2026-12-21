@@ -17,6 +17,7 @@ import {
 } from '@/content/palettes';
 import { type DiurnalPace, ScenarioDirector } from '@/content/scenarios';
 import {
+  applyDocumentLocale,
   getBiomeName,
   getJournalNoteCopy,
   getSplashStrings,
@@ -42,6 +43,7 @@ import { PondWorld, type WorldCallbacks } from '@/world';
 import RAPIER from '@dimforge/rapier2d-compat';
 import { Application } from 'pixi.js';
 import { AudioSystem } from './systems/audioSystem';
+import { BoatPoseInterpolator } from './systems/boatPose';
 import { CameraSystem } from './systems/cameraSystem';
 import { FramePipeline } from './systems/framePipeline';
 import type { GameContext } from './systems/gameContext';
@@ -83,6 +85,7 @@ export async function createGameRuntime(): Promise<void> {
   document.getElementById('bootVeil')?.classList.add('is-gone');
   window.setTimeout(() => document.getElementById('bootVeil')?.remove(), 1450);
 
+  applyDocumentLocale();
   hydrateStaticDom();
   const host = document.getElementById('canvasHost') as HTMLElement;
 
@@ -112,6 +115,7 @@ export async function createGameRuntime(): Promise<void> {
   world.setFinaleBottleUnlocked(isFinaleBottleAvailable(save));
   const boat = new BoatSimulation();
   boat.attachRapierBody(RAPIER, physicsWorld);
+  const boatPose = new BoatPoseInterpolator();
   boat.activeCraft = save.quietLaunchUnlocked ? save.activeCraft : 'skiff';
   const firstShrine = getChunkLanternWorldPos(0, 0);
   if (save.litSanctuaries.length === 0 && !save.tools.waterBell) {
@@ -119,6 +123,7 @@ export async function createGameRuntime(): Promise<void> {
     boat.facing = firstShrine.x >= boat.x ? 1 : -1;
     boat.facingVisual = boat.facing;
   }
+  boatPose.reset(boat);
 
   const boatRenderer = new BoatRenderer();
   boatRenderer.setCosmetics(save.equippedCostume, save.equippedBoatSkin);
@@ -164,6 +169,7 @@ export async function createGameRuntime(): Promise<void> {
     physicsWorld,
     world,
     boat,
+    boatPose,
     boatRenderer,
     vfx,
     atmosphere,

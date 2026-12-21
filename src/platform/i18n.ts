@@ -364,6 +364,20 @@ export function getSplashStrings(): SplashStrings {
 
 const numberFormatCache = new Map<string, Intl.NumberFormat>();
 
+const RTL_LOCALES = new Set(['fa', 'ar', 'he', 'ur']);
+
+export function isRtlLocale(locale: string): boolean {
+  const base = locale.toLowerCase().split('-')[0];
+  return RTL_LOCALES.has(base);
+}
+
+/** Synchronizes `<html lang>` and `<html dir>` with the active Paraglide locale. */
+export function applyDocumentLocale(doc: Document = document): void {
+  const locale = getLocale();
+  doc.documentElement.lang = locale;
+  doc.documentElement.dir = isRtlLocale(locale) ? 'rtl' : 'ltr';
+}
+
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
   const locale = getLocale();
   const cacheKey = `${locale}|${options ? JSON.stringify(options) : ''}`;

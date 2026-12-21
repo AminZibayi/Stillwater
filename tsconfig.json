@@ -19,5 +19,5 @@
       "@generated/*": ["./generated/*"]
     }
   },
-  "include": ["src", "generated"]
+  "include": ["src", "generated", "vite-plugins"]
 }

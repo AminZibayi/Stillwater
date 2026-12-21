@@ -71,14 +71,16 @@ export class CameraSystem {
   }
 
   /** Smooth camera follow + continuous unwrapped delta tracking + smooth zoom (75%-200%). */
-  public update(dt: number, boat: BoatSimulation): void {
+  public update(dt: number, boat: BoatSimulation, pose?: { x: number; z: number }): void {
     const { app, worldRoot } = this.ctx;
     this.camZoom = lerp(this.camZoom, this.targetZoomValue, Math.min(1, dt * 10));
     if (Math.abs(this.targetZoomValue - this.camZoom) < 0.0005) {
       this.camZoom = this.targetZoomValue;
     }
-    const nextCamX = lerp(this.camX, boat.x + boat.vx * 0.35, Math.min(1, dt * 3.8));
-    const nextCamZ = lerp(this.camZ, boat.z + boat.vz * 0.35, Math.min(1, dt * 3.8));
+    const targetX = pose?.x ?? boat.x;
+    const targetZ = pose?.z ?? boat.z;
+    const nextCamX = lerp(this.camX, targetX + boat.vx * 0.35, Math.min(1, dt * 3.8));
+    const nextCamZ = lerp(this.camZ, targetZ + boat.vz * 0.35, Math.min(1, dt * 3.8));
     this.unwrappedCamX += nextCamX - this.camX;
     this.unwrappedCamZ += nextCamZ - this.camZ;
     this.camX = nextCamX;

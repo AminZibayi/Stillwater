@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { defineConfig } from 'vite';
+import { siteUrlPlugin } from './vite-plugins/siteUrl';
 
 export default defineConfig({
   base: './',
@@ -17,6 +18,7 @@ export default defineConfig({
       emitTsDeclarations: true,
       strategy: ['localStorage', 'baseLocale'],
     }),
+    siteUrlPlugin(),
   ],
   server: {
     host: '127.0.0.1',
@@ -24,7 +26,7 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
-    sourcemap: true,
+    sourcemap: process.env.SOURCEMAP === '1',
     rollupOptions: {
       output: {
         manualChunks: {

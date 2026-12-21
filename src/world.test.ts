@@ -279,6 +279,78 @@ describe('Drift-Bottle Visual Mood & Harmonic Buoyancy Contracts', () => {
   });
 });
 
+describe('WorldView Simulation-Clock Chime Echoes', () => {
+  const callbacks = {
+    onLanternLit: vi.fn(),
+    onFrogLeap: () => {},
+    onFrogCroak: () => {},
+    onFishBreach: () => {},
+    onFishSplash: () => {},
+    onReedRustle: () => {},
+    onDragonflyPerch: () => {},
+  };
+
+  it('fires due chime-echo lanterns from advanceSimClock, not render time', () => {
+    let acousticChunk: { cx: number; cz: number } | null = null;
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z && !acousticChunk; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        if (getBiomeShrineAct(getBiomeAt(cx, cz).id) === 'acoustic') {
+          acousticChunk = { cx, cz };
+          break;
+        }
+      }
+    }
+    expect(acousticChunk).not.toBeNull();
+    if (!acousticChunk) return;
+
+    const world = new PondWorld();
+    const wx = (acousticChunk.cx + 0.5) * CHUNK_SIZE;
+    const wz = (acousticChunk.cz + 0.5) * CHUNK_SIZE;
+    world.ensureChunks(wx, wz, null, null, () => {});
+    const chunk = world.chunks.get(`${acousticChunk.cx},${acousticChunk.cz}`);
+    expect(chunk?.lantern.shrineAct).toBe('acoustic');
+    if (!chunk) return;
+
+    callbacks.onLanternLit.mockClear();
+    world.advanceSimClock(10, callbacks);
+    world.triggerChimeWave(chunk.lantern.x, chunk.lantern.z, callbacks);
+
+    // Rendering far in the future must not drain simulation timers ahead of the fixed step.
+    world.updateAndRender(
+      0.016,
+      30.0,
+      chunk.lantern.x,
+      chunk.lantern.z,
+      0,
+      0,
+      1,
+      chunk.lantern.x,
+      chunk.lantern.z,
+      1280,
+      720,
+      null,
+      [],
+      THEMES.dawn,
+      callbacks,
+      1.0,
+      1.0,
+      1.0,
+      false,
+      1.0,
+      { weather: 'mist', timeOfDay: 'dawn' },
+    );
+    expect(chunk.lantern.lit).toBe(false);
+    expect(callbacks.onLanternLit).not.toHaveBeenCalled();
+
+    world.advanceSimClock(10.1, callbacks);
+    expect(chunk.lantern.lit).toBe(false);
+
+    world.advanceSimClock(10.2, callbacks);
+    expect(chunk.lantern.lit).toBe(true);
+    expect(callbacks.onLanternLit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon', () => {
   const noopCallbacks = {
     onLanternLit: () => {},

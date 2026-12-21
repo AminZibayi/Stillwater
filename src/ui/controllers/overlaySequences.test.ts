@@ -450,10 +450,7 @@ describe('UI controllers in happy-dom (overlays, popovers, bottle letter, vignet
     drawers.dispose();
   });
 
-  it('dirty-checks VignetteController CSS custom property writes and supports RTL root dir', () => {
-    document.documentElement.dir = 'rtl';
-    expect(document.documentElement.dir).toBe('rtl');
-
+  it('dirty-checks VignetteController CSS custom property writes', () => {
     const spy = vi.spyOn(document.documentElement.style, 'setProperty');
     const vignette = new VignetteController();
     vignette.update([12, 24, 36], 0.4);

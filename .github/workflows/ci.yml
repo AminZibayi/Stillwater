@@ -41,6 +41,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Check i18n message parity
+        run: pnpm run i18n:check
+
       - name: Check architecture boundaries
         run: pnpm arch:check
 

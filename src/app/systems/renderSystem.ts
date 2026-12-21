@@ -65,7 +65,7 @@ export class RenderSystem {
   }
 
   /** Runs one render frame; `alpha` is the fixed-step interpolation remainder. */
-  public render(dt: number, _alpha: number): void {
+  public render(dt: number, alpha: number): void {
     const { ctx, camera } = this;
     const {
       app,
@@ -89,6 +89,7 @@ export class RenderSystem {
     } = ctx;
     ctx.renderElapsed += dt;
     const elapsed = ctx.renderElapsed;
+    const pose = ctx.boatPose.sample(boat, alpha);
 
     // Smooth atmospheric theme, water shader & vignette blend
     blendTheme(currentTheme, ctx.targetTheme, Math.min(1, dt * 2.2));
@@ -118,8 +119,8 @@ export class RenderSystem {
     world.updateAndRender(
       dt,
       elapsed,
-      boat.x,
-      boat.z,
+      pose.x,
+      pose.z,
       boat.vx,
       boat.vz,
       boat.facingVisual,
@@ -156,9 +157,9 @@ export class RenderSystem {
       boatRenderer.getActiveCraft() === 'skiff'
         ? (boatRenderer.getActiveBoatSkin().ambientWarmth ?? 0)
         : 0;
-    const lanternWarmth = Math.max(world.getNearestLanternWarmth(boat.x, boat.z), skinWarmth);
+    const lanternWarmth = Math.max(world.getNearestLanternWarmth(pose.x, pose.z), skinWarmth);
     boatRenderer.setBowDragonfly(missionController.isBowDragonflyPerched());
-    boatRenderer.render(boat, palette, elapsed, lanternWarmth);
+    boatRenderer.render(boat, palette, elapsed, lanternWarmth, pose);
 
     // Update theme-specific atmospheric details & GPU water shader (using continuous unwrapped camera)
     atmosphere.update(
@@ -201,8 +202,8 @@ export class RenderSystem {
     // Diegetic opening pull motes toward Lantern Cove's first Stone Shrine before Water Bell unlocks
     if (!save.tools.waterBell && save.litSanctuaries.length === 0 && !ctx.splashActive) {
       const firstShrine = ctx.firstShrine;
-      const toShrineX = firstShrine.x - boat.x;
-      const toShrineZ = firstShrine.z - boat.z;
+      const toShrineX = firstShrine.x - pose.x;
+      const toShrineZ = firstShrine.z - pose.z;
       const distToShrine = Math.hypot(toShrineX, toShrineZ);
       const boatSpeed = Math.hypot(boat.vx, boat.vz);
       const dotToward =
@@ -224,7 +225,7 @@ export class RenderSystem {
       if (!rowingTowardShrine && distToShrine > 130 && this.openingPullCharge > 0) {
         this.openingPullCooldown -= dt;
         if (this.openingPullCooldown <= 0) {
-          vfx.spawnOpeningPullMote(boat.x, boat.z, firstShrine.x, firstShrine.z);
+          vfx.spawnOpeningPullMote(pose.x, pose.z, firstShrine.x, firstShrine.z);
           this.openingPullCharge -= 1;
           // Progressive breathing interval as charges deplete: 3.4s -> 5.2s -> 7.5s
           this.openingPullCooldown =
@@ -259,11 +260,11 @@ export class RenderSystem {
     vfx.updateAndRender(
       dt,
       elapsed,
-      boat.x,
-      boat.z,
+      pose.x,
+      pose.z,
       boat.vx,
       boat.vz,
-      boat.heading,
+      pose.heading,
       boat.surge,
       camera.camXValue,
       camera.camZValue,
@@ -281,6 +282,6 @@ export class RenderSystem {
     );
 
     // Smooth camera follow + continuous unwrapped delta tracking + smooth zoom (75%-200%)
-    camera.update(dt, boat);
+    camera.update(dt, boat, pose);
   }
 }

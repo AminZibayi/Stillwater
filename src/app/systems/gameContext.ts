@@ -16,6 +16,7 @@ import type { WaterSurfaceFilter } from '@/waterShader';
 import type { PondWorld, WorldCallbacks } from '@/world';
 import type RAPIER from '@dimforge/rapier2d-compat';
 import type { Application, Container, Sprite } from 'pixi.js';
+import type { BoatPoseInterpolator } from './boatPose';
 import type { PersistenceCoordinator } from './persistenceCoordinator';
 
 export interface BottlePickupState {
@@ -47,6 +48,7 @@ export interface GameContext {
   physicsWorld: RAPIER.World;
   world: PondWorld;
   boat: BoatSimulation;
+  boatPose: BoatPoseInterpolator;
   boatRenderer: BoatRenderer;
   vfx: PondVfx;
   atmosphere: PondAtmosphere;

@@ -19,6 +19,7 @@ export class OriginShiftSystem {
         const { boat } = this.ctx;
         boat.x += dx;
         boat.z += dz;
+        this.ctx.boatPose.shift(dx, dz);
         boat.body?.setTranslation({ x: boat.x, y: boat.z }, true);
         if (boat.lanternChoreo.stage === 'reclaim') {
           boat.lanternChoreo.worldX += dx;

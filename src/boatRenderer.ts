@@ -151,18 +151,21 @@ export class BoatRenderer {
     palette: PondPalette,
     nowSec: number,
     lanternWarmth = 0,
+    pose?: { x: number; z: number },
   ): void {
     const dt = this.lastRenderSec >= 0 ? clamp(nowSec - this.lastRenderSec, 0, 0.1) : 0;
     this.lastRenderSec = nowSec;
 
     const costume = this.getActiveCostume();
-    const iso = worldToIso(boat.x, boat.z);
+    const rx = pose?.x ?? boat.x;
+    const rz = pose?.z ?? boat.z;
+    const iso = worldToIso(rx, rz);
     const waveBob = Math.sin(boat.bobPhase) * 1.45 + Math.sin(boat.bobPhase * 0.61 + 1.2) * 0.55;
 
     this.container.position.set(iso.x, iso.y + waveBob + boat.heave * 0.42);
     this.container.scale.set(boat.facingVisual, 1);
     this.container.rotation = boat.pitch + boat.yawOffset * 0.13;
-    this.container.zIndex = Math.round(boat.z);
+    this.container.zIndex = Math.round(rz);
 
     this.gUnder.clear();
     this.torsoGfx.clear();

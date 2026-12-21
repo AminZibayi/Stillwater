@@ -15,7 +15,7 @@
 
 ## Visual, Creature & Physics Invariants
 - Keep water shaders calm, broad, and watercolor-soft (no sharp crisscrossing wireframe/caustic grids).
-- Use true Canvas2D `createRadialGradient` textures (`src/textures.ts`) for glows and mist — never stacked hard-edged circles.
+- Use true Canvas2D `createRadialGradient` textures (`src/render/textures.ts`) for glows and mist — never stacked hard-edged circles.
 - Ambient creatures (dragonflies, fish, frogs) live in chunk world space with calm, independent behavior (never tethered to follow the player); dragonflies may not spawn or perch on pads occupied by a frog.
 - Solid props (islands, stone lanterns) need both Rapier2D colliders and inclusion in `getActiveIslands()` steering avoidance; light floating or flexible props (wish lanterns, giant lotus petals/pads, reeds) must remain non-blocking, smoothly swept by hull/wake physics, proportioned to the game palette, and assigned accurate Y-sorted `zIndex` so the player does not awkwardly overlap them.
 - Keep mooring slips (`slipX`, `slipZ`) at least `col.r + 56` away from every pier/island collider so `applyIslandAvoidance` and pointer shoreline projection never deflect click-to-steer away from docking.
@@ -37,5 +37,5 @@
 
 ## Layered Architecture & CI Gates
 - **Layers**: `src/core/` (pure math, 16×8 torus, zero-alloc iso, `EventBus`, `OriginShiftRegistry`, `SeededRng`, `saveTypes`) → `src/content/` (biomes, palettes, cosmetics, scenarios) → `src/sim/` (100% Pixi-free headless simulation: `rowingSim`, `missionController`, `chunkTopology`, `SimTimerQueue`) → `src/render/` (PixiJS v8 views, shaders, `GraphicsContextRegistry`) → `src/audio/` (`ParamRampGuard`, Tone.js engine) → `src/ui/` (`OverlayManager`, dirty-checked HUD) → `src/platform/` (`zod` persistence, input, i18n, `assetUrl`) → `src/app/` (orchestration systems).
-- **PixiJS v8.24+ safety**: Keep `pixi.js` pinned to `~8.23.0` until all shared `GraphicsContext` templates are owned by `GraphicsContextRegistry` (releasing instances via `{ context: false }`).
+- **PixiJS v8.24+ safety**: Keep `pixi.js` pinned to `^8.24.0` until all shared `GraphicsContext` templates are owned by `GraphicsContextRegistry` (releasing instances via `{ context: false }`).
 - **Full verification gate**: Run `pnpm run verify:all` (`lint` + `typecheck` + `arch:check` via `dependency-cruiser` + `test` + `build`).

@@ -13,6 +13,7 @@ project.inlang/cache/
 *.log
 .env
 .env.*
+!.env.example
 
 # Editor / OS
 .DS_Store
