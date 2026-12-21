@@ -1,5 +1,5 @@
 import { ISO_SQUASH, worldToIso } from '@/content/palettes';
-import { clamp, lerp } from '@/sim/physics/rowingSim';
+import { clamp, lerp } from '@/core/math';
 import type { Graphics } from 'pixi.js';
 import { SILENT_OAR_SILVER, lerpHexColor } from './color';
 

@@ -1,11 +1,6 @@
 import type { RowerCostume } from '@/content/cosmetics';
-import {
-  type BoatSimulation,
-  type Vec2,
-  clamp,
-  easeInOutCubic,
-  lerp,
-} from '@/sim/physics/rowingSim';
+import { clamp, easeInOutCubic, lerp } from '@/core/math';
+import type { BoatSimulation, Vec2 } from '@/sim/physics/rowingSim';
 import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, CREAM, CREAM_FAR, INK } from './boatScene';
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BIOME_LIST, type BiomeId } from './content/biomes';
-import { JOURNAL_NOTES } from './content/cosmetics';
-import { TIME_ORDER, type TimeOfDay, type WeatherMode } from './content/palettes';
+import { BIOME_LIST, type BiomeId } from './biomes';
+import { JOURNAL_NOTES } from './cosmetics';
+import { TIME_ORDER, type TimeOfDay, type WeatherMode } from './palettes';
 import {
   type ActiveSpotlight,
   BIOME_MOMENTS,
@@ -12,7 +12,7 @@ import {
   ScenarioDirector,
   type SpotlightPhase,
   type StillnessEncounterType,
-} from './content/scenarios';
+} from './scenarios';
 
 const WEATHERS: WeatherMode[] = ['still', 'breeze', 'mist', 'rain'];
 

@@ -1,4 +1,5 @@
 import { getBiomeAtWorld, getBiomeCurrentAt } from '@/content/biomes';
+import { type ChimeTimbre, getChimeTimbre } from '@/content/chimeTimbres';
 import {
   DRIFT_BOTTLE_CATALOG,
   evaluateCosmeticUnlocks,
@@ -14,11 +15,7 @@ import {
   m,
 } from '@/platform/i18n';
 import { saveState } from '@/platform/persistence';
-import {
-  type MissionEventResult,
-  getChimeTimbre,
-  isFinaleBottleAvailable,
-} from '@/sim/missions/missionController';
+import { type MissionEventResult, isFinaleBottleAvailable } from '@/sim/missions/missionController';
 import type { GameContext } from './gameContext';
 import type { UnlockRitualSystem } from './unlockRitualSystem';
 import { isSlackTideNow } from './worldQueries';
@@ -120,7 +117,7 @@ export class MissionSystem {
     }
 
     if (res.unlockedChimes.length > 0) {
-      const c = getChimeTimbre(res.unlockedChimes[0]);
+      const c: ChimeTimbre = getChimeTimbre(res.unlockedChimes[0]);
       this.rituals.queue({
         dedupeKey: `chime:${res.unlockedChimes[0]}`,
         style: 'water-reflection',

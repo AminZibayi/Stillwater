@@ -1,17 +1,18 @@
-import { Container, Graphics } from 'pixi.js';
-import { type BoatSkin, type RowerCostume, getBoatSkin, getCostume } from './content/cosmetics';
-import { type PondPalette, worldToIso } from './content/palettes';
-import type { CraftType } from './platform/persistence';
+import { type BoatSkin, type RowerCostume, getBoatSkin, getCostume } from '@/content/cosmetics';
+import { type PondPalette, worldToIso } from '@/content/palettes';
+import { clamp, lerp } from '@/core/math';
+import type { CraftType } from '@/platform/persistence';
 import type {
   BoatRenderScene,
   GunwaleFrogState,
   LaunchBoatState,
   PickupPoseState,
-} from './render/boat/boatScene';
-import { renderBowOverlays } from './render/boat/costumeRenderer';
-import { renderQuietLaunch } from './render/boat/quietLaunchRenderer';
-import { renderSkiff } from './render/boat/skiffRenderer';
-import { type BoatSimulation, clamp, lerp } from './sim/physics/rowingSim';
+} from '@/render/boat/boatScene';
+import { renderBowOverlays } from '@/render/boat/costumeRenderer';
+import { renderQuietLaunch } from '@/render/boat/quietLaunchRenderer';
+import { renderSkiff } from '@/render/boat/skiffRenderer';
+import type { BoatSimulation } from '@/sim/physics/rowingSim';
+import { Container, Graphics } from 'pixi.js';
 
 /**
  * Hand-inked editorial boat & rower renderer supporting 7 unlockable Character Costumes,

@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import {
   WORLD_HALF_X,
   WORLD_MAX_CHUNK_X,
@@ -9,22 +8,22 @@ import {
   getBiomeAtWorld,
   getChunkSignaturePropWorldPos,
   toroidalDistance,
-} from './content/biomes';
-import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from './content/cosmetics';
-import { CHUNK_SIZE } from './content/palettes';
-import { getChimeCopy } from './platform/i18n';
-import { createDefaultSave } from './platform/persistence';
+} from '@/content/biomes';
+import { CHIME_TIMBRES, getChimeTimbre } from '@/content/chimeTimbres';
+import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
+import { CHUNK_SIZE } from '@/content/palettes';
+import { getChimeCopy } from '@/platform/i18n';
+import { createDefaultSave } from '@/platform/persistence';
+import { describe, expect, it } from 'vitest';
 import {
-  CHIME_TIMBRES,
   MissionController,
   computeCompassBearing,
   computeCompassGlint,
   evaluateChimeUnlocks,
-  getChimeTimbre,
   getDriftBottleSpawnPlan,
   isFinaleBottleAvailable,
   isWithinSpatialBeaconRange,
-} from './sim/missions/missionController';
+} from './missionController';
 
 describe('Chime Timbres & Unlocks', () => {
   it('defines the 4 chime timbres with exact stamp thresholds and names', () => {

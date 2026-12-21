@@ -1,3 +1,4 @@
+import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import alea from 'alea';
 import {
   type BiomeDefinition,
@@ -10,9 +11,8 @@ import {
   hasOutpostPier,
   wrapChunkX,
   wrapChunkZ,
-} from './content/biomes';
-import { CHUNK_SIZE } from './content/palettes';
-import type { StillwaterSaveV1 } from './platform/persistence';
+} from './biomes';
+import { CHUNK_SIZE } from './palettes';
 
 export const CHART_W = 960;
 export const CHART_H = 540;

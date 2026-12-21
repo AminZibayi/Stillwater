@@ -3,7 +3,7 @@ import { DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
 import { rgbToHex } from '@/content/palettes';
 import { m } from '@/platform/i18n';
 import { addUnique } from '@/platform/persistence';
-import type { WorldCallbacks } from '@/world';
+import type { WorldCallbacks } from '@/render/world/worldTypes';
 import type { GameContext } from './gameContext';
 import type { MissionSystem } from './missionSystem';
 

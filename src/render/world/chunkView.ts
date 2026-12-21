@@ -7,11 +7,11 @@ import {
   hasPierSundial,
 } from '@/content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH, worldToIso } from '@/content/palettes';
+import { clamp } from '@/core/math';
 import { DisposableBag } from '@/render/disposable';
 import { GraphicsContextRegistry } from '@/render/graphicsContextRegistry';
 import { type BottleVisualVariant, getBottleTexture } from '@/render/textures';
 import type { DriftBottlePlacement } from '@/sim/missions/missionController';
-import { clamp } from '@/sim/physics/rowingSim';
 import {
   BOATHOUSE_LAYOUT,
   type ChunkTopology,

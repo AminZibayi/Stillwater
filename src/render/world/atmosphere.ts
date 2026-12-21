@@ -1,7 +1,7 @@
+import type { AtmosphereParams, PondPalette, TimeOfDay, WeatherMode } from '@/content/palettes';
+import { rgbToHex } from '@/content/palettes';
+import { createRadialGlowTexture } from '@/render/textures';
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import type { AtmosphereParams, PondPalette, TimeOfDay, WeatherMode } from './content/palettes';
-import { rgbToHex } from './content/palettes';
-import { createRadialGlowTexture } from './render/textures';
 
 interface MistRibbon {
   sprite: Sprite;

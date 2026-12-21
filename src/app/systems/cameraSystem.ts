@@ -1,6 +1,7 @@
 import { isoToWorld, worldToIso } from '@/content/palettes';
+import { lerp } from '@/core/math';
 import { DEFAULT_CAMERA_ZOOM, clampCameraZoom } from '@/platform/input';
-import { type BoatSimulation, lerp } from '@/sim/physics/rowingSim';
+import type { BoatSimulation } from '@/sim/physics/rowingSim';
 import type { GameContext } from './gameContext';
 
 /** Owns camera position/zoom state, pointer projection, and smooth follow framing. */

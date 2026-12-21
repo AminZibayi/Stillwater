@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import {
   WORLD_CHUNKS_X,
   WORLD_CHUNKS_Z,
@@ -8,11 +7,12 @@ import {
   WORLD_MIN_CHUNK_Z,
   wrapChunkX,
   wrapChunkZ,
-} from './content/biomes';
-import { CHUNK_SIZE, ISO_SQUASH } from './content/palettes';
-import { wakeSampleStride } from './render/vfx/wake';
-import signaturePropViewSrc from './render/world/signaturePropView.ts?raw';
-import worldViewSrc from './render/world/worldView.ts?raw';
+} from '@/content/biomes';
+import { CHUNK_SIZE, ISO_SQUASH } from '@/content/palettes';
+import { wakeSampleStride } from '@/render/vfx/wake';
+import { describe, expect, it } from 'vitest';
+import signaturePropViewSrc from '../render/world/signaturePropView.ts?raw';
+import worldViewSrc from '../render/world/worldView.ts?raw';
 
 describe('Phase 0 characterization baselines', () => {
   it('pins canonical 16x8 toroidal world dimensions (128 chunks)', () => {

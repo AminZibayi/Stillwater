@@ -16,23 +16,24 @@ import {
   rgbToHex,
   worldToIso,
 } from '@/content/palettes';
+import { clamp, lerp } from '@/core/math';
 import { GraphicsContextRegistry } from '@/render/graphicsContextRegistry';
 import { createRadialGlowTexture, getBottleTexture } from '@/render/textures';
 import { wakeSampleStride } from '@/render/vfx/wake';
+import { drawWishLanternGeometry } from '@/render/world/wishLanternArt';
 import {
   type DriftBottlePlacement,
   type NearbySanctuaryInfo,
   type NearbySignaturePropInfo,
   getDriftBottleSpawnPlan,
 } from '@/sim/missions/missionController';
-import { type IslandObstacle, clamp, lerp } from '@/sim/physics/rowingSim';
+import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import {
   BOATHOUSE_LAYOUT,
   type ChunkStreamView,
   resolveChunkTopology,
 } from '@/sim/world/chunkTopology';
 import { WorldSim } from '@/sim/world/worldSim';
-import { drawWishLanternGeometry } from '@/wishLanternArt';
 import type RAPIER from '@dimforge/rapier2d-compat';
 import alea from 'alea';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';

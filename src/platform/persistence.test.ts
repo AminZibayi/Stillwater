@@ -10,7 +10,7 @@ import {
   readBackupSaveRaw,
   resetSave,
   saveState,
-} from './platform/persistence';
+} from './persistence';
 
 function createMockStorage(initial: Record<string, string> = {}): Storage {
   const store = new Map<string, string>(Object.entries(initial));

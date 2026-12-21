@@ -1,4 +1,4 @@
-import { clamp } from '@/sim/physics/rowingSim';
+import { clamp } from '@/core/math';
 
 export const SILENT_OAR_SILVER = 0xd8e8f2;
 

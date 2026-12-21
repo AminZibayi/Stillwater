@@ -1,7 +1,8 @@
 import type { RowerCostume } from '@/content/cosmetics';
 import { type PondPalette, rgbToHex } from '@/content/palettes';
-import { type Vec2, clamp, lerp } from '@/sim/physics/rowingSim';
-import { drawWishLanternGeometry } from '@/wishLanternArt';
+import { clamp, lerp } from '@/core/math';
+import { drawWishLanternGeometry } from '@/render/world/wishLanternArt';
+import type { Vec2 } from '@/sim/physics/rowingSim';
 import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, CREAM, INK, type LaunchBoatState } from './boatScene';
 import { drawArmAndHand, drawCostumeHead, drawCostumeTorso } from './costumeRenderer';

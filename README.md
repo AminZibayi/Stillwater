@@ -28,6 +28,10 @@ The dev server is pinned to `http://127.0.0.1:5173`.
 | `pnpm format` | Auto-format the codebase with Biome |
 | `pnpm typecheck` | Compile i18n and run the strict TypeScript check |
 | `pnpm test` | Compile i18n and run the Vitest unit tests |
+| `pnpm test:coverage` | Run Vitest with V8 coverage and enforce per-layer coverage floors |
+| `pnpm e2e` | Build-independent Playwright smoke and RTL checks against `dist/` via `serve:dist` |
+| `pnpm e2e:visual` | Run the manual Playwright visual baseline spec |
+| `pnpm serve:dist` | Serve `dist/` under `/stillwater/` on `127.0.0.1:4173` |
 | `pnpm i18n:compile` | Regenerate Paraglide messages from `messages/*.json` |
 | `pnpm i18n:check` | Verify every message catalog matches `en.json` keys and `{placeholders}` |
 | `pnpm arch:check` | Enforce layered architecture boundaries with dependency-cruiser |
@@ -61,18 +65,19 @@ The brand web pack is installed in `public/`, so every file ships with the produ
 
 ## Architecture
 
-Code lives under `src/` in enforced layers:
+Code lives under `src/` in enforced layers. The `src/` root holds only entrypoints (`main.ts`, `styles.css`, ambient type declarations) and the temporary `audio.ts` exemption until its PR 2 decomposition:
 
-- `src/core/` — pure math, 16×8 torus helpers, deterministic RNG, origin-shift registry, save types
-- `src/content/` — biomes, palettes, cosmetics, chimes, scenarios, sanctuary chart art
+- `src/core/` — pure math, 16×8 torus helpers, deterministic RNG, origin-shift registry, save types, splash types
+- `src/content/` — biomes, palettes, cosmetics, chime timbres, scenarios, sanctuary chart data
 - `src/sim/` — headless, 100% Pixi-free simulation: rowing physics, missions, chunk topology, world sim, timer queue
-- `src/render/` — PixiJS v8 views, shaders, boat/world/VFX rendering, `GraphicsContextRegistry`
+- `src/render/` — PixiJS v8 views, shaders (`shaders/`), boat/world/VFX rendering, `GraphicsContextRegistry`
 - `src/audio/` — `ParamRampGuard` and spatial Tone.js audio systems
-- `src/ui/` — DOM HUD controllers, drawers, popovers, journal, overlays, styles
+- `src/ui/` — HUD controller (`hudController.ts`), splash screen, drawers, popovers, journal, overlays, styles
 - `src/platform/` — persistence, input, i18n, asset URL helpers
 - `src/app/` — runtime composition and ordered frame systems (`FramePipeline`, `FixedStepLoop`)
+- `src/integration/` — cross-layer characterization and shader contract tests
 
-`pnpm arch:check` blocks forbidden cross-layer imports, including PixiJS/UI dependencies inside `sim` and `core`.
+`pnpm arch:check` blocks forbidden cross-layer imports, including PixiJS/UI dependencies inside `sim` and `core`, and rejects new modules at the `src/` root.
 
 ## Internationalization & Persian RTL
 
