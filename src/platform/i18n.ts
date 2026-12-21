@@ -1,44 +1,44 @@
-import { m } from '../../generated/paraglide/messages.js';
-import { getLocale } from '../../generated/paraglide/runtime.js';
-import type { BiomeId } from '../content/biomes';
-import type { BoatSkinId, BottleId, CostumeId, JournalNoteId } from '../content/cosmetics';
-import type { ScenarioId } from '../content/scenarios';
-import type { ChimeTimbreId, RitualId } from '../sim/missions/missionController';
-import type { SplashStrings, SplashVariant } from '../splashScreen';
+import type { BiomeId } from '@/content/biomes';
+import type { BoatSkinId, BottleId, CostumeId, JournalNoteId } from '@/content/cosmetics';
+import type { ScenarioId } from '@/content/scenarios';
+import type { ChimeTimbreId, RitualId } from '@/sim/missions/missionController';
+import type { SplashStrings, SplashVariant } from '@/splashScreen';
+import { m } from '@generated/paraglide/messages.js';
+import { getLocale } from '@generated/paraglide/runtime.js';
 
 export { m };
 
-export interface CostumeCopy {
+interface CostumeCopy {
   name: string;
   tagline: string;
   clue: string;
 }
 
-export interface BoatSkinCopy {
+interface BoatSkinCopy {
   name: string;
   tagline: string;
   clue: string;
 }
 
-export interface ChimeCopy {
+interface ChimeCopy {
   name: string;
   clue: string;
 }
 
-export interface JournalNoteCopy {
+interface JournalNoteCopy {
   title: string;
   note: string;
   clue: string;
 }
 
-export interface BottleCopy {
+interface BottleCopy {
   title: string;
   quote: string;
   hint: string;
   stampName: string;
 }
 
-export interface PondArtCopy {
+interface PondArtCopy {
   title: string;
   note: string;
 }

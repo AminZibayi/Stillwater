@@ -1,5 +1,5 @@
-import { addUnique } from '../core/math';
-import type { StillwaterSaveV1 } from '../core/saveTypes';
+import { addUnique } from '@/core/math';
+import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import type { BiomeId } from './biomes';
 
 export type CostumeId =
@@ -50,10 +50,10 @@ export type BottleId =
   | 'bottle_09_echo'
   | 'bottle_10_nest';
 
-export type BottleArcId = 'arc_1' | 'arc_2' | 'arc_3' | 'finale';
-export type BottleVoiceId = 'nora' | 'soren_mina' | 'idris' | 'all';
+type BottleArcId = 'arc_1' | 'arc_2' | 'arc_3' | 'finale';
+type BottleVoiceId = 'nora' | 'soren_mina' | 'idris' | 'all';
 
-export type PondArtId =
+type PondArtId =
   | 'silent_oar'
   | 'stillness_encounter'
   | 'lotus_awakening'
@@ -119,7 +119,7 @@ export interface BoatSkin {
   checkUnlock: (save: StillwaterSaveV1) => boolean;
 }
 
-export type JournalNoteEntry =
+type JournalNoteEntry =
   | {
       id: JournalNoteId;
       kind: 'biome';
@@ -132,7 +132,7 @@ export type JournalNoteEntry =
       image: string;
     };
 
-export interface DriftBottleEntry {
+interface DriftBottleEntry {
   id: BottleId;
   number: string;
   biomeId: BiomeId;
@@ -142,7 +142,7 @@ export interface DriftBottleEntry {
   postcardBg: string;
 }
 
-export interface PondArtEntry {
+interface PondArtEntry {
   id: PondArtId;
   image: string;
   finite: boolean;
@@ -366,8 +366,8 @@ export const BOAT_SKINS: BoatSkin[] = [
   },
 ];
 
-export const COSTUME_MAP = new Map<string, RowerCostume>(COSTUMES.map((c) => [c.id, c]));
-export const BOAT_SKIN_MAP = new Map<string, BoatSkin>(BOAT_SKINS.map((s) => [s.id, s]));
+const COSTUME_MAP = new Map<string, RowerCostume>(COSTUMES.map((c) => [c.id, c]));
+const BOAT_SKIN_MAP = new Map<string, BoatSkin>(BOAT_SKINS.map((s) => [s.id, s]));
 
 export function getCostume(id: string): RowerCostume {
   return COSTUME_MAP.get(id) ?? COSTUMES[0];

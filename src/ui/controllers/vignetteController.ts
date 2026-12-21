@@ -1,4 +1,4 @@
-import type { RGB } from '../../content/palettes';
+import type { RGB } from '@/content/palettes';
 import type { UiController } from './types';
 
 /** Dirty-checked CSS custom property updater for the viewport vignette tint and alpha. */

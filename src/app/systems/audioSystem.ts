@@ -1,0 +1,47 @@
+import type { GameContext } from './gameContext';
+
+/**
+ * Owns gesture-gated audio unlock and per-frame spatial audio updates
+ * (listener, biome/weather mix, hull glide and motor voice).
+ */
+export class AudioSystem {
+  constructor(private readonly ctx: GameContext) {
+    window.addEventListener('pointerdown', this.handleGlobalUnlock, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('touchstart', this.handleGlobalUnlock, {
+      capture: true,
+      passive: true,
+    });
+  }
+
+  /** Resumes Tone from a real user gesture and syncs the HUD audio mute state. */
+  public ensureUnlocked(): void {
+    void this.ctx.audio.unlockOnFirstGesture().then((on) => {
+      if (on) this.ctx.hud.setAudioActive(true);
+    });
+  }
+
+  /** Per-frame audio phase: mix settings and spatial listener/voice update. */
+  public update(dt: number): void {
+    const { audio, boat, world, scenarioDirector, targetTime, weather } = this.ctx;
+    const biome = world.getBiomeAtBoat(boat.x, boat.z);
+    const lens = scenarioDirector.getLensModifiers(targetTime, weather, biome.id);
+    const waterAwakening = world.getWaterAwakeningRatio(biome.id);
+    audio.setRainBaffle(lens.willowRainBaffle);
+    audio.setBiomeAudio(biome.id);
+    audio.setRegionAwakeningRatio(waterAwakening);
+    const speed = Math.hypot(boat.vx, boat.vz);
+    audio.update(dt, boat.x, boat.z, speed, weather);
+    audio.updateMotor(boat.motorThrottle, boat.activeCraft === 'quiet_launch');
+  }
+
+  private readonly handleGlobalUnlock = (e: Event): void => {
+    // While the splash curtain is up, taps belong to the splash; audio and
+    // gameplay unlock on the actual entry gesture (onUserGesture).
+    if (this.ctx.splashActive) return;
+    if (e.target instanceof Element && e.target.closest('#muteBtn')) return;
+    this.ensureUnlocked();
+  };
+}

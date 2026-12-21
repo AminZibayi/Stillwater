@@ -1,5 +1,5 @@
+import { createDefaultSave } from '@/platform/persistence';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createDefaultSave } from '../../platform/persistence';
 import { PersistenceCoordinator } from './persistenceCoordinator';
 
 describe('src/app/systems/PersistenceCoordinator', () => {

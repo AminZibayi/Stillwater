@@ -1,4 +1,4 @@
-export type MovementKey =
+type MovementKey =
   | 'KeyW'
   | 'KeyA'
   | 'KeyS'
@@ -8,7 +8,7 @@ export type MovementKey =
   | 'ArrowLeft'
   | 'ArrowRight';
 
-export type ShortcutAction =
+type ShortcutAction =
   | 'chime'
   | 'release_lantern'
   | 'toggle_audio'
@@ -21,7 +21,7 @@ export type ShortcutAction =
   | 'zoom_out'
   | 'zoom_reset';
 
-export interface KeyLikeEvent {
+interface KeyLikeEvent {
   code?: string;
   key?: string;
   shiftKey?: boolean;
@@ -32,7 +32,7 @@ export interface KeyLikeEvent {
   isComposing?: boolean;
 }
 
-export interface InteractiveTargetLike {
+interface InteractiveTargetLike {
   tagName?: string;
   isContentEditable?: boolean;
   getAttribute?: (name: string) => string | null;
@@ -75,7 +75,7 @@ export function computeWheelZoom(current: number, deltaY: number, deltaMode = 0)
   return clampCameraZoom(safeCurrent * Math.exp(-clampedDelta * 0.0012));
 }
 
-export interface WheelLikeEvent {
+interface WheelLikeEvent {
   deltaX?: number;
   deltaY: number;
   deltaMode?: number;
@@ -83,8 +83,8 @@ export interface WheelLikeEvent {
   metaKey?: boolean;
 }
 
-export type WheelGestureKind = 'zoom' | 'pan' | 'ignore';
-export type OverlayWheelAction = 'block-browser-zoom' | 'pass-scroll';
+type WheelGestureKind = 'zoom' | 'pan' | 'ignore';
+type OverlayWheelAction = 'block-browser-zoom' | 'pass-scroll';
 
 /**
  * Classifies wheel input inside the pond. Vertical scroll (including smooth/fractional
@@ -307,7 +307,7 @@ export function getPointerHitScale(pointerType?: string): number {
   return pointerType === 'touch' ? TOUCH_HIT_SCALE : DEFAULT_HIT_SCALE;
 }
 
-export interface KeyDownResolution {
+interface KeyDownResolution {
   movementKey: MovementKey | null;
   shortcut: ShortcutAction | null;
 }

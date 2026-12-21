@@ -1,15 +1,10 @@
+import type { BiomeId } from '@/content/biomes';
+import type { TimeOfDay, WeatherMode } from '@/content/palettes';
+import { addUnique } from '@/core/math';
+import type { CraftType, StillwaterSaveV1, StillwaterStats, UnlockedTools } from '@/core/saveTypes';
 import { z } from 'zod';
-import type { BiomeId } from '../content/biomes';
-import type { TimeOfDay, WeatherMode } from '../content/palettes';
-import { addUnique } from '../core/math';
-import type {
-  CraftType,
-  StillwaterSaveV1,
-  StillwaterStats,
-  UnlockedTools,
-} from '../core/saveTypes';
 
-export type { CraftType, StillwaterSaveV1, StillwaterStats, UnlockedTools };
+export type { CraftType, StillwaterSaveV1, UnlockedTools };
 export { addUnique };
 
 export const SAVE_STORAGE_KEY = 'stillwater_save_v1';
@@ -87,7 +82,7 @@ function migrateSaveRecord(raw: Record<string, unknown>): Record<string, unknown
   return null;
 }
 
-export const LEGACY_BIOME_NAME_TO_ID: Readonly<Record<string, BiomeId>> = {
+const LEGACY_BIOME_NAME_TO_ID: Readonly<Record<string, BiomeId>> = {
   'Whispering Reeds': 'whispering_reeds',
   'Lantern Cove': 'lantern_cove',
   'Mossy Shallows': 'mossy_shallows',

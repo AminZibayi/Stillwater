@@ -13,7 +13,7 @@ function mixHex(baseHex: number, targetRgb: readonly [number, number, number], t
   return (r << 16) | (g << 8) | b;
 }
 
-export interface WishLanternDrawOptions {
+interface WishLanternDrawOptions {
   mode: 'water' | 'held';
   x?: number;
   y?: number;

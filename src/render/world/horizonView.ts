@@ -1,6 +1,6 @@
+import { type PondPalette, type WeatherMode, rgbToHex } from '@/content/palettes';
+import { HORIZON_CREST, sampleHorizonY } from '@/render/shaders/horizonCurve';
 import type { Graphics } from 'pixi.js';
-import { type PondPalette, type WeatherMode, rgbToHex } from '../../content/palettes';
-import { HORIZON_CREST, sampleHorizonY } from '../shaders/horizonCurve';
 
 export function renderHorizonLineView(
   g: Graphics,

@@ -1,5 +1,5 @@
+import { assetUrl } from '@/platform/assetUrl';
 import { Assets, Texture } from 'pixi.js';
-import { assetUrl } from '../platform/assetUrl';
 
 export type BottleVisualVariant = 'sea-glass' | 'amber-glass';
 

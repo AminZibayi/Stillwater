@@ -1,5 +1,4 @@
-import type { Graphics } from 'pixi.js';
-import type { BiomeId } from '../../content/biomes';
+import type { BiomeId } from '@/content/biomes';
 import {
   type PondPalette,
   type RGB,
@@ -7,10 +6,11 @@ import {
   type WeatherMode,
   lerpRgb,
   rgbToHex,
-} from '../../content/palettes';
-import { ISO_SQUASH } from '../../core/iso';
-import { clamp, lerp } from '../../core/math';
-import type { BottleVisualVariant } from '../textures';
+} from '@/content/palettes';
+import { ISO_SQUASH } from '@/core/iso';
+import { clamp, lerp } from '@/core/math';
+import type { BottleVisualVariant } from '@/render/textures';
+import type { Graphics, GraphicsContext } from 'pixi.js';
 import type { HeronPuzzlePhase } from './worldTypes';
 
 const INK = 0x10161b;
@@ -50,7 +50,7 @@ export function computeBottleHeave(
   };
 }
 
-export interface ArticulatedFishStyle {
+interface ArticulatedFishStyle {
   bodyColor: number;
   bellyColor?: number;
   finColor: number;
@@ -1199,7 +1199,10 @@ export function drawProceduralSubmergedSlate(
     .stroke({ width: 0.9, color: 0xd8f8ef, alpha: alpha * 0.34, cap: 'round' });
 }
 
-export function drawProceduralBottle(g: Graphics, variant: BottleVisualVariant): void {
+export function drawProceduralBottle(
+  g: Graphics | GraphicsContext,
+  variant: BottleVisualVariant,
+): void {
   g.clear();
   const glass = variant === 'amber-glass' ? 0xb9864f : 0x72a99f;
   const glassHi = variant === 'amber-glass' ? 0xe3b77a : 0xa8d3c8;

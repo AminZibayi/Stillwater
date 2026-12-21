@@ -1,0 +1,43 @@
+import type { BoatSkin } from '@/content/cosmetics';
+import type { CraftType } from '@/platform/persistence';
+import type { BoatSimulation } from '@/sim/physics/rowingSim';
+import type { Container, Graphics } from 'pixi.js';
+
+export const INK = 0x10161b;
+export const CREAM = 0xeeece2;
+export const CREAM_FAR = 0xd9d6ca;
+
+export interface PickupPoseState {
+  active: boolean;
+  side: 'port' | 'starboard';
+  progress: number;
+}
+
+export type GunwaleFrogState = 'hidden' | 'leaping_in' | 'perched' | 'leaping_out';
+
+export type LaunchBoatState = BoatSimulation & {
+  motorThrottle?: number;
+  rudderAngle?: number;
+};
+
+/** Shared graphics handles and mutable animation state passed to the boat render sub-modules. */
+export interface BoatRenderScene {
+  gUnder: Graphics;
+  torsoGroup: Container;
+  torsoGfx: Graphics;
+  headGroup: Container;
+  headGfx: Graphics;
+  gOver: Graphics;
+  bowOverlay: Container;
+  frogGroup: Container;
+  frogFallbackGfx: Graphics;
+  bowDragonflyGfx: Graphics;
+  scarfWave: number;
+  propAngle: number;
+  pickupPose: PickupPoseState;
+  bowDragonflyActive: boolean;
+  gunwaleFrogState: GunwaleFrogState;
+  gunwaleFrogT: number;
+  getActiveCraft: () => CraftType;
+  getActiveBoatSkin: () => BoatSkin;
+}

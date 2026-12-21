@@ -1,4 +1,4 @@
-export interface Destroyable {
+interface Destroyable {
   destroy: (options?: unknown) => void;
 }
 

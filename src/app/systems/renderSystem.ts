@@ -1,0 +1,286 @@
+import { hasOutpostPier } from '@/content/biomes';
+
+import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
+import { addUnique } from '@/core/math';
+import { m } from '@/platform/i18n';
+import RAPIER from '@dimforge/rapier2d-compat';
+import type { CameraSystem } from './cameraSystem';
+import type { GameContext } from './gameContext';
+import type { InputSystem } from './inputSystem';
+import type { MissionSystem } from './missionSystem';
+import { isSlackTideNow } from './worldQueries';
+
+/**
+ * Per-frame world/boat/VFX rendering stage: streams viewport chunks, blends themes,
+ * draws world, boat, atmosphere, shaders and wakes, and moves the smooth camera.
+ */
+export class RenderSystem {
+  private openingWhisperShown: boolean;
+  private openingElapsedSec = 0;
+  private openingPullCharge = 3;
+  private openingPullCooldown = 3.2;
+  private openingPullRefillTimer = 0;
+
+  constructor(
+    private readonly ctx: GameContext,
+    private readonly camera: CameraSystem,
+    private readonly input: InputSystem,
+    private readonly mission: MissionSystem,
+  ) {
+    this.openingWhisperShown = ctx.save.tools.waterBell || ctx.save.litSanctuaries.length > 0;
+  }
+
+  /** Streams viewport-covered chunks and records discovered chunks/biomes/pier tools. */
+  public streamChunks(): void {
+    const { world, boat, save, app } = this.ctx;
+    const camera = this.camera;
+    const mission = this.mission;
+    world.ensureChunks(
+      boat.x,
+      boat.z,
+      RAPIER,
+      this.ctx.physicsWorld,
+      () => {
+        for (const k of world.discovered) {
+          addUnique(save.discoveredChunks, k);
+          if (!save.tools.fixedSundials) {
+            const [cxStr, czStr] = k.split(',');
+            const cx = Number(cxStr);
+            const cz = Number(czStr);
+            if (Number.isFinite(cx) && Number.isFinite(cz) && hasOutpostPier(cx, cz)) {
+              mission.unlockTool('fixedSundials', m.unlock_sundial());
+            }
+          }
+        }
+        this.ctx.persistenceCoordinator.persistNow();
+      },
+      {
+        camX: camera.camXValue,
+        camZ: camera.camZValue,
+        viewW: app.screen.width,
+        viewH: app.screen.height,
+        zoom: Math.min(camera.zoom, camera.targetZoom),
+      },
+    );
+  }
+
+  /** Runs one render frame; `alpha` is the fixed-step interpolation remainder. */
+  public render(dt: number, _alpha: number): void {
+    const { ctx, camera } = this;
+    const {
+      app,
+      save,
+      world,
+      boat,
+      boatRenderer,
+      vfx,
+      atmosphere,
+      waterFilter,
+      skyFilter,
+      audio,
+      scenarioDirector,
+      missionController,
+      hud,
+      palette,
+      currentTheme,
+      waterBackdrop,
+      skyBackdrop,
+      worldCallbacks,
+    } = ctx;
+    ctx.renderElapsed += dt;
+    const elapsed = ctx.renderElapsed;
+
+    // Smooth atmospheric theme, water shader & vignette blend
+    blendTheme(currentTheme, ctx.targetTheme, Math.min(1, dt * 2.2));
+    app.renderer.background.color = rgbToHex(palette.water);
+    waterBackdrop.width = app.screen.width;
+    waterBackdrop.height = app.screen.height;
+    // Legacy horizon sits at y = 22 +-12.8px; +3px headroom keeps the crest clip off the band edge.
+    const skyHeightPx = ctx.skyHeightPx;
+    skyBackdrop.width = app.screen.width;
+    skyBackdrop.height = skyHeightPx;
+    hud.updateVignette(
+      currentTheme.atmosphere.vignetteTint,
+      currentTheme.atmosphere.vignetteStrength,
+    );
+
+    const biome = world.getBiomeAtBoat(boat.x, boat.z);
+    const lens = scenarioDirector.getLensModifiers(ctx.targetTime, ctx.weather, biome.id);
+    const waterAwakening = world.getWaterAwakeningRatio(biome.id);
+    const daylight = getDaylightFactor(ctx.targetTime);
+
+    // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world + horizon line
+    this.streamChunks();
+
+    const isSlackTide = isSlackTideNow(ctx.simElapsed);
+    const pulseBeatPhase = audio.getPulseBeatPhase();
+    world.renderHorizonLine(elapsed, camera.unwrappedX, app.screen.width, palette, ctx.weather);
+    world.updateAndRender(
+      dt,
+      elapsed,
+      boat.x,
+      boat.z,
+      boat.vx,
+      boat.vz,
+      boat.facingVisual,
+      camera.camXValue,
+      camera.camZValue,
+      app.screen.width,
+      app.screen.height,
+      ctx.hoverWorld,
+      vfx.wake,
+      palette,
+      worldCallbacks,
+      currentTheme.atmosphere.lanternGlowMul * lens.lanternRadiusMul,
+      lens.fishVisibilityMul,
+      lens.fishBreachFreqMul,
+      boat.motorActive,
+      camera.zoom,
+      {
+        weather: ctx.weather,
+        timeOfDay: ctx.targetTime,
+        awakenedWaters: save.awakenedWaters,
+        awakeningRatio: waterAwakening,
+        showWeatherVanes: save.tools.fixedWeatherVanes,
+        mooredPierActive: ctx.moored,
+        boathouseRestored: save.boathouseRestored,
+        jadeClarity: lens.jadeClarity,
+        isSlackTide,
+        pulseBeatPhase,
+        playerHull: boat.activeCraft === 'quiet_launch' ? 'launch' : 'skiff',
+      },
+    );
+
+    // Render editorial hand-inked skiff / Quiet Launch + rower + choreographed wish lantern
+    const skinWarmth =
+      boatRenderer.getActiveCraft() === 'skiff'
+        ? (boatRenderer.getActiveBoatSkin().ambientWarmth ?? 0)
+        : 0;
+    const lanternWarmth = Math.max(world.getNearestLanternWarmth(boat.x, boat.z), skinWarmth);
+    boatRenderer.setBowDragonfly(missionController.isBowDragonflyPerched());
+    boatRenderer.render(boat, palette, elapsed, lanternWarmth);
+
+    // Update theme-specific atmospheric details & GPU water shader (using continuous unwrapped camera)
+    atmosphere.update(
+      dt,
+      elapsed,
+      app.screen.width,
+      app.screen.height,
+      currentTheme.atmosphere,
+      palette,
+      ctx.weather,
+      ctx.targetTime,
+    );
+    const camIsoForShader = worldToIso(camera.unwrappedX, camera.unwrappedZ);
+    waterFilter.update(
+      elapsed,
+      camIsoForShader.x,
+      camIsoForShader.y,
+      app.screen.width,
+      app.screen.height,
+      palette.water,
+      palette.patchDark,
+      currentTheme.water,
+      camera.zoom,
+      palette.skyHorizon,
+      waterAwakening,
+      ctx.weather,
+      daylight,
+    );
+    skyFilter.update(
+      dt,
+      elapsed,
+      camera.unwrappedX,
+      app.screen.width,
+      skyHeightPx,
+      ctx.targetTime,
+      ctx.weather,
+      waterAwakening,
+    );
+
+    // Diegetic opening pull motes toward Lantern Cove's first Stone Shrine before Water Bell unlocks
+    if (!save.tools.waterBell && save.litSanctuaries.length === 0 && !ctx.splashActive) {
+      const firstShrine = ctx.firstShrine;
+      const toShrineX = firstShrine.x - boat.x;
+      const toShrineZ = firstShrine.z - boat.z;
+      const distToShrine = Math.hypot(toShrineX, toShrineZ);
+      const boatSpeed = Math.hypot(boat.vx, boat.vz);
+      const dotToward =
+        distToShrine > 1 && boatSpeed > 8
+          ? (boat.vx * toShrineX + boat.vz * toShrineZ) / (distToShrine * boatSpeed)
+          : 0;
+      const rowingTowardShrine = dotToward > 0.55;
+
+      // Slowly refill 1 charge every 14s when below max
+      if (this.openingPullCharge < 3) {
+        this.openingPullRefillTimer += dt;
+        if (this.openingPullRefillTimer >= 14) {
+          this.openingPullRefillTimer = 0;
+          this.openingPullCharge += 1;
+        }
+      }
+
+      // Pause emission if player is already close or rowing steadily toward the shrine
+      if (!rowingTowardShrine && distToShrine > 130 && this.openingPullCharge > 0) {
+        this.openingPullCooldown -= dt;
+        if (this.openingPullCooldown <= 0) {
+          vfx.spawnOpeningPullMote(boat.x, boat.z, firstShrine.x, firstShrine.z);
+          this.openingPullCharge -= 1;
+          // Progressive breathing interval as charges deplete: 3.4s -> 5.2s -> 7.5s
+          this.openingPullCooldown =
+            this.openingPullCharge === 2 ? 3.4 : this.openingPullCharge === 1 ? 5.2 : 7.5;
+        }
+      }
+    }
+
+    // Calm Beat 1: Wait until the player has taken a stroke (+2.4s settle) or drifted 7.5s
+    if (
+      !this.openingWhisperShown &&
+      !ctx.splashActive &&
+      !save.tools.waterBell &&
+      save.litSanctuaries.length === 0
+    ) {
+      this.openingElapsedSec += dt;
+      if ((ctx.playerHasRowed && this.openingElapsedSec >= 2.4) || this.openingElapsedSec >= 7.5) {
+        this.openingWhisperShown = true;
+        hud.showToolUnlockWhisper(m.hud_opening_pull_whisper(), 600);
+      }
+    }
+
+    const fireflyTarget = lens.fireflyAmbientActive
+      ? world.getNearestUnlitLantern(boat.x, boat.z)
+      : null;
+    const fireflyAnchors = world.getFireflyAnchors(boat.x, boat.z);
+    const speed = Math.hypot(boat.vx, boat.vz);
+    const mag = this.input.steering.mag;
+    const silentGlideAlpha = !boat.motorActive && mag < 0.08 && speed >= 6 && speed <= 48 ? 1 : 0;
+
+    // Update crescent wake, ripples, spiral eddies, droplets, screen-space rain, fireflies
+    vfx.updateAndRender(
+      dt,
+      elapsed,
+      boat.x,
+      boat.z,
+      boat.vx,
+      boat.vz,
+      boat.heading,
+      boat.surge,
+      camera.camXValue,
+      camera.camZValue,
+      app.screen.width,
+      app.screen.height,
+      ctx.clickTarget,
+      ctx.weather,
+      palette,
+      (rx, rz) => audio.playRaindropPlink(rx, rz),
+      fireflyTarget,
+      camera.zoom,
+      ctx.targetTime,
+      silentGlideAlpha,
+      fireflyAnchors,
+    );
+
+    // Smooth camera follow + continuous unwrapped delta tracking + smooth zoom (75%-200%)
+    camera.update(dt, boat);
+  }
+}

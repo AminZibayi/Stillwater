@@ -1,8 +1,8 @@
+import type { CraftType } from '@/core/saveTypes';
 import type RAPIER from '@dimforge/rapier2d-compat';
-import type { CraftType } from '../../core/saveTypes';
 
 export type StrokePhase = 'rest' | 'catch' | 'drive' | 'release' | 'recovery' | 'switch';
-export type LanternChoreoStage = 'idle' | 'retrieve' | 'kindle' | 'lower' | 'reclaim';
+type LanternChoreoStage = 'idle' | 'retrieve' | 'kindle' | 'lower' | 'reclaim';
 
 export interface Vec2 {
   x: number;
@@ -21,7 +21,7 @@ export interface IslandObstacle {
   r: number;
 }
 
-export interface BoatEnvironment {
+interface BoatEnvironment {
   currentVx: number;
   currentVz: number;
   windVx?: number;
@@ -30,7 +30,7 @@ export interface BoatEnvironment {
   moored?: boolean;
 }
 
-export interface LanternChoreoState {
+interface LanternChoreoState {
   stage: LanternChoreoStage;
   t: number;
   /** 0..1 flame warmth intensity */
@@ -56,7 +56,7 @@ export interface PaddleRig3D {
   worldBladeZ: number;
 }
 
-export interface BladeEventCallbacks {
+interface BladeEventCallbacks {
   onCatch: (wx: number, wz: number, side: number, dirX: number, dirZ: number) => void;
   onExit: (wx: number, wz: number, side: number, dirX: number, dirZ: number) => void;
   onDriveEddy: (wx: number, wz: number, spin: number) => void;
@@ -65,8 +65,6 @@ export interface BladeEventCallbacks {
   onLanternReclaimed?: () => void;
   onBottleApproachArrived?: (bottleId: string, side: 'port' | 'starboard') => void;
 }
-
-export type RowingCallbacks = BladeEventCallbacks;
 
 export function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -181,10 +179,10 @@ export function applyIslandAvoidance(
   return { mx: steerX / outLen, mz: steerZ / outLen };
 }
 
-export type ApproachPhase = 'idle' | 'rowing' | 'gliding' | 'arrived';
-export type ApproachSide = 'port' | 'starboard';
+type ApproachPhase = 'idle' | 'rowing' | 'gliding' | 'arrived';
+type ApproachSide = 'port' | 'starboard';
 
-export interface BottleApproachState {
+interface BottleApproachState {
   phase: ApproachPhase;
   bottleId: string;
   bottleX: number;
@@ -196,13 +194,13 @@ export interface BottleApproachState {
 }
 
 export const BOTTLE_APPROACH_SIDE_OFFSET = 32;
-export const BOTTLE_APPROACH_ROW_DIST = 46;
-export const BOTTLE_APPROACH_ARRIVE_DIST = 26;
-export const BOTTLE_APPROACH_ARRIVE_SPEED = 18;
-export const BOTTLE_APPROACH_TIMEOUT_SEC = 10;
-export const BOTTLE_APPROACH_STUCK_SEC = 2.5;
-export const BOTTLE_APPROACH_PROXIMITY_DIST = 42;
-export const BOTTLE_APPROACH_PROXIMITY_SPEED = 16;
+const BOTTLE_APPROACH_ROW_DIST = 46;
+const BOTTLE_APPROACH_ARRIVE_DIST = 26;
+const BOTTLE_APPROACH_ARRIVE_SPEED = 18;
+const BOTTLE_APPROACH_TIMEOUT_SEC = 10;
+const BOTTLE_APPROACH_STUCK_SEC = 2.5;
+const BOTTLE_APPROACH_PROXIMITY_DIST = 42;
+const BOTTLE_APPROACH_PROXIMITY_SPEED = 16;
 const BOTTLE_APPROACH_CLEARANCE = 50;
 
 function worstTargetClearance(x: number, z: number, islands: readonly IslandObstacle[]): number {

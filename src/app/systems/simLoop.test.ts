@@ -43,10 +43,11 @@ describe('src/app/systems/FixedStepLoop', () => {
     expect(res.alpha).toBeLessThan(1);
   });
 
-  it('parses ?fixedStep=1 query flag safely', () => {
+  it('defaults fixed stepping on and parses ?fixedStep=0 opt-out safely', () => {
     expect(isFixedStepFlagEnabled('?fixedStep=1')).toBe(true);
     expect(isFixedStepFlagEnabled('?fixedStep=0')).toBe(false);
-    expect(isFixedStepFlagEnabled('')).toBe(false);
+    expect(isFixedStepFlagEnabled('?fixedStep=false')).toBe(false);
+    expect(isFixedStepFlagEnabled('')).toBe(true);
   });
 
   it('keeps alpha strictly in [0, 1) on exact cap boundary and ignores non-positive dt', () => {

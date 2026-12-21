@@ -1,12 +1,8 @@
-import {
-  type PondPalette,
-  type TimeOfDay,
-  type WeatherMode,
-  rgbToHex,
-} from '../../content/palettes';
-import { ISO_SQUASH, worldToIso } from '../../core/iso';
-import { clamp, lerp } from '../../core/math';
-import { SIGNATURE_PROP_PHYSICS } from '../../sim/world/chunkTopology';
+import { type PondPalette, type TimeOfDay, type WeatherMode, rgbToHex } from '@/content/palettes';
+import { ISO_SQUASH, worldToIso } from '@/core/iso';
+import { clamp, lerp } from '@/core/math';
+import { wakeSampleStride } from '@/render/vfx/wake';
+import { SIGNATURE_PROP_PHYSICS } from '@/sim/world/chunkTopology';
 import {
   drawFlyingHeron,
   drawPerchedHeron,
@@ -26,7 +22,7 @@ import type {
 
 const INK = 0x10161b;
 
-export interface SignaturePropViewContext {
+interface SignaturePropViewContext {
   chunks: Map<string, PondChunk>;
   lotusTriangleLit: readonly [boolean, boolean, boolean];
   finalePlinthsLit: readonly [boolean, boolean, boolean];
@@ -73,7 +69,7 @@ export function updateAndRenderSignaturePropView(
       }
     }
     if (d < 230) {
-      for (let i = 0; i < wake.length; i += 3) {
+      for (let i = 0; i < wake.length; i += wakeSampleStride) {
         const wk = wake[i];
         const spread = 10 + wk.age * (24 + wk.speed * 0.22);
         const wd = Math.hypot(px - wk.x, pz - wk.z);
@@ -100,7 +96,7 @@ export function updateAndRenderSignaturePropView(
     if (d < 92) {
       targetBend = (boatX < prop.x ? 1 : -1) * (92 - d) * 0.24;
     } else if (d < 240 && wake.length > 0) {
-      for (let wi = 0; wi < wake.length; wi += 3) {
+      for (let wi = 0; wi < wake.length; wi += wakeSampleStride) {
         const wk = wake[wi];
         const spread = 10 + wk.age * (26 + wk.speed * 0.25);
         if (Math.abs(Math.hypot(prop.x - wk.x, prop.z - wk.z) - spread) < 24) {

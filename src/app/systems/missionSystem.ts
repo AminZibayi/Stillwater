@@ -1,0 +1,281 @@
+import { getBiomeAtWorld, getBiomeCurrentAt } from '@/content/biomes';
+import {
+  DRIFT_BOTTLE_CATALOG,
+  evaluateCosmeticUnlocks,
+  evaluateQuietLaunchUnlock,
+} from '@/content/cosmetics';
+import { type TimeOfDay, type WeatherMode, getThemeSpec, rgbToHex } from '@/content/palettes';
+import {
+  getBoatSkinCopy,
+  getBottleCopy,
+  getChimeCopy,
+  getCostumeCopy,
+  getRitualTitle,
+  m,
+} from '@/platform/i18n';
+import { saveState } from '@/platform/persistence';
+import {
+  type MissionEventResult,
+  getChimeTimbre,
+  isFinaleBottleAvailable,
+} from '@/sim/missions/missionController';
+import type { GameContext } from './gameContext';
+import type { UnlockRitualSystem } from './unlockRitualSystem';
+import { isSlackTideNow } from './worldQueries';
+import { findLotusTriangleCornerIndex } from './worldQueries';
+
+/**
+ * Owns world progress: unlock evaluation, mission-result presentation, tool unlocks,
+ * chime rituals, and shared Time-of-Day / weather transitions.
+ */
+export class MissionSystem {
+  constructor(
+    private readonly ctx: GameContext,
+    private readonly rituals: UnlockRitualSystem,
+  ) {}
+
+  public applyTimeOfDay(t: TimeOfDay, persist = true): void {
+    const { save, audio, hud } = this.ctx;
+    this.ctx.targetTime = t;
+    save.currentTime = t;
+    const targetTheme = getThemeSpec(t);
+    this.ctx.targetTheme = targetTheme;
+    audio.setThemeMood(t, targetTheme.atmosphere.breezeFreq);
+    hud.setTimeButton(t);
+    if (persist) this.persistNow();
+  }
+
+  public applyWeather(w: WeatherMode, persist = true): void {
+    const { save, hud } = this.ctx;
+    this.ctx.weather = w;
+    save.currentWeather = w;
+    hud.setWeatherButton(w);
+    if (persist) this.persistNow();
+  }
+
+  /** Evaluates cosmetic / Quiet Launch unlocks and refreshes the finale bottle gate. */
+  public checkUnlocks(): void {
+    const { save, world, audio, vfx, hud, boat } = this.ctx;
+    const { newCostumes, newSkins } = evaluateCosmeticUnlocks(save);
+    const launchNewlyUnlocked = evaluateQuietLaunchUnlock(save);
+    if (launchNewlyUnlocked) {
+      world.setBoathouseRestored(true);
+      audio.playChordSwell(boat.x, boat.z);
+      vfx.spawnGoldenPetals(boat.x, boat.z);
+      hud.showDiscovery(m.hud_discovery_boathouse_restored());
+    }
+    if (newCostumes.length > 0) {
+      hud.showCosmeticPierWhisper(getCostumeCopy(newCostumes[0].id).name);
+    } else if (newSkins.length > 0) {
+      hud.showCosmeticPierWhisper(getBoatSkinCopy(newSkins[0].id).name);
+    }
+    world.setFinaleBottleUnlocked(isFinaleBottleAvailable(save));
+    if (launchNewlyUnlocked || newCostumes.length > 0 || newSkins.length > 0) {
+      hud.syncSaveView(save);
+      saveState(save);
+    }
+  }
+
+  /** Applies a mission result to HUD, audio/VFX rewards, unlock rituals and persistence. */
+  public handleMissionResult(res: MissionEventResult, wx: number, wz: number): void {
+    const { save, world, boat, audio, vfx, hud } = this.ctx;
+    if (res.hintKey === 'hud_torii_needs_bamboo') {
+      hud.showToolUnlockWhisper(m.hud_torii_needs_bamboo());
+    }
+
+    const anyProgressed =
+      res.completedRituals.length > 0 ||
+      res.completedBottles.length > 0 ||
+      res.unlockedChimes.length > 0 ||
+      res.unlockedTools.length > 0;
+    if (!anyProgressed) return;
+
+    const ritualAnchor = {
+      x: boat.x + Math.cos(boat.heading) * 108,
+      z: boat.z + Math.sin(boat.heading) * 108,
+    };
+
+    if (res.completedBottles.length > 0) {
+      audio.playChordSwell(wx, wz);
+      vfx.spawnGoldenPetals(wx, wz);
+    }
+
+    for (const bottleId of res.completedBottles) {
+      const b = DRIFT_BOTTLE_CATALOG.find((item) => item.id === bottleId);
+      if (b) {
+        this.rituals.queue({
+          dedupeKey: `stamp:${b.id}`,
+          style: 'water-reflection',
+          title: getBottleCopy(b.id).title,
+          subtitle: m.hud_discovery_stamp_earned_generic(),
+          stampAssetPath: b.stampImage,
+          worldAnchor: ritualAnchor,
+          journalTab: 'stamps',
+        });
+      }
+      if (bottleId === 'bottle_02_bells') {
+        vfx.spawnConvergenceWave(boat.x, boat.z);
+        audio.playConvergenceChord(boat.x, boat.z);
+      }
+    }
+
+    if (res.unlockedChimes.length > 0) {
+      const c = getChimeTimbre(res.unlockedChimes[0]);
+      this.rituals.queue({
+        dedupeKey: `chime:${res.unlockedChimes[0]}`,
+        style: 'water-reflection',
+        title: c ? getChimeCopy(c.id).name : res.unlockedChimes[0],
+        subtitle: m.hud_discovery_chime_unlocked({
+          name: c ? getChimeCopy(c.id).name : res.unlockedChimes[0],
+        }),
+        stampAssetPath: null,
+        worldAnchor: ritualAnchor,
+        journalTab: 'wardrobe',
+      });
+    }
+
+    // Pond Arts stay distinct: quiet whisper + chord swell + petals (never Water-Reflection Stamp or mote)
+    for (const ritualId of res.completedRituals) {
+      audio.playChordSwell(wx, wz);
+      vfx.spawnGoldenPetals(wx, wz);
+      hud.showPondArtDiscovery(getRitualTitle(ritualId));
+    }
+
+    for (const toolKey of res.unlockedTools) {
+      if (toolKey === 'waterBell') {
+        hud.showToolUnlockWhisper(m.unlock_water_bell(), 1800);
+      } else if (toolKey === 'wishLanterns') {
+        hud.showToolUnlockWhisper(m.unlock_wish_lanterns(), 1600);
+      } else if (toolKey === 'journalCompass') {
+        hud.showToolUnlockWhisper(m.unlock_journal_compass(), 2800);
+      } else if (toolKey === 'portableClock') {
+        hud.showToolUnlockWhisper(m.unlock_ink_clock(), 1600);
+      } else if (toolKey === 'portableWeatherGlass') {
+        hud.showToolUnlockWhisper(m.unlock_weather_glass(), 1600);
+      } else if (toolKey === 'fixedSundials') {
+        hud.showToolUnlockWhisper(m.unlock_sundial(), 1400);
+      } else if (toolKey === 'fixedWeatherVanes') {
+        hud.showToolUnlockWhisper(m.unlock_weather_vane(), 1400);
+      }
+    }
+
+    world.setFinaleBottleUnlocked(isFinaleBottleAvailable(save));
+    this.checkUnlocks();
+    hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
+    hud.syncSaveView(save);
+    this.persistNow();
+  }
+
+  /** Marks one tool unlocked, syncs HUD and writes save immediately. */
+  public unlockTool(key: keyof typeof this.ctx.save.tools, message: string): void {
+    const { save, hud } = this.ctx;
+    if (save.tools[key]) return;
+    save.tools[key] = true;
+    if (key === 'wishLanterns') {
+      save.carriedWishLanterns = 3;
+    }
+    hud.showToolUnlockWhisper(message);
+    hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
+    this.persistNow();
+  }
+
+  public getLotusTriangleCornerIndex(bx: number, bz: number): 0 | 1 | 2 | undefined {
+    return findLotusTriangleCornerIndex(
+      bx,
+      bz,
+      this.ctx.world.getNearbySignatureProps(bx, bz, 300),
+    );
+  }
+
+  /** Rings the Water Bell at the boat and resolves chime missions + lotus/buoy responses. */
+  public triggerChime(): void {
+    const {
+      save,
+      world,
+      boat,
+      vfx,
+      audio,
+      hud,
+      scenarioDirector,
+      missionController,
+      inputState,
+      clickTarget,
+      palette,
+      targetTime,
+      weather,
+      simElapsed: elapsed,
+      worldCallbacks,
+    } = this.ctx;
+    if (!save.tools.waterBell) return;
+    const activeBiome = getBiomeAtWorld(boat.x, boat.z);
+    const lens = scenarioDirector.getLensModifiers(targetTime, weather, activeBiome.id);
+    hud.pulseChimeButton();
+    vfx.spawnChimePulse(boat.x, boat.z, rgbToHex(palette.lanternGlow));
+    audio.playChime(boat.x, boat.z);
+    if (scenarioDirector.notifyChime(targetTime, weather)) {
+      this.checkUnlocks();
+    }
+    const echoRange = 480 * lens.chimeEchoRangeMul;
+    world.triggerChimeWave(boat.x, boat.z, worldCallbacks, lens.chimeEchoRangeMul);
+
+    const awakened = world.awakenLotusBudNear(boat.x, boat.z, 165);
+    if (awakened) {
+      if (awakened.newlyBloomed) {
+        vfx.spawnGoldenPetals(awakened.x, awakened.z);
+        this.handleMissionResult(
+          missionController.onWildLotusBloomed(save, awakened.id),
+          awakened.x,
+          awakened.z,
+        );
+        this.persistNow();
+      } else {
+        vfx.spawnRipple(awakened.x, awakened.z, 58, 1.7, 1.35, 0.74, 0xf2c27c);
+      }
+    }
+
+    const nearbyProps = world.getNearbySignatureProps(boat.x, boat.z, 260);
+    const biomeCurrent = getBiomeCurrentAt(boat.x, boat.z, elapsed);
+    const currentSpeed = Math.hypot(biomeCurrent.vx, biomeCurrent.vz);
+    const steeringActive = inputState.getSteeringVector().mag > 0.08 || clickTarget !== null;
+    const driftingWithCurrent =
+      !boat.motorActive && !steeringActive && (boat.autoDrift || currentSpeed > 2);
+    const chimeCornerIndex =
+      activeBiome.id === 'lotus_basin'
+        ? this.getLotusTriangleCornerIndex(boat.x, boat.z)
+        : undefined;
+    const finaleProp = nearbyProps.find((p) => p.type === 'shrine_plinth');
+
+    const chimeRes = missionController.onChime(save, {
+      boatX: boat.x,
+      boatZ: boat.z,
+      biomeId: activeBiome.id,
+      time: targetTime,
+      weather,
+      driftingWithCurrent,
+      pulseBeatPhase: audio.getPulseBeatPhase(),
+      isSlackTide: isSlackTideNow(elapsed),
+      chimeCornerIndex,
+      litFinalePlinths: missionController.getLitFinalePlinthCount(),
+      finaleCenter: finaleProp ? { x: finaleProp.x, z: finaleProp.z } : null,
+      sanctuary: world.getNearestSanctuaryInfo(boat.x, boat.z, echoRange),
+      sanctuaryRange: echoRange,
+      signatureProp: nearbyProps[0] ?? null,
+    });
+    world.setLotusTriangleLit(missionController.getLotusTriangleLit());
+    this.handleMissionResult(chimeRes, boat.x, boat.z);
+  }
+
+  public releaseWishLantern(): void {
+    const { save, hud, boat } = this.ctx;
+    if (!save.tools.wishLanterns) return;
+    if (save.carriedWishLanterns <= 0) {
+      hud.showToolUnlockWhisper(m.hud_lanterns_empty());
+      return;
+    }
+    boat.startLanternRelease();
+  }
+
+  private persistNow(): void {
+    this.ctx.persistenceCoordinator.persistNow();
+  }
+}

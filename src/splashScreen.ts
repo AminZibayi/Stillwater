@@ -13,7 +13,7 @@ import './splashScreen.css';
 
 export type SplashVariant = 'lotus' | 'lantern' | 'boat';
 export type SplashPaletteId = 'midnight' | 'dawn' | 'jade' | 'dusk';
-export type SplashEntryMode = 'auto' | 'tap';
+type SplashEntryMode = 'auto' | 'tap';
 
 export interface SplashStrings {
   title: string;
@@ -23,7 +23,7 @@ export interface SplashStrings {
   slowWhispers: string[];
 }
 
-export interface SplashOptions {
+interface SplashOptions {
   /** Base path where lotus.webp, lantern.webp, boat.webp are served (default: relative to vite base) */
   assetBaseUrl?: string;
   /** Initial TimeOfDay palette matching saved game state (default: 'midnight') */
