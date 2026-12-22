@@ -1,5 +1,5 @@
 import { worldToIso } from '@/core/iso';
-import type { PondChunk } from '../worldTypes';
+import type { PondChunk } from '@/render/world/worldTypes';
 import type { WorldPassContext } from './passContext';
 
 const INK = 0x10161b;

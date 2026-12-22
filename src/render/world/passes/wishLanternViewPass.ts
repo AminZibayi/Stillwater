@@ -1,7 +1,7 @@
 import { worldToIso } from '@/core/iso';
+import { drawWishLanternGeometry } from '@/render/world/wishLanternArt';
 import type { WorldSim } from '@/sim/world/worldSim';
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import { drawWishLanternGeometry } from '../wishLanternArt';
 import type { WorldPassContext } from './passContext';
 
 export interface WishLanternView {

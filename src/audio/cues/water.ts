@@ -1,9 +1,9 @@
+import { BIOME_BREEZE_Q, BIOME_SCALE_CONFIG } from '@/audio/scales';
+import type { AudioGraph, AudioState, SpatialVoice } from '@/audio/types';
+import type { VoicePool } from '@/audio/voicePool';
 import type { BiomeId } from '@/content/biomes';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import * as Tone from 'tone';
-import { BIOME_BREEZE_Q, BIOME_SCALE_CONFIG } from '../scales';
-import type { AudioGraph, AudioState, SpatialVoice } from '../types';
-import type { VoicePool } from '../voicePool';
 import { positionPanner } from './shared';
 
 export function updateWaterAmbience(

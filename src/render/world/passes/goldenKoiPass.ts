@@ -1,9 +1,9 @@
 import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
+import { drawArticulatedFish } from '@/render/world/proceduralArt';
+import type { GoldenKoiVisitor } from '@/render/world/worldTypes';
 import type { WorldSim } from '@/sim/world/worldSim';
 import { type Container, Sprite, type Texture } from 'pixi.js';
-import { drawArticulatedFish } from '../proceduralArt';
-import type { GoldenKoiVisitor } from '../worldTypes';
 import type { WorldPassContext } from './passContext';
 
 const INK = 0x10161b;
