@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { EventBus } from './eventBus';
 import {
   CHUNK_SIZE,
   ISO_SQUASH,
@@ -30,6 +31,17 @@ describe('src/core primitives', () => {
     isoToWorldInto(iso.x, iso.y, world);
     expect(world).toEqual(isoToWorld(iso.x, iso.y));
     expect(world.z).toBeCloseTo(-250);
+  });
+
+  it('EventBus subscribes, emits, and unsubscribes cleanly', () => {
+    const bus = new EventBus();
+    const fn = vi.fn();
+    const off = bus.on('wildlife:frogLeaped', fn);
+    bus.emit('wildlife:frogLeaped', { wx: 10, wz: 20 });
+    expect(fn).toHaveBeenCalledWith({ wx: 10, wz: 20 });
+    off();
+    bus.emit('wildlife:frogLeaped', { wx: 30, wz: 40 });
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 
   it('OriginShiftRegistry dispatches shifts to all registered targets', () => {

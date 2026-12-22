@@ -1,176 +1,132 @@
-import type { PondAudioEngine } from '@/audio';
 import { getBiomeAtWorld, getChunkPierWorldPos } from '@/content/biomes';
 import { DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
 import { rgbToHex } from '@/content/palettes';
 import { m } from '@/platform/i18n';
 import { addUnique } from '@/platform/persistence';
-import type { PondVfx } from '@/render/vfx/pondVfx';
 import type { WorldCallbacks } from '@/render/world/worldTypes';
-import type { SimEvent } from '@/sim/world/worldEvents';
+import type { GameContext } from './gameContext';
 import type { MissionSystem } from './missionSystem';
-import type { PersistenceSlice, RenderSlice, ServicesSlice, SimSlice, UiSlice } from './slices';
 
-/** Cosmetic-only world reactions wired directly by `WorldView` during render. */
-export function createWorldCallbacks(deps: {
-  vfx: PondVfx;
-  audio: PondAudioEngine;
-}): WorldCallbacks {
+/** Wires world entity events to missions, HUD, audio, VFX and persisted progress. */
+export function createWorldCallbacks(ctx: GameContext, mission: MissionSystem): WorldCallbacks {
+  const persistNow = (): boolean => ctx.persistenceCoordinator.persistNow();
+  const schedulePersist = (): void => ctx.persistenceCoordinator.schedulePersist();
+
   return {
-    onFrogCroak: (wx, wz) => {
-      deps.vfx.spawnRipple(wx, wz, 22, 0.9, 1.1, 0.55);
-      deps.audio.playFrogCroak(wx, wz);
-    },
-    onFishSplash: (wx, wz) => {
-      deps.vfx.spawnBladeSplash(wx, wz, 0, -1, 5, 0.85);
-      deps.audio.playSplash(wx, wz);
-    },
-    onReedRustle: (wx, wz) => {
-      deps.audio.playReedRustle(wx, wz);
-    },
-    onBuoyToll: (wx, wz, beatIdx) => {
-      deps.audio.playChime(wx, wz, (beatIdx % 4) + 2);
-    },
-    onHeronCall: (wx, wz) => {
-      deps.audio.playChordSwell(wx, wz);
-    },
-    onBottleTroughRipple: (wx, wz) => {
-      deps.vfx.spawnSoftWaterRing(wx, wz, {
-        startRadius: 10,
-        endRadius: 32,
-        duration: 2.2,
-        maxAlpha: 0.28,
-      });
-    },
-  };
-}
-
-/**
- * Exhaustive handler for gameplay `SimEvent`s emitted by `WorldSim`. Drained once
- * per fixed step by `SimulationSystem` so missions, HUD, journal, and persistence
- * observe world state changes in deterministic order.
- *
- * This bridge legitimately spans every slice: a single world event can touch
- * simulation, render, UI, persistence and mission state at once.
- */
-export function handleSimEvent(
-  services: ServicesSlice,
-  sim: SimSlice,
-  render: RenderSlice,
-  ui: UiSlice,
-  persistence: PersistenceSlice,
-  mission: MissionSystem,
-  event: SimEvent,
-): void {
-  const { save, world, missionController, vfx, audio, hud, palette, boatRenderer } = {
-    save: persistence.save,
-    world: sim.world,
-    missionController: services.missionController,
-    vfx: render.vfx,
-    audio: services.audio,
-    hud: ui.hud,
-    palette: render.palette,
-    boatRenderer: render.boatRenderer,
-  };
-  const persistNow = (): boolean => persistence.persistNow();
-  const schedulePersist = (): void => persistence.schedulePersist();
-
-  switch (event.kind) {
-    case 'lanternLit': {
-      vfx.spawnChimePulse(event.x, event.z, rgbToHex(palette.lanternGlow));
-      audio.playChime(event.x, event.z, event.pitchIdx);
+    onLanternLit: (lan) => {
+      const { vfx, audio, hud, save, world, missionController, palette } = ctx;
+      vfx.spawnChimePulse(lan.x, lan.z, rgbToHex(palette.lanternGlow));
+      audio.playChime(lan.x, lan.z, lan.pitchIdx);
       hud.updateSanctuaries(world.litSanctuaries.size);
-      addUnique(save.litSanctuaries, event.lanternId);
-      if (
-        (event.lanternId === 'lan:0,0' || save.litSanctuaries.length === 1) &&
-        !save.tools.wishLanterns
-      ) {
+      addUnique(save.litSanctuaries, lan.id);
+      if ((lan.id === 'lan:0,0' || save.litSanctuaries.length === 1) && !save.tools.wishLanterns) {
         const boathousePos = getChunkPierWorldPos(0, 0);
-        vfx.spawnAwakeningThread(event.x, event.z, boathousePos.x, boathousePos.z);
+        vfx.spawnAwakeningThread(lan.x, lan.z, boathousePos.x, boathousePos.z);
       }
-      const lanBiome = getBiomeAtWorld(event.x, event.z).id;
+      const lanBiome = getBiomeAtWorld(lan.x, lan.z).id;
       if (world.getWaterAwakeningRatio(lanBiome) >= 1 && addUnique(save.awakenedWaters, lanBiome)) {
-        audio.playChordSwell(event.x, event.z);
-        const nextDark = world.getNearestDarkenedWaterCenter(event.x, event.z, save.awakenedWaters);
+        audio.playChordSwell(lan.x, lan.z);
+        const nextDark = world.getNearestDarkenedWaterCenter(lan.x, lan.z, save.awakenedWaters);
         if (nextDark) {
-          vfx.spawnAwakeningThread(event.x, event.z, nextDark.x, nextDark.z);
+          vfx.spawnAwakeningThread(lan.x, lan.z, nextDark.x, nextDark.z);
         }
         if (save.awakenedWaters.length >= 2) {
           mission.unlockTool('fixedWeatherVanes', m.unlock_weather_vane());
         }
       }
       mission.handleMissionResult(
-        missionController.onSanctuaryLit(save, event.lanternId, lanBiome),
-        event.x,
-        event.z,
+        missionController.onSanctuaryLit(save, lan.id, lanBiome),
+        lan.x,
+        lan.z,
       );
       persistNow();
-      break;
-    }
-    case 'approachedFirstShrine': {
+    },
+    onApproachedFirstShrine: () => {
       mission.unlockTool('waterBell', m.unlock_water_bell());
-      break;
-    }
-    case 'reedPostBrushed': {
-      audio.playChime(event.x, event.z, event.postIdx * 2 + 1);
+    },
+    onReedPostBrushed: (postIdx, wx, wz) => {
+      ctx.audio.playChime(wx, wz, postIdx * 2 + 1);
       mission.handleMissionResult(
-        missionController.onReedPostBrushed(save, event.postIdx),
-        event.x,
-        event.z,
+        ctx.missionController.onReedPostBrushed(ctx.save, postIdx),
+        wx,
+        wz,
       );
-      break;
-    }
-    case 'finalePlinthLit': {
-      audio.playChime(event.x, event.z, event.plinthIdx * 2 + 3);
-      missionController.onFinalePlinthLit(event.plinthIdx);
-      break;
-    }
-    case 'wishLanternReclaimed': {
-      if (sim.boat.startLanternReclaim(event.x, event.z)) {
-        vfx.spawnRipple(event.x, event.z, 32, 1.1, 1.2, 0.65, rgbToHex(palette.lanternGlow));
+    },
+    onBuoyToll: (wx, wz, beatIdx) => {
+      ctx.audio.playChime(wx, wz, (beatIdx % 4) + 2);
+    },
+    onHeronCall: (wx, wz) => {
+      ctx.audio.playChordSwell(wx, wz);
+    },
+    onFinalePlinthLit: (idx, px, pz) => {
+      ctx.audio.playChime(px, pz, idx * 2 + 3);
+      ctx.missionController.onFinalePlinthLit(idx);
+    },
+    onFrogLeap: (wx, wz) => {
+      ctx.vfx.spawnBladeSplash(wx, wz, 0, -1, 4, 0.72);
+      ctx.audio.playSplash(wx, wz);
+      ctx.journal.frogsLeaped++;
+      ctx.hud.updateJournal(ctx.journal);
+      schedulePersist();
+    },
+    onFrogCroak: (wx, wz) => {
+      ctx.vfx.spawnRipple(wx, wz, 22, 0.9, 1.1, 0.55);
+      ctx.audio.playFrogCroak(wx, wz);
+    },
+    onFishBreach: (wx, wz) => {
+      ctx.vfx.spawnRipple(wx, wz, 34, 1.3, 1.35, 0.72);
+      ctx.audio.playSplash(wx, wz);
+      ctx.journal.fishBreached++;
+      ctx.hud.updateJournal(ctx.journal);
+      if (ctx.weather === 'rain') {
+        ctx.save.stats.rainFishBreached++;
       }
-      break;
-    }
-    case 'bottleCollected': {
+      schedulePersist();
+    },
+    onFishSplash: (wx, wz) => {
+      ctx.vfx.spawnBladeSplash(wx, wz, 0, -1, 5, 0.85);
+      ctx.audio.playSplash(wx, wz);
+    },
+    onReedRustle: (wx, wz) => {
+      ctx.audio.playReedRustle(wx, wz);
+    },
+    onDragonflyPerch: () => {
+      ctx.journal.dragonfliesPerched++;
+      ctx.hud.updateJournal(ctx.journal);
+      schedulePersist();
+    },
+    onWishLanternReclaim: (lx, lz) => {
+      if (ctx.boat.startLanternReclaim(lx, lz)) {
+        ctx.vfx.spawnRipple(lx, lz, 32, 1.1, 1.2, 0.65, rgbToHex(ctx.palette.lanternGlow));
+      }
+    },
+    onBottleTroughRipple: (wx, wz) => {
+      ctx.vfx.spawnSoftWaterRing(wx, wz, {
+        startRadius: 10,
+        endRadius: 32,
+        duration: 2.2,
+        maxAlpha: 0.28,
+      });
+    },
+    onBottleCollected: (bottleId, wx, wz) => {
+      const { save, world, missionController, vfx, audio, hud, palette, boatRenderer } = ctx;
       world.setHoveredBottle(null);
-      render.setCursor('default');
-      const col = missionController.collectBottle(save, event.bottleId);
-      vfx.spawnRipple(event.x, event.z, 48, 1.6, 1.4, 0.78, rgbToHex(palette.lanternGlow));
-      audio.playChime(event.x, event.z, 6);
+      ctx.app.canvas.style.cursor = 'default';
+      const col = missionController.collectBottle(save, bottleId);
+      vfx.spawnRipple(wx, wz, 48, 1.6, 1.4, 0.78, rgbToHex(palette.lanternGlow));
+      audio.playChime(wx, wz, 6);
       if (col.added) {
-        const entry = DRIFT_BOTTLE_CATALOG.find((b) => b.id === event.bottleId);
+        const entry = DRIFT_BOTTLE_CATALOG.find((b) => b.id === bottleId);
         if (entry) {
-          hud.openBottleLetterModal(entry.id, entry.biomeId, services.targetTime);
+          hud.openBottleLetterModal(entry.id, entry.biomeId, ctx.targetTime);
         }
       }
-      if (sim.bottlePickup?.id === event.bottleId) {
-        sim.setBottlePickup(null);
+      if (ctx.bottlePickup?.id === bottleId) {
+        ctx.bottlePickup = null;
         boatRenderer.setPickupPose({ active: false, side: 'starboard', progress: 0 });
       }
       hud.syncSaveView(save);
       persistNow();
-      break;
-    }
-    case 'frogLeaped': {
-      vfx.spawnBladeSplash(event.x, event.z, 0, -1, 4, 0.72);
-      audio.playSplash(event.x, event.z);
-      ui.incrementJournal('frogsLeaped');
-      schedulePersist();
-      break;
-    }
-    case 'fishBreached': {
-      vfx.spawnRipple(event.x, event.z, 34, 1.3, 1.35, 0.72);
-      audio.playSplash(event.x, event.z);
-      ui.incrementJournal('fishBreached');
-      if (services.weather === 'rain') {
-        save.stats.rainFishBreached++;
-      }
-      schedulePersist();
-      break;
-    }
-    case 'dragonflyPerched': {
-      ui.incrementJournal('dragonfliesPerched');
-      schedulePersist();
-      break;
-    }
-  }
+    },
+  };
 }

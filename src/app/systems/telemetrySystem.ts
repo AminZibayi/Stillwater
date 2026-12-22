@@ -3,33 +3,22 @@ import {
   computeCompassBearing,
   isWithinSpatialBeaconRange,
 } from '@/sim/missions/missionController';
-import type { PersistenceSlice, ServicesSlice, SimSlice, UiSlice } from './slices';
+import type { GameContext } from './gameContext';
 
 /** HUD/telemetry phase: live boat telemetry, compass bearing, spatial beacons and nearby-source badge. */
 export class TelemetrySystem {
   private spatialBeaconTimer = 3.5;
   private hudTimer = 0;
 
-  constructor(
-    private readonly sim: SimSlice,
-    private readonly ui: UiSlice,
-    private readonly persistence: PersistenceSlice,
-    private readonly services: ServicesSlice,
-  ) {}
+  constructor(private readonly ctx: GameContext) {}
 
   public update(dt: number): void {
-    const { save, boat, world, hud, audio } = {
-      save: this.persistence.save,
-      boat: this.sim.boat,
-      world: this.sim.world,
-      hud: this.ui.hud,
-      audio: this.services.audio,
-    };
+    const { save, boat, world, hud, audio } = this.ctx;
     const speed = Math.hypot(boat.vx, boat.vz);
     hud.updateTelemetry(boat.x, boat.z, boat.heading, speed, boat.motorActive);
 
     if (save.activeBottleId) {
-      const target = this.sim.bottlePlacementMap.get(save.activeBottleId);
+      const target = this.ctx.bottlePlacementMap.get(save.activeBottleId);
       if (target) {
         const bearing = computeCompassBearing(
           boat.x,

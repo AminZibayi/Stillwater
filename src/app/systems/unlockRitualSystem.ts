@@ -1,17 +1,14 @@
 import { rgbToHex, worldToIso } from '@/content/palettes';
 import type { UnlockRitualPayload } from '@/ui/hudController';
 import type { CameraSystem } from './cameraSystem';
-import type { RenderSlice, ServicesSlice, SimSlice, UiSlice } from './slices';
+import type { GameContext } from './gameContext';
 
 /** Queues watercolor unlock stamps and hands their journal mote ribbon off on reflection completion. */
 export class UnlockRitualSystem {
   private serial = 0;
 
   constructor(
-    private readonly render: RenderSlice,
-    private readonly sim: SimSlice,
-    private readonly services: ServicesSlice,
-    private readonly ui: UiSlice,
+    private readonly ctx: GameContext,
     private readonly camera: CameraSystem,
   ) {}
 
@@ -20,15 +17,7 @@ export class UnlockRitualSystem {
       ...ritual,
       id: `unlock-${++this.serial}`,
     };
-    const { hud, boat, audio, vfx, palette, worldRoot, app } = {
-      hud: this.ui.hud,
-      boat: this.sim.boat,
-      audio: this.services.audio,
-      vfx: this.render.vfx,
-      palette: this.render.palette,
-      worldRoot: this.render.worldRoot,
-      app: this.render.app,
-    };
+    const { hud, boat, audio, vfx, palette, worldRoot, app } = this.ctx;
     hud.enqueueUnlockRitual(payload, (complete, receiveOnce) => {
       // Always guarantee a valid world anchor so the FIFO unlock queue can never deadlock
       const anchor = payload.worldAnchor ?? {
