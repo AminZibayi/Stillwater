@@ -3,6 +3,7 @@ import { hasOutpostPier } from '@/content/biomes';
 import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
 import { addUnique } from '@/core/math';
 import { m } from '@/platform/i18n';
+import { getHorizonBaseY, getSkySpriteHeightPx } from '@/render/shaders/horizonCurve';
 import type { WorldFrameInput } from '@/render/world/frameInput';
 import type { CameraSystem } from './cameraSystem';
 import type { MissionSystem } from './missionSystem';
@@ -102,7 +103,6 @@ export class RenderSystem {
       targetTheme,
       waterBackdrop,
       skyBackdrop,
-      skyHeightPx,
       worldCallbacks,
     } = {
       app: render.app,
@@ -123,7 +123,6 @@ export class RenderSystem {
       targetTheme: render.targetTheme,
       waterBackdrop: render.waterBackdrop,
       skyBackdrop: render.skyBackdrop,
-      skyHeightPx: render.skyHeightPx,
       worldCallbacks: render.worldCallbacks,
     };
     const elapsed = render.advanceElapsed(dt);
@@ -134,9 +133,10 @@ export class RenderSystem {
     app.renderer.background.color = rgbToHex(palette.water);
     waterBackdrop.width = app.screen.width;
     waterBackdrop.height = app.screen.height;
-    // Legacy horizon sits at y = 22 +-12.8px; +3px headroom keeps the crest clip off the band edge.
+    const horizonBaseY = getHorizonBaseY(app.screen.height);
+    const dynamicSkyHeightPx = getSkySpriteHeightPx(app.screen.height);
     skyBackdrop.width = app.screen.width;
-    skyBackdrop.height = skyHeightPx;
+    skyBackdrop.height = dynamicSkyHeightPx;
     hud.updateVignette(
       currentTheme.atmosphere.vignetteTint,
       currentTheme.atmosphere.vignetteStrength,
@@ -158,6 +158,7 @@ export class RenderSystem {
       app.screen.width,
       palette,
       services.weather,
+      horizonBaseY,
     );
     const worldFrameInput: WorldFrameInput = {
       time: { dt, nowSec: elapsed },
@@ -241,10 +242,11 @@ export class RenderSystem {
       elapsed,
       camera.unwrappedX,
       app.screen.width,
-      skyHeightPx,
+      dynamicSkyHeightPx,
       services.targetTime,
       services.weather,
       waterAwakening,
+      horizonBaseY,
     );
 
     // Diegetic opening pull motes toward Lantern Cove's first Stone Shrine before Water Bell unlocks

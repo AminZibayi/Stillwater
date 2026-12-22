@@ -403,8 +403,9 @@ export class WorldView {
     viewW: number,
     palette: PondPalette,
     weather: WeatherMode = 'still',
+    baseY?: number,
   ): void {
-    renderHorizonLineView(this.horizonGfx, nowSec, camX, viewW, palette, weather);
+    renderHorizonLineView(this.horizonGfx, nowSec, camX, viewW, palette, weather, baseY);
   }
 
   public ensureChunks(

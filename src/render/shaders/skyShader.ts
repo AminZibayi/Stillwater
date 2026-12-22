@@ -29,14 +29,19 @@ const GL_FRAG = `in vec2 vTextureCoord;
 out vec4 finalColor;
 
 uniform highp vec4 uInputSize;   // pooled input texture size; vTextureCoord is not 0..1
-uniform highp vec4 uOutputFrame; // filtered sky-rim bounds (w, h)
-uniform highp vec4 uResolution;   // x = viewW, y = skyHeightPx, z = camX, w = timeSec
+uniform highp vec4 uOutputFrame; // filtered sky-canopy bounds (w, h)
+uniform highp vec4 uResolution;  // x = viewW, y = skyHeightPx, z = camX, w = timeSec
 uniform vec4 uZenithColor;  // rgb = zenith (0..1), a = starIntensity (0..1)
-uniform vec4 uHorizonColor; // rgb = horizon (0..1), a = wispStrength (0..1)
+uniform vec4 uMidColor;     // rgb = mid-sky (0..1), a = cloudCover (0..1)
+uniform vec4 uHorizonColor; // rgb = horizon (0..1), a = cloudSoftness (0..1)
+uniform vec4 uSunParams;    // x = sunNx, y = sunRelY, z = sunRadiusPx, w = sunVisibility (0..1)
+uniform vec4 uSunColor;     // rgb = sun disc/glow (0..1), a = horizonGlowStrength (0..1)
+uniform vec4 uMoonParams;   // x = moonNx, y = moonRelY, z = moonRadiusPx, w = moonVisibility (0..1)
+uniform vec4 uMoonColor;    // rgb = moon disc/glow (0..1), a = phaseAngleRad
 uniform vec4 uWeather;      // x = mist, y = rain, z = breeze, w = awakened (0..1)
 uniform vec4 uCrestA;       // x = baseY, y = parallax, z = freq1, w = amp1
 uniform vec4 uCrestB;       // x = freq2, y = phase2, z = amp2, w = freq3
-uniform vec4 uCrestC;       // x = amp3, y = windSpeed, z = 0, w = 0
+uniform vec4 uCrestC;       // x = amp3, y = windSpeed, z = cloudDrift, w = 0
 uniform sampler2D uTexture;
 
 float hash21(vec2 p) {
@@ -56,84 +61,267 @@ float valueNoise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+vec2 rotOctave(vec2 p) {
+  return vec2(0.8 * p.x + 0.6 * p.y, -0.6 * p.x + 0.8 * p.y);
+}
+
+float fbm4(vec2 p) {
+  float sum = 0.0;
+  sum += valueNoise(p) * 0.50;
+  p = rotOctave(p) * 2.04 + vec2(11.3, 4.7);
+  sum += valueNoise(p) * 0.25;
+  p = rotOctave(p) * 2.02 + vec2(5.9, 13.1);
+  sum += valueNoise(p) * 0.15;
+  p = rotOctave(p) * 2.03 + vec2(19.7, 2.3);
+  sum += valueNoise(p) * 0.10;
+  return sum;
+}
+
+float sampleCloudDeck(vec2 fragPx, float relY, float camX, float drift, float breeze, float baseY) {
+  float stretchX = mix(0.0062, 0.0038, breeze);
+  float scaleY = 2.65 * (112.0 / max(baseY, 56.0));
+  vec2 p = vec2(fragPx.x * stretchX + camX * 0.0009 + drift, relY * scaleY);
+  vec2 warp = vec2(
+    valueNoise(p * 0.72 + vec2(3.1, 1.7)) - 0.5,
+    valueNoise(p * 0.72 + vec2(8.4, 5.2)) - 0.5
+  ) * 0.48;
+  float bank = fbm4(p + warp);
+  // High feathery cirrus streaks layered in the upper canopy
+  vec2 cirrusP = vec2(fragPx.x * stretchX * 0.58 + camX * 0.0005 + drift * 1.35, relY * 4.4);
+  float cirrus = valueNoise(cirrusP) * 0.65 + valueNoise(cirrusP * 2.15 + vec2(6.2, 2.9)) * 0.35;
+  float cirrusWeight = smoothstep(0.62, 0.10, relY) * 0.34;
+  return clamp(bank * 0.82 + cirrus * cirrusWeight, 0.0, 1.0);
+}
+
 void main(void) {
   vec4 _src = texture(uTexture, vTextureCoord);
-  // Normalize PixiJS v8 pooled filter UVs to 0..1 across the sky rim sprite
   vec2 bandUv = clamp(
     (vTextureCoord * uInputSize.xy) / max(uOutputFrame.zw, vec2(1.0)),
     0.0,
     1.0
   );
   vec2 fragPx = bandUv * uResolution.xy;
+  float viewW = max(uResolution.x, 1.0);
   float camX = uResolution.z;
   float t = uResolution.w;
+  float baseY = max(uCrestA.x, 1.0);
 
-  // 1. Shared curved crest (identical to src/horizonCurve.ts & World.renderHorizonLine)
+  // 1. Shared curved crest (identical to src/render/shaders/horizonCurve.ts & horizonView.ts)
   float bankWx = fragPx.x + camX * uCrestA.y;
   float shorePxY = uCrestA.x
     + sin(bankWx * uCrestA.z) * uCrestA.w
     + sin(bankWx * uCrestB.x + uCrestB.y) * uCrestB.z
     + cos(bankWx * uCrestB.w) * uCrestC.x;
 
-  // Antialiased alpha clip in pixel space: opaque above crest, 0 below
-  float alpha = 1.0 - smoothstep(shorePxY - 0.65, shorePxY + 0.65, fragPx.y);
+  float alpha = 1.0 - smoothstep(shorePxY - 0.75, shorePxY + 0.75, fragPx.y);
   if (alpha <= 0.001) {
     finalColor = vec4(0.0) + _src * 0.0;
     return;
   }
 
-  // Curve-following vertical coordinate (0 at top edge, 1 at curved crest)
   float relY = clamp(fragPx.y / max(shorePxY, 1.0), 0.0, 1.0);
 
-  float mist = uWeather.x;
-  float rain = uWeather.y;
-  float breeze = uWeather.z;
+  float mist = clamp(uWeather.x, 0.0, 1.0);
+  float rain = clamp(uWeather.y, 0.0, 1.0);
+  float breeze = clamp(uWeather.z, 0.0, 1.0);
   float awakened = clamp(uWeather.w, 0.0, 1.0);
   float dormant = 1.0 - awakened;
 
-  // 2. Quiet mood & weather watercolor pigment wash
-  vec3 zenithCol = mix(uZenithColor.rgb, vec3(0.30, 0.36, 0.42), dormant * 0.24);
-  vec3 horizonCol = mix(uHorizonColor.rgb, vec3(0.50, 0.56, 0.60), dormant * 0.22);
+  // 2. Three-stop atmospheric watercolor sky wash
+  vec3 zenithCol = mix(uZenithColor.rgb, vec3(0.24, 0.30, 0.36), dormant * 0.22);
+  vec3 midCol = mix(uMidColor.rgb, vec3(0.36, 0.42, 0.48), dormant * 0.20);
+  vec3 horizonCol = mix(uHorizonColor.rgb, vec3(0.48, 0.54, 0.58), dormant * 0.20);
 
-  zenithCol = mix(zenithCol, vec3(0.58, 0.64, 0.68), mist * 0.40);
-  horizonCol = mix(horizonCol, vec3(0.70, 0.74, 0.76), mist * 0.46);
-  zenithCol = mix(zenithCol, vec3(0.14, 0.19, 0.26), rain * 0.58);
-  horizonCol = mix(horizonCol, vec3(0.26, 0.32, 0.38), rain * 0.50);
+  zenithCol = mix(zenithCol, vec3(0.56, 0.62, 0.66), mist * 0.44);
+  midCol = mix(midCol, vec3(0.64, 0.69, 0.72), mist * 0.46);
+  horizonCol = mix(horizonCol, vec3(0.73, 0.77, 0.79), mist * 0.50);
 
-  vec3 sky = mix(zenithCol, horizonCol, smoothstep(0.0, 1.0, pow(relY, 1.15)));
+  zenithCol = mix(zenithCol, vec3(0.11, 0.15, 0.21), rain * 0.66);
+  midCol = mix(midCol, vec3(0.17, 0.22, 0.29), rain * 0.62);
+  horizonCol = mix(horizonCol, vec3(0.24, 0.30, 0.36), rain * 0.56);
 
-  // 3. Single-pass 2-octave watercolor wisp (low-frequency, pixel-scaled, zero distortion)
-  float stretchX = mix(0.0085, 0.0052, breeze);
-  vec2 wispP = vec2(fragPx.x * stretchX + camX * 0.0011 + t * uCrestC.y, relY * 1.9);
-  float wisp = valueNoise(wispP) * 0.65 + valueNoise(wispP * 2.1 + vec2(7.3, 3.1)) * 0.35;
-  float wispMask = smoothstep(0.36, 0.78, wisp) * smoothstep(0.05, 0.45, relY) * smoothstep(0.98, 0.62, relY);
-  vec3 wispTint = mix(horizonCol * 1.05, vec3(0.88, 0.87, 0.84), 0.22 * (1.0 - rain));
-  sky = mix(sky, wispTint, wispMask * uHorizonColor.a * mix(0.32, 0.48, rain));
+  vec3 sky = mix(zenithCol, midCol, smoothstep(0.0, 0.58, relY));
+  sky = mix(sky, horizonCol, pow(smoothstep(0.34, 1.0, relY), 1.15));
 
-  // 4. Sparse pixel-round twinkling stars in Midnight & late Dusk
-  float starVis = uZenithColor.a * (1.0 - rain * 0.85) * (1.0 - mist * 0.70);
-  if (starVis > 0.02 && relY < 0.78) {
-    vec2 starGrid = vec2(fragPx.x * 0.042 + camX * 0.0055, fragPx.y * 0.085);
-    vec2 cell = floor(starGrid);
-    vec2 local = fract(starGrid) - 0.5;
-    float rnd = hash21(cell);
-    if (rnd > 0.80) {
-      vec2 jitter = (vec2(hash21(cell + 13.7), hash21(cell + 29.3)) - 0.5) * 0.55;
-      float d = length(local - jitter);
-      float twinkle = 0.55 + 0.45 * sin(t * (1.4 + rnd * 2.4) + rnd * 37.0);
-      float star = smoothstep(0.16, 0.02, d) * twinkle * starVis * smoothstep(0.78, 0.18, relY);
-      vec3 starTint = mix(vec3(0.84, 0.91, 1.0), vec3(1.0, 0.94, 0.84), fract(rnd * 17.0));
-      sky += starTint * star * 0.72;
+  // 3. Celestial positions (pixel-space, gentle bounded parallax so they never collide with HUD)
+  float sunParallax = sin(camX * 0.00018) * 0.045;
+  vec2 sunPx = vec2(clamp(uSunParams.x + sunParallax, 0.16, 0.84) * viewW, uSunParams.y * baseY);
+  float sunR = max(uSunParams.z, 1.0);
+  float sunVis = clamp(uSunParams.w, 0.0, 1.0);
+
+  float moonParallax = sin(camX * 0.00014 + 1.1) * 0.045;
+  vec2 moonPx = vec2(clamp(uMoonParams.x + moonParallax, 0.16, 0.84) * viewW, uMoonParams.y * baseY);
+  float moonR = max(uMoonParams.z, 1.0);
+  float moonVis = clamp(uMoonParams.w, 0.0, 1.0);
+
+  float dSun = length(fragPx - sunPx);
+  float dMoon = length(fragPx - moonPx);
+
+  // Directional atmospheric horizon scattering beneath sun & moon
+  if (sunVis > 0.01) {
+    float sunHoriz = exp(-abs(fragPx.x - sunPx.x) / (viewW * 0.26));
+    float sunScatter = sunHoriz * smoothstep(0.18, 1.0, relY) * sunVis * uSunColor.a * (1.0 - rain * 0.78);
+    sky = mix(sky, uSunColor.rgb, clamp(sunScatter * 0.44, 0.0, 0.55));
+  }
+  if (moonVis > 0.01) {
+    float moonHoriz = exp(-abs(fragPx.x - moonPx.x) / (viewW * 0.22));
+    float moonScatter = moonHoriz * smoothstep(0.22, 1.0, relY) * moonVis * (1.0 - rain * 0.82);
+    sky += uMoonColor.rgb * moonScatter * 0.14;
+  }
+
+  // 4. Two-tier twinkling starfield (drawn before clouds so clouds naturally occlude stars)
+  float starVis = uZenithColor.a * (1.0 - rain * 0.96) * (1.0 - mist * 0.80);
+  if (starVis > 0.015 && relY < 0.86) {
+    float horizonFade = smoothstep(0.86, 0.14, relY);
+    float moonDim = mix(1.0, smoothstep(moonR * 1.2, moonR * 4.4, dMoon), moonVis * 0.75);
+
+    // Tier A: primary bright stars with subtle 4-point sparkle
+    vec2 heroGrid = vec2(fragPx.x * 0.028 + camX * 0.0036, fragPx.y * 0.036);
+    vec2 hCell = floor(heroGrid);
+    vec2 hLocal = fract(heroGrid) - 0.5;
+    float hRnd = hash21(hCell);
+    if (hRnd > 0.77) {
+      vec2 hJit = (vec2(hash21(hCell + 13.7), hash21(hCell + 29.3)) - 0.5) * 0.58;
+      vec2 hDelta = hLocal - hJit;
+      float hd = length(hDelta);
+      float hTwinkle = 0.58 + 0.42 * sin(t * (1.2 + hRnd * 2.1) + hRnd * 41.0);
+      float core = smoothstep(0.13, 0.015, hd);
+      float crossArm = exp(-abs(hDelta.x) * 34.0) * smoothstep(0.22, 0.0, abs(hDelta.y))
+        + exp(-abs(hDelta.y) * 34.0) * smoothstep(0.22, 0.0, abs(hDelta.x));
+      float star = (core + crossArm * 0.32 * hRnd) * hTwinkle * starVis * horizonFade * moonDim;
+      vec3 starTint = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.93, 0.82), fract(hRnd * 19.0));
+      sky += starTint * star * 0.88;
+    }
+
+    // Tier B: fine background star dust
+    vec2 dustGrid = vec2(fragPx.x * 0.056 + camX * 0.0028, fragPx.y * 0.068);
+    vec2 dCell = floor(dustGrid);
+    vec2 dLocal = fract(dustGrid) - 0.5;
+    float dRnd = hash21(dCell + 71.1);
+    if (dRnd > 0.82) {
+      vec2 dJit = (vec2(hash21(dCell + 43.1), hash21(dCell + 17.9)) - 0.5) * 0.62;
+      float dd = length(dLocal - dJit);
+      float dTwinkle = 0.65 + 0.35 * sin(t * (0.9 + dRnd * 1.8) + dRnd * 53.0);
+      float dust = smoothstep(0.11, 0.015, dd) * dTwinkle * starVis * horizonFade * moonDim;
+      sky += vec3(0.88, 0.93, 1.0) * dust * 0.44;
     }
   }
 
-  // 5. Gentle luminance guard near the crest so the 1.45px pale-cream line stays crisp
-  float luma = dot(sky, vec3(0.299, 0.587, 0.114));
-  float brightExcess = smoothstep(0.56, 0.86, luma);
-  sky *= 1.0 - brightExcess * smoothstep(0.68, 1.0, relY) * 0.18;
+  // 5. Illustrated Sun (disc + soft corona + delicate crepuscular shafts)
+  float sunDiscVis = sunVis * (1.0 - rain * 0.94) * (1.0 - mist * 0.56);
+  float sunHaloVis = sunVis * (1.0 - rain * 0.82);
+  if (sunHaloVis > 0.01) {
+    float sunEdge = mix(1.4, sunR * 0.52, mist);
+    float sunDisc = 1.0 - smoothstep(sunR - sunEdge, sunR + sunEdge, dSun);
+    float innerCorona = exp(-dSun / (sunR * mix(2.2, 3.4, mist)));
+    float outerAureole = exp(-dSun / (sunR * mix(6.8, 9.2, mist)));
 
-  // 6. Subtle washi paper grain (eliminates 8-bit banding)
-  float paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.018;
+    // Delicate downward crepuscular sun-shafts when not obscured by rain/thick mist
+    float shaftVis = sunDiscVis * (1.0 - mist * 0.72);
+    float sunAng = atan(fragPx.y - sunPx.y, fragPx.x - sunPx.x);
+    float rayPattern = 0.5 + 0.5 * sin(sunAng * 7.0 + t * 0.14) * cos(sunAng * 4.0 - t * 0.09);
+    float rayDown = smoothstep(-0.15, 0.55, (fragPx.y - sunPx.y) / max(dSun, 1.0));
+    float shafts = pow(max(rayPattern, 0.0), 2.2) * rayDown
+      * smoothstep(sunR * 0.6, sunR * 2.0, dSun)
+      * exp(-dSun / (sunR * 8.5))
+      * shaftVis;
+
+    vec3 sunCoreCol = mix(uSunColor.rgb, vec3(1.0, 0.98, 0.92), 0.52);
+    sky += uSunColor.rgb * (outerAureole * 0.32 + innerCorona * 0.56) * sunHaloVis;
+    sky += uSunColor.rgb * shafts * 0.22;
+    sky = mix(sky, sunCoreCol, sunDisc * sunDiscVis * 0.94);
+  }
+
+  // 6. Illustrated Moon (3D sphere phase terminator + watercolor maria + lunar halo)
+  float moonDiscVis = moonVis * (1.0 - rain * 0.95) * (1.0 - mist * 0.60);
+  float moonHaloVis = moonVis * (1.0 - rain * 0.85);
+  if (moonHaloVis > 0.01) {
+    float moonEdge = mix(1.15, moonR * 0.45, mist);
+    float moonCircle = 1.0 - smoothstep(moonR - moonEdge, moonR + moonEdge, dMoon);
+    float moonHalo = exp(-dMoon / (moonR * mix(2.8, 4.4, mist))) * 0.42
+      + exp(-dMoon / (moonR * 8.0)) * 0.16;
+    // Soft moon-ring halo accentuated under mist
+    float mistRing = exp(-pow((dMoon - moonR * 2.9) / max(moonR * 0.85, 1.0), 2.0)) * mist * 0.18;
+    sky += uMoonColor.rgb * (moonHalo + mistRing) * moonHaloVis;
+
+    if (moonCircle > 0.005 && moonDiscVis > 0.01) {
+      vec2 mLocal = (fragPx - moonPx) / moonR;
+      float r2 = dot(mLocal, mLocal);
+      float mz = sqrt(max(0.0, 1.0 - r2));
+      float pAng = uMoonColor.a;
+      vec3 mLightDir = normalize(vec3(cos(pAng), 0.18, sin(pAng)));
+      float ndotl = dot(vec3(mLocal.x, -mLocal.y, mz), mLightDir);
+      float litPhase = smoothstep(-0.08, 0.22, ndotl);
+
+      float maria = valueNoise(mLocal * 3.1 + vec2(4.1, 2.7)) * 0.65
+        + valueNoise(mLocal * 6.5 + vec2(1.3, 8.9)) * 0.35;
+      vec3 litSurface = mix(uMoonColor.rgb * 0.82, vec3(0.99, 0.98, 0.94), smoothstep(0.26, 0.78, maria));
+      vec3 earthshine = mix(sky, uMoonColor.rgb * 0.26, 0.30);
+      vec3 moonFace = mix(earthshine, litSurface, litPhase);
+      float faceAlpha = moonCircle * moonDiscVis * mix(0.28, 0.96, litPhase);
+      sky = mix(sky, moonFace, faceAlpha);
+    }
+  }
+
+  // 7. Two-layer painterly clouds with directional celestial lighting & silver-lining rims
+  float cloudCover = clamp(uMidColor.a, 0.0, 1.0);
+  float cloudSoftness = clamp(uHorizonColor.a, 0.05, 1.0);
+  float cloudDrift = uCrestC.z;
+  float rawCloud = sampleCloudDeck(fragPx, relY, camX, cloudDrift, breeze, baseY);
+
+  float threshLow = mix(0.66, 0.22, cloudCover);
+  float threshHigh = min(0.99, threshLow + mix(0.24, 0.42, cloudSoftness));
+  float verticalEnv = smoothstep(0.02, 0.24, relY) * smoothstep(0.99, 0.72, relY);
+  float cloudDensity = smoothstep(threshLow, threshHigh, rawCloud) * verticalEnv;
+
+  if (cloudDensity > 0.005) {
+    // Pick dominant celestial light for directional top/rim lighting & underside shading
+    bool useSun = sunVis >= moonVis;
+    vec2 lightPx = useSun ? sunPx : moonPx;
+    float lightVis = useSun ? sunHaloVis : moonHaloVis;
+    float lightR = useSun ? sunR : moonR;
+    vec3 lightCol = useSun ? uSunColor.rgb : uMoonColor.rgb;
+    float dLight = useSun ? dSun : dMoon;
+
+    vec2 toLight = normalize(lightPx - fragPx + vec2(0.001, -0.001));
+    vec2 shadowPx = fragPx + toLight * 9.0;
+    float shadowRelY = clamp(shadowPx.y / max(shorePxY, 1.0), 0.0, 1.0);
+    float shadowSample = sampleCloudDeck(shadowPx, shadowRelY, camX, cloudDrift, breeze, baseY);
+    float directionalLit = clamp(0.54 + (rawCloud - shadowSample) * 2.1, 0.0, 1.0);
+
+    vec3 cloudShadowCol = mix(zenithCol * 0.88, vec3(0.14, 0.19, 0.25), rain * 0.72);
+    cloudShadowCol = mix(cloudShadowCol, vec3(0.56, 0.62, 0.66), mist * 0.50);
+
+    vec3 cloudLitCol = mix(horizonCol * 1.12, vec3(0.94, 0.93, 0.90), 0.32 * (1.0 - rain * 0.75));
+    cloudLitCol = mix(cloudLitCol, lightCol, clamp(lightVis * 0.48, 0.0, 0.55));
+    cloudLitCol = mix(cloudLitCol, vec3(0.76, 0.80, 0.83), mist * 0.46);
+    cloudLitCol = mix(cloudLitCol, vec3(0.32, 0.37, 0.44), rain * 0.62);
+
+    vec3 cloudCol = mix(cloudShadowCol, cloudLitCol, directionalLit);
+
+    // Forward-scattering silver/gold lining when clouds drift across sun or moon
+    float forwardScatter = exp(-dLight / (lightR * 4.6)) * lightVis * (1.0 - rain * 0.65);
+    float rimMask = smoothstep(0.12, 0.58, cloudDensity) * (1.0 - smoothstep(0.62, 0.96, cloudDensity));
+    cloudCol += lightCol * forwardScatter * (0.28 + rimMask * 0.55);
+
+    float maxOpacity = mix(0.62, 0.94, max(rain, mist * 0.78));
+    float cloudAlpha = clamp(cloudDensity * maxOpacity, 0.0, 0.95);
+    sky = mix(sky, cloudCol, cloudAlpha);
+
+    // Soft veiled celestial bleed through thin passing clouds
+    sky += lightCol * forwardScatter * (1.0 - cloudAlpha * 0.65) * 0.14;
+  }
+
+  // 8. Soft horizon atmospheric perspective mist & crest luminance guard
+  float horizonMist = smoothstep(0.74, 1.0, relY) * mix(0.12, 0.36, mist);
+  sky = mix(sky, mix(horizonCol, vec3(0.76, 0.80, 0.82), mist * 0.55), horizonMist);
+
+  float luma = dot(sky, vec3(0.299, 0.587, 0.114));
+  float brightExcess = smoothstep(0.58, 0.88, luma);
+  sky *= 1.0 - brightExcess * smoothstep(0.76, 1.0, relY) * 0.16;
+
+  // 9. Subtle washi paper grain (eliminates 8-bit banding)
+  float paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.015;
   sky = clamp(sky + paperGrain, 0.0, 1.0);
 
   // Premultiplied alpha output for PixiJS v8 filter compositing
@@ -153,7 +341,12 @@ struct GlobalFilterUniforms {
 struct SkyUniforms {
   uResolution: vec4<f32>,
   uZenithColor: vec4<f32>,
+  uMidColor: vec4<f32>,
   uHorizonColor: vec4<f32>,
+  uSunParams: vec4<f32>,
+  uSunColor: vec4<f32>,
+  uMoonParams: vec4<f32>,
+  uMoonColor: vec4<f32>,
   uWeather: vec4<f32>,
   uCrestA: vec4<f32>,
   uCrestB: vec4<f32>,
@@ -189,7 +382,7 @@ fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
 
 fn hash21(pIn: vec2<f32>) -> f32 {
   var p = fract(pIn * vec2<f32>(123.34, 456.21));
-  p += dot(p, p + 45.32);
+  p += vec2<f32>(dot(p, p + vec2<f32>(45.32)));
   return fract(p.x * p.y);
 }
 
@@ -204,6 +397,45 @@ fn valueNoise(p: vec2<f32>) -> f32 {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+fn rotOctave(p: vec2<f32>) -> vec2<f32> {
+  return vec2<f32>(0.8 * p.x + 0.6 * p.y, -0.6 * p.x + 0.8 * p.y);
+}
+
+fn fbm4(pIn: vec2<f32>) -> f32 {
+  var p = pIn;
+  var sum = 0.0;
+  sum += valueNoise(p) * 0.50;
+  p = rotOctave(p) * 2.04 + vec2<f32>(11.3, 4.7);
+  sum += valueNoise(p) * 0.25;
+  p = rotOctave(p) * 2.02 + vec2<f32>(5.9, 13.1);
+  sum += valueNoise(p) * 0.15;
+  p = rotOctave(p) * 2.03 + vec2<f32>(19.7, 2.3);
+  sum += valueNoise(p) * 0.10;
+  return sum;
+}
+
+fn sampleCloudDeck(
+  fragPx: vec2<f32>,
+  relY: f32,
+  camX: f32,
+  drift: f32,
+  breeze: f32,
+  baseY: f32,
+) -> f32 {
+  let stretchX = mix(0.0062, 0.0038, breeze);
+  let scaleY = 2.65 * (112.0 / max(baseY, 56.0));
+  let p = vec2<f32>(fragPx.x * stretchX + camX * 0.0009 + drift, relY * scaleY);
+  let warp = vec2<f32>(
+    valueNoise(p * 0.72 + vec2<f32>(3.1, 1.7)) - 0.5,
+    valueNoise(p * 0.72 + vec2<f32>(8.4, 5.2)) - 0.5
+  ) * 0.48;
+  let bank = fbm4(p + warp);
+  let cirrusP = vec2<f32>(fragPx.x * stretchX * 0.58 + camX * 0.0005 + drift * 1.35, relY * 4.4);
+  let cirrus = valueNoise(cirrusP) * 0.65 + valueNoise(cirrusP * 2.15 + vec2<f32>(6.2, 2.9)) * 0.35;
+  let cirrusWeight = smoothstep(0.62, 0.10, relY) * 0.34;
+  return clamp(bank * 0.82 + cirrus * cirrusWeight, 0.0, 1.0);
+}
+
 @fragment
 fn mainFragment(in: VSOutput) -> @location(0) vec4<f32> {
   let _src = textureSample(uTexture, uSampler, in.uv);
@@ -213,129 +445,440 @@ fn mainFragment(in: VSOutput) -> @location(0) vec4<f32> {
     vec2<f32>(1.0)
   );
   let fragPx = bandUv * skyUniforms.uResolution.xy;
+  let viewW = max(skyUniforms.uResolution.x, 1.0);
   let camX = skyUniforms.uResolution.z;
   let t = skyUniforms.uResolution.w;
 
   let cA = skyUniforms.uCrestA;
   let cB = skyUniforms.uCrestB;
   let cC = skyUniforms.uCrestC;
+  let baseY = max(cA.x, 1.0);
 
-  // 1. Shared curved crest (identical to src/horizonCurve.ts & World.renderHorizonLine)
+  // 1. Shared curved crest (identical to src/render/shaders/horizonCurve.ts & horizonView.ts)
   let bankWx = fragPx.x + camX * cA.y;
   let shorePxY = cA.x
     + sin(bankWx * cA.z) * cA.w
     + sin(bankWx * cB.x + cB.y) * cB.z
     + cos(bankWx * cB.w) * cC.x;
 
-  let alpha = 1.0 - smoothstep(shorePxY - 0.65, shorePxY + 0.65, fragPx.y);
+  let alpha = 1.0 - smoothstep(shorePxY - 0.75, shorePxY + 0.75, fragPx.y);
   if (alpha <= 0.001) {
     return vec4<f32>(0.0) + _src * 0.0;
   }
 
   let relY = clamp(fragPx.y / max(shorePxY, 1.0), 0.0, 1.0);
 
-  let mist = skyUniforms.uWeather.x;
-  let rain = skyUniforms.uWeather.y;
-  let breeze = skyUniforms.uWeather.z;
+  let mist = clamp(skyUniforms.uWeather.x, 0.0, 1.0);
+  let rain = clamp(skyUniforms.uWeather.y, 0.0, 1.0);
+  let breeze = clamp(skyUniforms.uWeather.z, 0.0, 1.0);
   let awakened = clamp(skyUniforms.uWeather.w, 0.0, 1.0);
   let dormant = 1.0 - awakened;
 
-  // 2. Quiet mood & weather watercolor pigment wash
-  var zenithCol = mix(skyUniforms.uZenithColor.rgb, vec3<f32>(0.30, 0.36, 0.42), dormant * 0.24);
-  var horizonCol = mix(skyUniforms.uHorizonColor.rgb, vec3<f32>(0.50, 0.56, 0.60), dormant * 0.22);
+  // 2. Three-stop atmospheric watercolor sky wash
+  var zenithCol = mix(skyUniforms.uZenithColor.rgb, vec3<f32>(0.24, 0.30, 0.36), dormant * 0.22);
+  var midCol = mix(skyUniforms.uMidColor.rgb, vec3<f32>(0.36, 0.42, 0.48), dormant * 0.20);
+  var horizonCol = mix(skyUniforms.uHorizonColor.rgb, vec3<f32>(0.48, 0.54, 0.58), dormant * 0.20);
 
-  zenithCol = mix(zenithCol, vec3<f32>(0.58, 0.64, 0.68), mist * 0.40);
-  horizonCol = mix(horizonCol, vec3<f32>(0.70, 0.74, 0.76), mist * 0.46);
-  zenithCol = mix(zenithCol, vec3<f32>(0.14, 0.19, 0.26), rain * 0.58);
-  horizonCol = mix(horizonCol, vec3<f32>(0.26, 0.32, 0.38), rain * 0.50);
+  zenithCol = mix(zenithCol, vec3<f32>(0.56, 0.62, 0.66), mist * 0.44);
+  midCol = mix(midCol, vec3<f32>(0.64, 0.69, 0.72), mist * 0.46);
+  horizonCol = mix(horizonCol, vec3<f32>(0.73, 0.77, 0.79), mist * 0.50);
 
-  var sky = mix(zenithCol, horizonCol, smoothstep(0.0, 1.0, pow(relY, 1.15)));
+  zenithCol = mix(zenithCol, vec3<f32>(0.11, 0.15, 0.21), rain * 0.66);
+  midCol = mix(midCol, vec3<f32>(0.17, 0.22, 0.29), rain * 0.62);
+  horizonCol = mix(horizonCol, vec3<f32>(0.24, 0.30, 0.36), rain * 0.56);
 
-  // 3. Single-pass 2-octave watercolor wisp
-  let stretchX = mix(0.0085, 0.0052, breeze);
-  let wispP = vec2<f32>(fragPx.x * stretchX + camX * 0.0011 + t * cC.y, relY * 1.9);
-  let wisp = valueNoise(wispP) * 0.65 + valueNoise(wispP * 2.1 + vec2<f32>(7.3, 3.1)) * 0.35;
-  let wispMask = smoothstep(0.36, 0.78, wisp) * smoothstep(0.05, 0.45, relY) * smoothstep(0.98, 0.62, relY);
-  let wispTint = mix(horizonCol * 1.05, vec3<f32>(0.88, 0.87, 0.84), 0.22 * (1.0 - rain));
-  sky = mix(sky, wispTint, wispMask * skyUniforms.uHorizonColor.a * mix(0.32, 0.48, rain));
+  var sky = mix(zenithCol, midCol, smoothstep(0.0, 0.58, relY));
+  sky = mix(sky, horizonCol, pow(smoothstep(0.34, 1.0, relY), 1.15));
 
-  // 4. Sparse pixel-round twinkling stars in Midnight & late Dusk
-  let starVis = skyUniforms.uZenithColor.a * (1.0 - rain * 0.85) * (1.0 - mist * 0.70);
-  if (starVis > 0.02 && relY < 0.78) {
-    let starGrid = vec2<f32>(fragPx.x * 0.042 + camX * 0.0055, fragPx.y * 0.085);
-    let cell = floor(starGrid);
-    let local = fract(starGrid) - 0.5;
-    let rnd = hash21(cell);
-    if (rnd > 0.80) {
-      let jitter = (vec2<f32>(hash21(cell + 13.7), hash21(cell + 29.3)) - 0.5) * 0.55;
-      let d = length(local - jitter);
-      let twinkle = 0.55 + 0.45 * sin(t * (1.4 + rnd * 2.4) + rnd * 37.0);
-      let star = smoothstep(0.16, 0.02, d) * twinkle * starVis * smoothstep(0.78, 0.18, relY);
-      let starTint = mix(vec3<f32>(0.84, 0.91, 1.0), vec3<f32>(1.0, 0.94, 0.84), fract(rnd * 17.0));
-      sky += starTint * star * 0.72;
+  // 3. Celestial positions (pixel-space, gentle bounded parallax so they never collide with HUD)
+  let sunParallax = sin(camX * 0.00018) * 0.045;
+  let sunPx = vec2<f32>(
+    clamp(skyUniforms.uSunParams.x + sunParallax, 0.16, 0.84) * viewW,
+    skyUniforms.uSunParams.y * baseY
+  );
+  let sunR = max(skyUniforms.uSunParams.z, 1.0);
+  let sunVis = clamp(skyUniforms.uSunParams.w, 0.0, 1.0);
+
+  let moonParallax = sin(camX * 0.00014 + 1.1) * 0.045;
+  let moonPx = vec2<f32>(
+    clamp(skyUniforms.uMoonParams.x + moonParallax, 0.16, 0.84) * viewW,
+    skyUniforms.uMoonParams.y * baseY
+  );
+  let moonR = max(skyUniforms.uMoonParams.z, 1.0);
+  let moonVis = clamp(skyUniforms.uMoonParams.w, 0.0, 1.0);
+
+  let dSun = length(fragPx - sunPx);
+  let dMoon = length(fragPx - moonPx);
+
+  if (sunVis > 0.01) {
+    let sunHoriz = exp(-abs(fragPx.x - sunPx.x) / (viewW * 0.26));
+    let sunScatter = sunHoriz * smoothstep(0.18, 1.0, relY) * sunVis * skyUniforms.uSunColor.a * (1.0 - rain * 0.78);
+    sky = mix(sky, skyUniforms.uSunColor.rgb, clamp(sunScatter * 0.44, 0.0, 0.55));
+  }
+  if (moonVis > 0.01) {
+    let moonHoriz = exp(-abs(fragPx.x - moonPx.x) / (viewW * 0.22));
+    let moonScatter = moonHoriz * smoothstep(0.22, 1.0, relY) * moonVis * (1.0 - rain * 0.82);
+    sky += skyUniforms.uMoonColor.rgb * moonScatter * 0.14;
+  }
+
+  // 4. Two-tier twinkling starfield (drawn before clouds so clouds naturally occlude stars)
+  let starVis = skyUniforms.uZenithColor.a * (1.0 - rain * 0.96) * (1.0 - mist * 0.80);
+  if (starVis > 0.015 && relY < 0.86) {
+    let horizonFade = smoothstep(0.86, 0.14, relY);
+    let moonDim = mix(1.0, smoothstep(moonR * 1.2, moonR * 4.4, dMoon), moonVis * 0.75);
+
+    let heroGrid = vec2<f32>(fragPx.x * 0.028 + camX * 0.0036, fragPx.y * 0.036);
+    let hCell = floor(heroGrid);
+    let hLocal = fract(heroGrid) - vec2<f32>(0.5);
+    let hRnd = hash21(hCell);
+    if (hRnd > 0.77) {
+      let hJit = (vec2<f32>(hash21(hCell + vec2<f32>(13.7)), hash21(hCell + vec2<f32>(29.3))) - vec2<f32>(0.5)) * 0.58;
+      let hDelta = hLocal - hJit;
+      let hd = length(hDelta);
+      let hTwinkle = 0.58 + 0.42 * sin(t * (1.2 + hRnd * 2.1) + hRnd * 41.0);
+      let core = smoothstep(0.13, 0.015, hd);
+      let crossArm = exp(-abs(hDelta.x) * 34.0) * smoothstep(0.22, 0.0, abs(hDelta.y))
+        + exp(-abs(hDelta.y) * 34.0) * smoothstep(0.22, 0.0, abs(hDelta.x));
+      let star = (core + crossArm * 0.32 * hRnd) * hTwinkle * starVis * horizonFade * moonDim;
+      let starTint = mix(vec3<f32>(0.82, 0.90, 1.0), vec3<f32>(1.0, 0.93, 0.82), fract(hRnd * 19.0));
+      sky += starTint * star * 0.88;
+    }
+
+    let dustGrid = vec2<f32>(fragPx.x * 0.056 + camX * 0.0028, fragPx.y * 0.068);
+    let dCell = floor(dustGrid);
+    let dLocal = fract(dustGrid) - vec2<f32>(0.5);
+    let dRnd = hash21(dCell + vec2<f32>(71.1));
+    if (dRnd > 0.82) {
+      let dJit = (vec2<f32>(hash21(dCell + vec2<f32>(43.1)), hash21(dCell + vec2<f32>(17.9))) - vec2<f32>(0.5)) * 0.62;
+      let dd = length(dLocal - dJit);
+      let dTwinkle = 0.65 + 0.35 * sin(t * (0.9 + dRnd * 1.8) + dRnd * 53.0);
+      let dust = smoothstep(0.11, 0.015, dd) * dTwinkle * starVis * horizonFade * moonDim;
+      sky += vec3<f32>(0.88, 0.93, 1.0) * dust * 0.44;
     }
   }
 
-  // 5. Gentle luminance guard near the crest so the 1.45px pale-cream line stays crisp
-  let luma = dot(sky, vec3<f32>(0.299, 0.587, 0.114));
-  let brightExcess = smoothstep(0.56, 0.86, luma);
-  sky *= 1.0 - brightExcess * smoothstep(0.68, 1.0, relY) * 0.18;
+  // 5. Illustrated Sun (disc + soft corona + delicate crepuscular shafts)
+  let sunDiscVis = sunVis * (1.0 - rain * 0.94) * (1.0 - mist * 0.56);
+  let sunHaloVis = sunVis * (1.0 - rain * 0.82);
+  if (sunHaloVis > 0.01) {
+    let sunEdge = mix(1.4, sunR * 0.52, mist);
+    let sunDisc = 1.0 - smoothstep(sunR - sunEdge, sunR + sunEdge, dSun);
+    let innerCorona = exp(-dSun / (sunR * mix(2.2, 3.4, mist)));
+    let outerAureole = exp(-dSun / (sunR * mix(6.8, 9.2, mist)));
 
-  // 6. Subtle washi paper grain
-  let paperGrain = (hash21(fragPx * 0.75 + fract(t * 0.01)) - 0.5) * 0.018;
-  sky = clamp(sky + paperGrain, vec3<f32>(0.0), vec3<f32>(1.0));
+    let shaftVis = sunDiscVis * (1.0 - mist * 0.72);
+    let sunAng = atan2(fragPx.y - sunPx.y, fragPx.x - sunPx.x);
+    let rayPattern = 0.5 + 0.5 * sin(sunAng * 7.0 + t * 0.14) * cos(sunAng * 4.0 - t * 0.09);
+    let rayDown = smoothstep(-0.15, 0.55, (fragPx.y - sunPx.y) / max(dSun, 1.0));
+    let shafts = pow(max(rayPattern, 0.0), 2.2) * rayDown
+      * smoothstep(sunR * 0.6, sunR * 2.0, dSun)
+      * exp(-dSun / (sunR * 8.5))
+      * shaftVis;
+
+    let sunCoreCol = mix(skyUniforms.uSunColor.rgb, vec3<f32>(1.0, 0.98, 0.92), 0.52);
+    sky += skyUniforms.uSunColor.rgb * (outerAureole * 0.32 + innerCorona * 0.56) * sunHaloVis;
+    sky += skyUniforms.uSunColor.rgb * shafts * 0.22;
+    sky = mix(sky, sunCoreCol, sunDisc * sunDiscVis * 0.94);
+  }
+
+  // 6. Illustrated Moon (3D sphere phase terminator + watercolor maria + lunar halo)
+  let moonDiscVis = moonVis * (1.0 - rain * 0.95) * (1.0 - mist * 0.60);
+  let moonHaloVis = moonVis * (1.0 - rain * 0.85);
+  if (moonHaloVis > 0.01) {
+    let moonEdge = mix(1.15, moonR * 0.45, mist);
+    let moonCircle = 1.0 - smoothstep(moonR - moonEdge, moonR + moonEdge, dMoon);
+    let moonHalo = exp(-dMoon / (moonR * mix(2.8, 4.4, mist))) * 0.42
+      + exp(-dMoon / (moonR * 8.0)) * 0.16;
+    let mistRing = exp(-pow((dMoon - moonR * 2.9) / max(moonR * 0.85, 1.0), 2.0)) * mist * 0.18;
+    sky += skyUniforms.uMoonColor.rgb * (moonHalo + mistRing) * moonHaloVis;
+
+    if (moonCircle > 0.005 && moonDiscVis > 0.01) {
+      let mLocal = (fragPx - moonPx) / moonR;
+      let r2 = dot(mLocal, mLocal);
+      let mz = sqrt(max(0.0, 1.0 - r2));
+      let pAng = skyUniforms.uMoonColor.a;
+      let mLightDir = normalize(vec3<f32>(cos(pAng), 0.18, sin(pAng)));
+      let ndotl = dot(vec3<f32>(mLocal.x, -mLocal.y, mz), mLightDir);
+      let litPhase = smoothstep(-0.08, 0.22, ndotl);
+
+      let maria = valueNoise(mLocal * 3.1 + vec2<f32>(4.1, 2.7)) * 0.65
+        + valueNoise(mLocal * 6.5 + vec2<f32>(1.3, 8.9)) * 0.35;
+      let litSurface = mix(skyUniforms.uMoonColor.rgb * 0.82, vec3<f32>(0.99, 0.98, 0.94), smoothstep(0.26, 0.78, maria));
+      let earthshine = mix(sky, skyUniforms.uMoonColor.rgb * 0.26, 0.30);
+      let moonFace = mix(earthshine, litSurface, litPhase);
+      let faceAlpha = moonCircle * moonDiscVis * mix(0.28, 0.96, litPhase);
+      sky = mix(sky, moonFace, faceAlpha);
+    }
+  }
+
+  // 7. Two-layer painterly clouds with directional celestial lighting & silver-lining rims
+  let cloudCover = clamp(skyUniforms.uMidColor.a, 0.0, 1.0);
+  let cloudSoftness = clamp(skyUniforms.uHorizonColor.a, 0.05, 1.0);
+  let cloudDrift = cC.z;
+  let rawCloud = sampleCloudDeck(fragPx, relY, camX, cloudDrift, breeze, baseY);
+
+  let threshLow = mix(0.66, 0.22, cloudCover);
+  let threshHigh = min(0.99, threshLow + mix(0.24, 0.42, cloudSoftness));
+  let verticalEnv = smoothstep(0.02, 0.24, relY) * smoothstep(0.99, 0.72, relY);
+  let cloudDensity = smoothstep(threshLow, threshHigh, rawCloud) * verticalEnv;
+
+  if (cloudDensity > 0.005) {
+    let useSun = sunVis >= moonVis;
+    let lightPx = select(moonPx, sunPx, useSun);
+    let lightVis = select(moonHaloVis, sunHaloVis, useSun);
+    let lightR = select(moonR, sunR, useSun);
+    let lightCol = select(skyUniforms.uMoonColor.rgb, skyUniforms.uSunColor.rgb, useSun);
+    let dLight = select(dMoon, dSun, useSun);
+
+    let toLight = normalize(lightPx - fragPx + vec2<f32>(0.001, -0.001));
+    let shadowPx = fragPx + toLight * 9.0;
+    let shadowRelY = clamp(shadowPx.y / max(shorePxY, 1.0), 0.0, 1.0);
+    let shadowSample = sampleCloudDeck(shadowPx, shadowRelY, camX, cloudDrift, breeze, baseY);
+    let directionalLit = clamp(0.54 + (rawCloud - shadowSample) * 2.1, 0.0, 1.0);
+
+    var cloudShadowCol = mix(zenithCol * 0.88, vec3<f32>(0.14, 0.19, 0.25), rain * 0.72);
+    cloudShadowCol = mix(cloudShadowCol, vec3<f32>(0.56, 0.62, 0.66), mist * 0.50);
+
+    var cloudLitCol = mix(horizonCol * 1.12, vec3<f32>(0.94, 0.93, 0.90), 0.32 * (1.0 - rain * 0.75));
+    cloudLitCol = mix(cloudLitCol, lightCol, clamp(lightVis * 0.48, 0.0, 0.55));
+    cloudLitCol = mix(cloudLitCol, vec3<f32>(0.76, 0.80, 0.83), mist * 0.46);
+    cloudLitCol = mix(cloudLitCol, vec3<f32>(0.32, 0.37, 0.44), rain * 0.62);
+
+    var cloudCol = mix(cloudShadowCol, cloudLitCol, directionalLit);
+
+    let forwardScatter = exp(-dLight / (lightR * 4.6)) * lightVis * (1.0 - rain * 0.65);
+    let rimMask = smoothstep(0.12, 0.58, cloudDensity) * (1.0 - smoothstep(0.62, 0.96, cloudDensity));
+    cloudCol += lightCol * forwardScatter * (0.28 + rimMask * 0.55);
+
+    let maxOpacity = mix(0.62, 0.94, max(rain, mist * 0.78));
+    let cloudAlpha = clamp(cloudDensity * maxOpacity, 0.0, 0.95);
+    sky = mix(sky, cloudCol, cloudAlpha);
+    sky += lightCol * forwardScatter * (1.0 - cloudAlpha * 0.65) * 0.14;
+  }
+
+  // 8. Soft horizon atmospheric perspective mist & crest luminance guard
+  let horizonMist = smoothstep(0.74, 1.0, relY) * mix(0.12, 0.36, mist);
+  sky = mix(sky, mix(horizonCol, vec3<f32>(0.76, 0.80, 0.82), mist * 0.55), horizonMist);
+
+  let luma = dot(sky, vec3<f32>(0.299, 0.587, 0.114));
+  let brightExcess = smoothstep(0.58, 0.88, luma);
+  sky *= 1.0 - brightExcess * smoothstep(0.76, 1.0, relY) * 0.16;
+
+  // 9. Subtle washi paper grain (eliminates 8-bit banding)
+  let paperGrain = (hash21(fragPx * 0.75 + vec2<f32>(fract(t * 0.01))) - 0.5) * 0.015;
+  sky = clamp(sky + vec3<f32>(paperGrain), vec3<f32>(0.0), vec3<f32>(1.0));
 
   return vec4<f32>(sky * alpha, alpha) + _src * 0.0;
 }
 `;
 
-interface SkyRimMoodPreset {
+export interface SkyMoodState {
   zenith: RGB;
+  mid: RGB;
   horizon: RGB;
   starIntensity: number;
-  wispStrength: number;
+  cloudCover: number;
+  cloudSoftness: number;
+  sunNx: number;
+  sunRelY: number;
+  sunRadiusRatio: number;
+  sunVisibility: number;
+  sunColor: RGB;
+  sunGlowStrength: number;
+  moonNx: number;
+  moonRelY: number;
+  moonRadiusRatio: number;
+  moonVisibility: number;
+  moonColor: RGB;
+  moonPhaseAngle: number;
+  windSpeed: number;
 }
 
-const SKY_PRESETS: Record<TimeOfDay, SkyRimMoodPreset> = {
+interface SkyTimePreset {
+  zenith: RGB;
+  mid: RGB;
+  horizon: RGB;
+  starIntensity: number;
+  baseCloudCover: number;
+  sunNx: number;
+  sunRelY: number;
+  sunRadiusRatio: number;
+  sunVisibility: number;
+  sunColor: RGB;
+  sunGlowStrength: number;
+  moonNx: number;
+  moonRelY: number;
+  moonRadiusRatio: number;
+  moonVisibility: number;
+  moonColor: RGB;
+  moonPhaseAngle: number;
+}
+
+const SKY_TIME_PRESETS: Record<TimeOfDay, SkyTimePreset> = {
   dawn: {
-    zenith: [74, 90, 120],
-    horizon: [214, 166, 142],
-    starIntensity: 0.12,
-    wispStrength: 0.34,
+    zenith: [54, 68, 102],
+    mid: [132, 118, 138],
+    horizon: [232, 168, 136],
+    starIntensity: 0.18,
+    baseCloudCover: 0.28,
+    sunNx: 0.72,
+    sunRelY: 0.72,
+    sunRadiusRatio: 0.135,
+    sunVisibility: 0.92,
+    sunColor: [252, 206, 152],
+    sunGlowStrength: 0.95,
+    moonNx: 0.24,
+    moonRelY: 0.3,
+    moonRadiusRatio: 0.105,
+    moonVisibility: 0.28,
+    moonColor: [216, 224, 238],
+    moonPhaseAngle: 2.52,
   },
   jade: {
-    zenith: [88, 146, 176],
-    horizon: [176, 204, 196],
+    zenith: [66, 132, 170],
+    mid: [118, 176, 192],
+    horizon: [184, 218, 208],
     starIntensity: 0.0,
-    wispStrength: 0.38,
+    baseCloudCover: 0.26,
+    sunNx: 0.56,
+    sunRelY: 0.3,
+    sunRadiusRatio: 0.13,
+    sunVisibility: 1.0,
+    sunColor: [255, 244, 210],
+    sunGlowStrength: 0.65,
+    moonNx: 0.22,
+    moonRelY: 0.28,
+    moonRadiusRatio: 0.1,
+    moonVisibility: 0.0,
+    moonColor: [216, 230, 240],
+    moonPhaseAngle: 1.2,
   },
   dusk: {
-    zenith: [43, 46, 74],
-    horizon: [198, 122, 82],
-    starIntensity: 0.24,
-    wispStrength: 0.32,
+    zenith: [36, 36, 68],
+    mid: [106, 74, 96],
+    horizon: [222, 126, 78],
+    starIntensity: 0.36,
+    baseCloudCover: 0.3,
+    sunNx: 0.28,
+    sunRelY: 0.75,
+    sunRadiusRatio: 0.145,
+    sunVisibility: 0.95,
+    sunColor: [252, 166, 98],
+    sunGlowStrength: 1.0,
+    moonNx: 0.74,
+    moonRelY: 0.34,
+    moonRadiusRatio: 0.11,
+    moonVisibility: 0.44,
+    moonColor: [232, 234, 242],
+    moonPhaseAngle: 0.56,
   },
   midnight: {
-    zenith: [15, 26, 46],
-    horizon: [41, 69, 94],
-    starIntensity: 0.92,
-    wispStrength: 0.24,
+    zenith: [11, 20, 38],
+    mid: [22, 38, 62],
+    horizon: [42, 68, 94],
+    starIntensity: 0.96,
+    baseCloudCover: 0.22,
+    sunNx: 0.22,
+    sunRelY: 0.92,
+    sunRadiusRatio: 0.12,
+    sunVisibility: 0.0,
+    sunColor: [232, 166, 118],
+    sunGlowStrength: 0.0,
+    moonNx: 0.66,
+    moonRelY: 0.34,
+    moonRadiusRatio: 0.125,
+    moonVisibility: 1.0,
+    moonColor: [226, 236, 248],
+    moonPhaseAngle: 1.18,
+  },
+};
+
+interface WeatherSkyModifier {
+  cloudCoverAdd: number;
+  cloudSoftness: number;
+  sunMul: number;
+  moonMul: number;
+  starMul: number;
+  windSpeed: number;
+}
+
+const WEATHER_SKY_MODIFIERS: Record<WeatherMode, WeatherSkyModifier> = {
+  still: {
+    cloudCoverAdd: 0.0,
+    cloudSoftness: 0.38,
+    sunMul: 1.0,
+    moonMul: 1.0,
+    starMul: 1.0,
+    windSpeed: 0.024,
+  },
+  breeze: {
+    cloudCoverAdd: 0.24,
+    cloudSoftness: 0.28,
+    sunMul: 0.92,
+    moonMul: 0.92,
+    starMul: 0.86,
+    windSpeed: 0.11,
+  },
+  mist: {
+    cloudCoverAdd: 0.52,
+    cloudSoftness: 0.88,
+    sunMul: 0.54,
+    moonMul: 0.5,
+    starMul: 0.2,
+    windSpeed: 0.036,
+  },
+  rain: {
+    cloudCoverAdd: 0.68,
+    cloudSoftness: 0.62,
+    sunMul: 0.14,
+    moonMul: 0.12,
+    starMul: 0.0,
+    windSpeed: 0.095,
   },
 };
 
 /**
- * Dual WebGPU (WGSL) + WebGL2 (GLSL) thin painterly sky rim shader clipped
- * cleanly along HORIZON_CREST. Built natively for Stillwater's ~22px top rim.
+ * Resolves the target sky, celestial, cloud, and star visibility parameters
+ * for any combination of TimeOfDay and WeatherMode.
+ */
+export function resolveSkyState(timeOfDay: TimeOfDay, weather: WeatherMode): SkyMoodState {
+  const base = SKY_TIME_PRESETS[timeOfDay];
+  const mod = WEATHER_SKY_MODIFIERS[weather];
+  return {
+    zenith: [...base.zenith],
+    mid: [...base.mid],
+    horizon: [...base.horizon],
+    starIntensity: Math.max(0, Math.min(1, base.starIntensity * mod.starMul)),
+    cloudCover: Math.max(0.08, Math.min(0.96, base.baseCloudCover + mod.cloudCoverAdd)),
+    cloudSoftness: mod.cloudSoftness,
+    sunNx: base.sunNx,
+    sunRelY: base.sunRelY,
+    sunRadiusRatio: base.sunRadiusRatio,
+    sunVisibility: Math.max(0, Math.min(1, base.sunVisibility * mod.sunMul)),
+    sunColor: [...base.sunColor],
+    sunGlowStrength: base.sunGlowStrength,
+    moonNx: base.moonNx,
+    moonRelY: base.moonRelY,
+    moonRadiusRatio: base.moonRadiusRatio,
+    moonVisibility: Math.max(0, Math.min(1, base.moonVisibility * mod.moonMul)),
+    moonColor: [...base.moonColor],
+    moonPhaseAngle: base.moonPhaseAngle,
+    windSpeed: mod.windSpeed,
+  };
+}
+
+/**
+ * Dual WebGPU (WGSL) + WebGL2 (GLSL) atmospheric sky canopy shader clipped cleanly
+ * along HORIZON_CREST. Renders a 3-stop watercolor sky, sun, phased moon, multi-layer
+ * lit clouds, and cloud-occluded twinkling stars driven by time of day and weather.
  */
 export class SkyCanopyFilter extends Filter {
   private mistBlend = 0;
   private rainBlend = 0;
   private breezeBlend = 0;
   private awakenedBlend = 1;
-  private zenith: RGB = [...SKY_PRESETS.dusk.zenith];
-  private horizon: RGB = [...SKY_PRESETS.dusk.horizon];
-  private starIntensity = SKY_PRESETS.dusk.starIntensity;
-  private wispStrength = SKY_PRESETS.dusk.wispStrength;
+  private cloudDrift = 0;
+  private state: SkyMoodState = resolveSkyState('dusk', 'still');
   private initialized = false;
 
   constructor() {
@@ -346,7 +889,7 @@ export class SkyCanopyFilter extends Filter {
     const glProgram = GlProgram.from({
       vertex: GL_VERT,
       fragment: GL_FRAG,
-      name: 'stillwater-sky-rim-filter',
+      name: 'stillwater-sky-canopy-filter',
     });
 
     super({
@@ -358,8 +901,13 @@ export class SkyCanopyFilter extends Filter {
             value: new Float32Array([1280, HORIZON_CREST.spriteHeightPx, 0, 0]),
             type: 'vec4<f32>',
           },
-          uZenithColor: { value: new Float32Array([0.17, 0.18, 0.29, 0.24]), type: 'vec4<f32>' },
-          uHorizonColor: { value: new Float32Array([0.78, 0.48, 0.32, 0.32]), type: 'vec4<f32>' },
+          uZenithColor: { value: new Float32Array([0.14, 0.14, 0.27, 0.36]), type: 'vec4<f32>' },
+          uMidColor: { value: new Float32Array([0.42, 0.29, 0.38, 0.3]), type: 'vec4<f32>' },
+          uHorizonColor: { value: new Float32Array([0.87, 0.49, 0.31, 0.38]), type: 'vec4<f32>' },
+          uSunParams: { value: new Float32Array([0.28, 0.75, 16, 0.95]), type: 'vec4<f32>' },
+          uSunColor: { value: new Float32Array([0.99, 0.65, 0.38, 1.0]), type: 'vec4<f32>' },
+          uMoonParams: { value: new Float32Array([0.74, 0.34, 12, 0.44]), type: 'vec4<f32>' },
+          uMoonColor: { value: new Float32Array([0.91, 0.92, 0.95, 0.56]), type: 'vec4<f32>' },
           uWeather: { value: new Float32Array([0, 0, 0, 1.0]), type: 'vec4<f32>' },
           uCrestA: {
             value: new Float32Array([
@@ -380,7 +928,7 @@ export class SkyCanopyFilter extends Filter {
             type: 'vec4<f32>',
           },
           uCrestC: {
-            value: new Float32Array([HORIZON_CREST.amp3, 0.04, 0, 0]),
+            value: new Float32Array([HORIZON_CREST.amp3, 0.024, 0, 0]),
             type: 'vec4<f32>',
           },
         }),
@@ -397,18 +945,16 @@ export class SkyCanopyFilter extends Filter {
     timeOfDay: TimeOfDay,
     weather: WeatherMode,
     awakenedRatio = 1,
+    horizonBaseY: number = HORIZON_CREST.baseY,
   ): void {
-    const preset = SKY_PRESETS[timeOfDay];
+    const target = resolveSkyState(timeOfDay, weather);
     const targetMist = weather === 'mist' ? 1 : 0;
     const targetRain = weather === 'rain' ? 1 : 0;
     const targetBreeze = weather === 'breeze' ? 1 : 0;
     const targetAwakened = Math.max(0, Math.min(1, awakenedRatio));
 
     if (!this.initialized) {
-      this.zenith = [...preset.zenith];
-      this.horizon = [...preset.horizon];
-      this.starIntensity = preset.starIntensity;
-      this.wispStrength = preset.wispStrength;
+      this.state = target;
       this.mistBlend = targetMist;
       this.rainBlend = targetRain;
       this.breezeBlend = targetBreeze;
@@ -416,22 +962,42 @@ export class SkyCanopyFilter extends Filter {
       this.initialized = true;
     } else {
       const k = Math.min(1, dt * 1.4);
+      const lerp = (a: number, b: number) => a + (b - a) * k;
       const lerp3 = (cur: RGB, tgt: RGB) => {
         cur[0] += (tgt[0] - cur[0]) * k;
         cur[1] += (tgt[1] - cur[1]) * k;
         cur[2] += (tgt[2] - cur[2]) * k;
       };
-      lerp3(this.zenith, preset.zenith);
-      lerp3(this.horizon, preset.horizon);
-      this.starIntensity += (preset.starIntensity - this.starIntensity) * k;
-      this.wispStrength += (preset.wispStrength - this.wispStrength) * k;
+      lerp3(this.state.zenith, target.zenith);
+      lerp3(this.state.mid, target.mid);
+      lerp3(this.state.horizon, target.horizon);
+      lerp3(this.state.sunColor, target.sunColor);
+      lerp3(this.state.moonColor, target.moonColor);
+      this.state.starIntensity = lerp(this.state.starIntensity, target.starIntensity);
+      this.state.cloudCover = lerp(this.state.cloudCover, target.cloudCover);
+      this.state.cloudSoftness = lerp(this.state.cloudSoftness, target.cloudSoftness);
+      this.state.sunNx = lerp(this.state.sunNx, target.sunNx);
+      this.state.sunRelY = lerp(this.state.sunRelY, target.sunRelY);
+      this.state.sunRadiusRatio = lerp(this.state.sunRadiusRatio, target.sunRadiusRatio);
+      this.state.sunVisibility = lerp(this.state.sunVisibility, target.sunVisibility);
+      this.state.sunGlowStrength = lerp(this.state.sunGlowStrength, target.sunGlowStrength);
+      this.state.moonNx = lerp(this.state.moonNx, target.moonNx);
+      this.state.moonRelY = lerp(this.state.moonRelY, target.moonRelY);
+      this.state.moonRadiusRatio = lerp(this.state.moonRadiusRatio, target.moonRadiusRatio);
+      this.state.moonVisibility = lerp(this.state.moonVisibility, target.moonVisibility);
+      this.state.moonPhaseAngle = lerp(this.state.moonPhaseAngle, target.moonPhaseAngle);
+      this.state.windSpeed = lerp(this.state.windSpeed, target.windSpeed);
       this.mistBlend += (targetMist - this.mistBlend) * k;
       this.rainBlend += (targetRain - this.rainBlend) * k;
       this.breezeBlend += (targetBreeze - this.breezeBlend) * k;
       this.awakenedBlend += (targetAwakened - this.awakenedBlend) * Math.min(1, dt * 0.9);
     }
 
-    const windSpeed = 0.032 + this.breezeBlend * 0.09 + this.rainBlend * 0.05;
+    this.cloudDrift = (this.cloudDrift + dt * this.state.windSpeed) % 4096;
+
+    const safeBaseY = Math.max(48, horizonBaseY);
+    const sunRadiusPx = Math.max(9, Math.min(20, safeBaseY * this.state.sunRadiusRatio));
+    const moonRadiusPx = Math.max(8, Math.min(17, safeBaseY * this.state.moonRadiusRatio));
 
     const u = this.resources.skyUniforms.uniforms;
     const res = u.uResolution as Float32Array;
@@ -441,16 +1007,46 @@ export class SkyCanopyFilter extends Filter {
     res[3] = timeSec;
 
     const zc = u.uZenithColor as Float32Array;
-    zc[0] = this.zenith[0] / 255;
-    zc[1] = this.zenith[1] / 255;
-    zc[2] = this.zenith[2] / 255;
-    zc[3] = this.starIntensity;
+    zc[0] = this.state.zenith[0] / 255;
+    zc[1] = this.state.zenith[1] / 255;
+    zc[2] = this.state.zenith[2] / 255;
+    zc[3] = this.state.starIntensity;
+
+    const mc = u.uMidColor as Float32Array;
+    mc[0] = this.state.mid[0] / 255;
+    mc[1] = this.state.mid[1] / 255;
+    mc[2] = this.state.mid[2] / 255;
+    mc[3] = this.state.cloudCover;
 
     const hc = u.uHorizonColor as Float32Array;
-    hc[0] = this.horizon[0] / 255;
-    hc[1] = this.horizon[1] / 255;
-    hc[2] = this.horizon[2] / 255;
-    hc[3] = this.wispStrength;
+    hc[0] = this.state.horizon[0] / 255;
+    hc[1] = this.state.horizon[1] / 255;
+    hc[2] = this.state.horizon[2] / 255;
+    hc[3] = this.state.cloudSoftness;
+
+    const sp = u.uSunParams as Float32Array;
+    sp[0] = this.state.sunNx;
+    sp[1] = this.state.sunRelY;
+    sp[2] = sunRadiusPx;
+    sp[3] = this.state.sunVisibility;
+
+    const sc = u.uSunColor as Float32Array;
+    sc[0] = this.state.sunColor[0] / 255;
+    sc[1] = this.state.sunColor[1] / 255;
+    sc[2] = this.state.sunColor[2] / 255;
+    sc[3] = this.state.sunGlowStrength;
+
+    const mp = u.uMoonParams as Float32Array;
+    mp[0] = this.state.moonNx;
+    mp[1] = this.state.moonRelY;
+    mp[2] = moonRadiusPx;
+    mp[3] = this.state.moonVisibility;
+
+    const mcol = u.uMoonColor as Float32Array;
+    mcol[0] = this.state.moonColor[0] / 255;
+    mcol[1] = this.state.moonColor[1] / 255;
+    mcol[2] = this.state.moonColor[2] / 255;
+    mcol[3] = this.state.moonPhaseAngle;
 
     const w = u.uWeather as Float32Array;
     w[0] = this.mistBlend;
@@ -458,7 +1054,11 @@ export class SkyCanopyFilter extends Filter {
     w[2] = this.breezeBlend;
     w[3] = this.awakenedBlend;
 
+    const ca = u.uCrestA as Float32Array;
+    ca[0] = safeBaseY;
+
     const cc = u.uCrestC as Float32Array;
-    cc[1] = windSpeed;
+    cc[1] = this.state.windSpeed;
+    cc[2] = this.cloudDrift;
   }
 }
