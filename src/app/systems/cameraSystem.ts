@@ -2,7 +2,7 @@ import { isoToWorld, worldToIso } from '@/content/palettes';
 import { lerp } from '@/core/math';
 import { DEFAULT_CAMERA_ZOOM, clampCameraZoom } from '@/platform/input';
 import type { BoatSimulation } from '@/sim/physics/rowingSim';
-import type { RenderSlice, UiSlice } from './slices';
+import type { GameContext } from './gameContext';
 
 /** Owns camera position/zoom state, pointer projection, and smooth follow framing. */
 export class CameraSystem {
@@ -13,10 +13,7 @@ export class CameraSystem {
   private camZoom = DEFAULT_CAMERA_ZOOM;
   private targetZoomValue = DEFAULT_CAMERA_ZOOM;
 
-  constructor(
-    private readonly render: RenderSlice,
-    private readonly ui: UiSlice,
-  ) {}
+  constructor(private readonly ctx: GameContext) {}
 
   public get zoom(): number {
     return this.camZoom;
@@ -45,15 +42,15 @@ export class CameraSystem {
   public setTargetZoom(next: number): void {
     const clamped = clampCameraZoom(next);
     if (Math.abs(clamped - this.targetZoomValue) < 0.0005) {
-      this.ui.hud.showZoomWhisper(clamped);
+      this.ctx.hud.showZoomWhisper(clamped);
       return;
     }
     this.targetZoomValue = clamped;
-    this.ui.hud.showZoomWhisper(this.targetZoomValue);
+    this.ctx.hud.showZoomWhisper(this.targetZoomValue);
   }
 
   public screenToWorld(clientX: number, clientY: number): { x: number; z: number } {
-    const { app } = this.render;
+    const { app } = this.ctx;
     const rect = app.canvas.getBoundingClientRect();
     const sx =
       rect.width > 0
@@ -76,7 +73,7 @@ export class CameraSystem {
 
   /** Smooth camera follow + continuous unwrapped delta tracking + smooth zoom (75%-200%). */
   public update(dt: number, boat: BoatSimulation, pose?: { x: number; z: number }): void {
-    const { app, worldRoot } = this.render;
+    const { app, worldRoot } = this.ctx;
     this.camZoom = lerp(this.camZoom, this.targetZoomValue, Math.min(1, dt * 10));
     if (Math.abs(this.targetZoomValue - this.camZoom) < 0.0005) {
       this.camZoom = this.targetZoomValue;
@@ -107,7 +104,7 @@ export class CameraSystem {
     screenH: number;
     rect: DOMRect;
   } {
-    const { app } = this.render;
+    const { app } = this.ctx;
     return {
       camX: this.camX,
       camZ: this.camZ,
@@ -123,7 +120,7 @@ export class CameraSystem {
   public setDebugZoom(zoom: number): number {
     this.targetZoomValue = clampCameraZoom(zoom);
     this.camZoom = this.targetZoomValue;
-    this.ui.hud.showZoomWhisper(this.targetZoomValue);
+    this.ctx.hud.showZoomWhisper(this.targetZoomValue);
     return this.camZoom;
   }
 }

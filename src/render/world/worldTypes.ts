@@ -1,8 +1,8 @@
 import type { BiomeDefinition, BiomeId, ShrineActType } from '@/content/biomes';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import type { BottleVisualVariant } from '@/render/textures';
-import type { ColliderHandle } from '@/sim/physics/staticColliders';
 import type { SignaturePropType } from '@/sim/world/chunkTopology';
+import type RAPIER from '@dimforge/rapier2d-compat';
 import type { GlowFilter } from 'pixi-filters/glow';
 import type { Container, Graphics, Sprite } from 'pixi.js';
 
@@ -62,7 +62,8 @@ export interface Island {
   pts: { x: number; y: number }[];
   rocks: { dx: number; dy: number; rx: number; ry: number }[];
   tufts: { dx: number; dy: number; h: number; phase: number }[];
-  colliderHandle?: ColliderHandle;
+  collider?: RAPIER.Collider;
+  body?: RAPIER.RigidBody;
   container: Container;
   gfx: Graphics;
 }
@@ -78,7 +79,7 @@ export interface StoneLantern {
   shrineAct: ShrineActType;
   stillnessT: number;
   hasWeatherVane: boolean;
-  colliderHandle?: ColliderHandle;
+  body?: RAPIER.RigidBody;
   container: Container;
   gfx: Graphics;
   bulbGfx: Graphics;
@@ -139,6 +140,23 @@ export interface Dragonfly {
   perchCooldown: number;
 }
 
+export interface WishLantern {
+  id: number;
+  x: number;
+  z: number;
+  releasedX: number;
+  releasedZ: number;
+  hullTouched: boolean;
+  vx: number;
+  vz: number;
+  age: number;
+  phase: number;
+  orbitTarget?: { x: number; z: number; angle: number };
+  container: Container;
+  gfx: Graphics;
+  lightPool: Sprite;
+}
+
 export interface GoldenKoiVisitor {
   x: number;
   z: number;
@@ -176,7 +194,7 @@ export interface BiomeSignatureProp {
   heronReturnTimer?: number;
   reedPostCooldowns?: [number, number, number];
   lastBuoyBeatIdx?: number;
-  colliders: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[];
+  colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
   container: Container;
   gfx: Graphics;
   surfaceGfx?: Graphics;
@@ -197,7 +215,7 @@ export interface MooringPier {
   slipRadius: number;
   restored: boolean;
   hasSundial?: boolean;
-  colliders: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[];
+  colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[];
   container: Container;
   gfx: Graphics;
   bulbGfx: Graphics;
@@ -212,6 +230,18 @@ export interface MooringPier {
   isletTufts?: { dx: number; dy: number; h: number; phase: number }[];
   cabinContainer?: Container;
   cabinGfx?: Graphics;
+}
+
+export interface MooringPierInfo {
+  id: string;
+  kind: 'boathouse' | 'outpost';
+  biomeId: BiomeId;
+  x: number;
+  z: number;
+  slipX: number;
+  slipZ: number;
+  dist: number;
+  inSlip: boolean;
 }
 
 export type DriftBottlePickupState = 'floating' | 'lifting' | 'collected';
@@ -278,17 +308,22 @@ export interface PondChunk {
   dragonflies: Dragonfly[];
 }
 
-/**
- * Cosmetic-only world reactions (audio/VFX). Gameplay/state changes travel through
- * `WorldSim.events` as `SimEvent`s and are handled by `SimulationSystem`.
- */
 export interface WorldCallbacks {
-  onFrogCroak?: (wx: number, wz: number) => void;
-  onFishSplash?: (wx: number, wz: number) => void;
-  onReedRustle?: (wx: number, wz: number) => void;
+  onLanternLit: (lan: StoneLantern) => void;
+  onFrogLeap: (wx: number, wz: number) => void;
+  onFrogCroak: (wx: number, wz: number) => void;
+  onFishBreach: (wx: number, wz: number) => void;
+  onFishSplash: (wx: number, wz: number) => void;
+  onReedRustle: (wx: number, wz: number) => void;
+  onDragonflyPerch: () => void;
+  onWishLanternReclaim?: (wx: number, wz: number) => void;
+  onBottleCollected?: (bottleId: string, wx: number, wz: number) => void;
+  onBottleTroughRipple?: (wx: number, wz: number) => void;
+  onApproachedFirstShrine?: (lanX: number, lanZ: number) => void;
+  onReedPostBrushed?: (postIdx: 0 | 1 | 2, wx: number, wz: number) => void;
   onBuoyToll?: (wx: number, wz: number, beatIdx: number) => void;
   onHeronCall?: (wx: number, wz: number) => void;
-  onBottleTroughRipple?: (wx: number, wz: number) => void;
+  onFinalePlinthLit?: (idx: 0 | 1 | 2, px: number, pz: number) => void;
 }
 
 export interface WorldFrameOptions {
@@ -310,25 +345,6 @@ export interface HeronPuzzleState {
   heronWatching: boolean;
   flushed: boolean;
   spans: { x: number; z: number }[];
-}
-
-/** Nearest biome signature prop hit within a query radius. */
-export interface NearbySignaturePropHit {
-  type: SignaturePropType;
-  canonKey: string;
-  x: number;
-  z: number;
-  dist: number;
-}
-
-/** Bloom report returned when a Lotus Basin bud is awakened by boat proximity. */
-export interface LotusBudBloomInfo {
-  id: string;
-  canonKey: string;
-  count: number;
-  newlyBloomed: boolean;
-  x: number;
-  z: number;
 }
 
 export interface FireflyAnchor {

@@ -5,19 +5,13 @@ import {
   getChunkPierWorldPos,
   toroidalDistance,
 } from '@/content/biomes';
-import { CHUNK_SIZE, rgbToHex } from '@/content/palettes';
+import { CHUNK_SIZE, TIME_ORDER, rgbToHex } from '@/content/palettes';
+import { DIURNAL_INTERVALS } from '@/content/scenarios';
 import { addUnique } from '@/core/math';
 import { getBiomeName, m } from '@/platform/i18n';
+import type { GameContext } from './gameContext';
+import type { InputSystem } from './inputSystem';
 import type { MissionSystem } from './missionSystem';
-import type {
-  InputSlice,
-  PersistenceSlice,
-  RenderSlice,
-  ServicesSlice,
-  SimSlice,
-  UiSlice,
-} from './slices';
-import { handleSimEvent } from './worldCallbacks';
 import { isWellInsideChunk } from './worldQueries';
 
 /**
@@ -38,82 +32,77 @@ export class SimulationSystem {
   }> = [];
 
   constructor(
-    private readonly sim: SimSlice,
-    private readonly input: InputSlice,
-    private readonly ui: UiSlice,
-    private readonly render: RenderSlice,
-    private readonly services: ServicesSlice,
-    private readonly persistence: PersistenceSlice,
+    private readonly ctx: GameContext,
+    private readonly input: InputSystem,
     private readonly mission: MissionSystem,
   ) {
-    this.prevHeading = sim.boat.heading;
+    this.prevHeading = ctx.boat.heading;
   }
 
   /** Runs one deterministic `1/60 s` simulation step. */
   public step(dt: number): void {
-    const { sim, input, ui, render, services, persistence, mission } = this;
-    const save = persistence.save;
-    const world = sim.world;
-    const boat = sim.boat;
-    const boatRenderer = render.boatRenderer;
-    const vfx = render.vfx;
-    const audio = services.audio;
-    const hud = ui.hud;
-    const scenarioDirector = services.scenarioDirector;
-    const missionController = services.missionController;
-    const physicsWorld = sim.physicsWorld;
-    const palette = render.palette;
+    const { ctx, mission } = this;
+    const {
+      save,
+      world,
+      boat,
+      boatRenderer,
+      vfx,
+      audio,
+      hud,
+      scenarioDirector,
+      missionController,
+      physicsWorld,
+      journal,
+      palette,
+    } = ctx;
 
-    const drainSimEvents = (): void => {
-      world.sim.events.drain((event) =>
-        handleSimEvent(services, sim, render, ui, persistence, mission, event),
-      );
-    };
-    drainSimEvents();
+    ctx.simElapsed += dt;
+    ctx.boatPose.capture(boat);
+    world.advanceSimClock(ctx.simElapsed, ctx.worldCallbacks);
+    ctx.bumpCooldown = Math.max(0, ctx.bumpCooldown - dt);
 
-    const simElapsed = sim.advanceClock(dt);
-    sim.boatPose.capture(boat);
-    world.advanceSimClock(simElapsed);
-    drainSimEvents();
-    sim.setBumpCooldown(Math.max(0, sim.bumpCooldown - dt));
-
-    const bottlePickup = sim.bottlePickup;
-    if (bottlePickup) {
+    if (ctx.bottlePickup) {
       // Gently damp residual boat drift during the pickup beat instead of hard-freezing velocity
+      const pickup = ctx.bottlePickup;
       const damp = 0.86 ** (Math.min(dt, 0.05) * 60);
       boat.vx *= damp;
       boat.vz *= damp;
       boat.body?.setLinvel({ x: boat.vx, y: boat.vz }, true);
-      bottlePickup.elapsed = Math.min(0.85, bottlePickup.elapsed + dt);
+      pickup.elapsed = Math.min(0.85, pickup.elapsed + dt);
       boatRenderer.setPickupPose({
         active: true,
-        side: bottlePickup.side,
-        progress: bottlePickup.elapsed / 0.85,
+        side: pickup.side,
+        progress: pickup.elapsed / 0.85,
       });
-      if (bottlePickup.elapsed >= 0.35 && !bottlePickup.lifted) {
-        bottlePickup.lifted = true;
-        vfx.spawnBottlePickupSplash(bottlePickup.x, bottlePickup.z);
-        audio.playBottlePickupSequence(bottlePickup.x, bottlePickup.z, 'lift');
+      if (pickup.elapsed >= 0.35 && !pickup.lifted) {
+        pickup.lifted = true;
+        vfx.spawnBottlePickupSplash(pickup.x, pickup.z);
+        audio.playBottlePickupSequence(pickup.x, pickup.z, 'lift');
       }
-      if (bottlePickup.elapsed >= 0.48 && !bottlePickup.clinked) {
-        bottlePickup.clinked = true;
-        audio.playBottlePickupSequence(bottlePickup.x, bottlePickup.z, 'clink');
+      if (pickup.elapsed >= 0.48 && !pickup.clinked) {
+        pickup.clinked = true;
+        audio.playBottlePickupSequence(pickup.x, pickup.z, 'clink');
       }
-      if (bottlePickup.elapsed >= 0.72 && !bottlePickup.corked) {
-        bottlePickup.corked = true;
-        audio.playBottlePickupSequence(bottlePickup.x, bottlePickup.z, 'cork');
+      if (pickup.elapsed >= 0.72 && !pickup.corked) {
+        pickup.corked = true;
+        audio.playBottlePickupSequence(pickup.x, pickup.z, 'cork');
       }
     } else {
       boatRenderer.setPickupPose({ active: false, side: 'starboard', progress: 0 });
     }
 
     // Optional configurable natural day cycle (45s / 90s / 180s per mood)
-    const nextTime = services.tickDayCycle(dt);
-    if (nextTime) {
-      mission.applyTimeOfDay(nextTime, true);
+    if (ctx.dayCycleEnabled) {
+      ctx.dayCycleClock += dt;
+      if (ctx.dayCycleClock >= DIURNAL_INTERVALS[ctx.diurnalPace]) {
+        ctx.dayCycleClock = 0;
+        const nextIdx = (TIME_ORDER.indexOf(ctx.targetTime) + 1) % TIME_ORDER.length;
+        mission.applyTimeOfDay(TIME_ORDER[nextIdx], true);
+      }
     }
 
-    const { mx, mz, mag } = input.steering;
+    const { mx, mz, mag } = this.input.steering;
 
     const activeIslands = world.getActiveIslands();
     if (boat.bottleApproach.phase === 'rowing' || boat.bottleApproach.phase === 'gliding') {
@@ -129,21 +118,21 @@ export class SimulationSystem {
       }
     }
     const biome = getBiomeAtWorld(boat.x, boat.z);
-    const biomeCurrent = getBiomeCurrentAt(boat.x, boat.z, simElapsed);
+    const biomeCurrent = getBiomeCurrentAt(boat.x, boat.z, ctx.simElapsed);
     const biomeDrag = getBiomeDragAt(boat.x, boat.z);
     const nearestPier = world.getNearestMooringPier(boat.x, boat.z);
     const preSpeed = Math.hypot(boat.vx, boat.vz);
     const moored = Boolean(nearestPier?.inSlip && mag < 0.08 && !boat.autoDrift && preSpeed < 42);
-    const wasMoored = sim.wasMoored;
-    sim.setMoored(moored);
+    ctx.moored = moored;
 
-    if (moored && !wasMoored && nearestPier) {
+    if (moored && !ctx.wasMoored && nearestPier) {
       hud.setMooringStatus(nearestPier);
-      persistence.persistNow();
-    } else if (!moored && wasMoored) {
+      ctx.persistenceCoordinator.persistNow();
+    } else if (!moored && ctx.wasMoored) {
       hud.setMooringStatus(null);
       boatRenderer.clearPreviewCosmetics();
     }
+    ctx.wasMoored = moored;
 
     // Stage 3: Unlock Wish Lanterns when gliding back near Origin Boathouse after lighting a Shrine
     if (!save.tools.wishLanterns && save.litSanctuaries.length > 0) {
@@ -151,10 +140,10 @@ export class SimulationSystem {
       if (toroidalDistance(boat.x, boat.z, originPier.x, originPier.z) <= 210) {
         mission.unlockTool('wishLanterns', m.unlock_wish_lanterns());
         if (save.bottlesFound.length === 0) {
-          let targetBottle = sim.bottlePlacementMap.get('bottle_01_flute');
+          let targetBottle = ctx.bottlePlacementMap.get('bottle_01_flute');
           if (!targetBottle) {
             let bestDist = Number.POSITIVE_INFINITY;
-            for (const candidate of sim.bottlePlacementMap.values()) {
+            for (const candidate of ctx.bottlePlacementMap.values()) {
               const d = toroidalDistance(originPier.x, originPier.z, candidate.x, candidate.z);
               if (d < bestDist) {
                 bestDist = d;
@@ -181,40 +170,39 @@ export class SimulationSystem {
       audio.playLanternRefill(boat.x, boat.z);
       vfx.spawnRipple(boat.x, boat.z, 46, 1.4, 1.25, 0.72, rgbToHex(palette.lanternGlow));
       hud.showToolUnlockWhisper(m.hud_lanterns_refilled());
-      persistence.persistNow();
+      ctx.persistenceCoordinator.persistNow();
     }
 
     // Fixed world instruments (sundial at Outpost Piers, weather-vane beside key Shrines)
-    const nearbyWorldInstrument = world.getNearbyWorldInstrument(boat.x, boat.z);
-    sim.setNearbyWorldInstrument(nearbyWorldInstrument);
+    ctx.nearbyWorldInstrument = world.getNearbyWorldInstrument(boat.x, boat.z);
     hud.setWorldInstrumentStatus(
-      moored || !nearbyWorldInstrument
+      moored || !ctx.nearbyWorldInstrument
         ? null
         : {
-            kind: nearbyWorldInstrument.kind,
-            biomeId: nearbyWorldInstrument.biomeId,
+            kind: ctx.nearbyWorldInstrument.kind,
+            biomeId: ctx.nearbyWorldInstrument.biomeId,
           },
     );
 
-    if (biome.id !== sim.activeBiomeId && isWellInsideChunk(boat.x, boat.z, 18)) {
-      sim.setActiveBiome(biome.id);
+    if (biome.id !== ctx.activeBiomeId && isWellInsideChunk(boat.x, boat.z, 18)) {
+      ctx.activeBiomeId = biome.id;
       hud.showDiscovery(getBiomeName(biome.id));
       addUnique(save.discoveredBiomes, biome.id);
       if (biome.id !== 'lantern_cove' && !save.tools.journalCompass) {
         mission.unlockTool('journalCompass', m.unlock_journal_compass());
       }
       mission.checkUnlocks();
-      persistence.persistNow();
+      ctx.persistenceCoordinator.persistNow();
     }
 
-    const windAngle = simElapsed * 0.11 + 0.35;
-    const windVx = services.weather === 'breeze' ? Math.cos(windAngle) * 28 : 0;
-    const windVz = services.weather === 'breeze' ? Math.sin(windAngle) * 18 : 0;
+    const windAngle = ctx.simElapsed * 0.11 + 0.35;
+    const windVx = ctx.weather === 'breeze' ? Math.cos(windAngle) * 28 : 0;
+    const windVz = ctx.weather === 'breeze' ? Math.sin(windAngle) * 18 : 0;
 
     // Step boat biomechanics + tangential island avoidance + Rapier2D physics & lantern ritual
     boat.step(
       dt,
-      simElapsed,
+      ctx.simElapsed,
       mx,
       mz,
       mag,
@@ -238,21 +226,22 @@ export class SimulationSystem {
           save.carriedWishLanterns = Math.max(0, save.carriedWishLanterns - 1);
           hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
           vfx.spawnRipple(wx, wz, 48, 1.8, 1.4, 0.78, rgbToHex(palette.lanternGlow));
-          audio.playChime(wx, wz, 5 + (ui.journal.wishLanterns % 4));
-          scenarioDirector.notifyWishLanternReleased(services.targetTime, services.weather);
-          ui.incrementJournal('wishLanterns');
-          persistence.persistNow();
+          audio.playChime(wx, wz, 5 + (journal.wishLanterns % 4));
+          scenarioDirector.notifyWishLanternReleased(ctx.targetTime, ctx.weather);
+          journal.wishLanterns++;
+          hud.updateJournal(journal);
+          ctx.persistenceCoordinator.persistNow();
         },
         onLanternReclaimed: () => {
           save.carriedWishLanterns = Math.min(3, save.carriedWishLanterns + 1);
           hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
           audio.playChime(boat.x, boat.z, 7);
-          persistence.persistNow();
+          ctx.persistenceCoordinator.persistNow();
         },
         onBottleApproachArrived: (bottleId, side) => {
           boat.cancelBottleApproach();
           world.setHoveredBottle(null);
-          render.setCursor('default');
+          ctx.app.canvas.style.cursor = 'default';
           const anchor = world.beginDriftBottlePickupById(
             bottleId,
             boat.x,
@@ -260,7 +249,7 @@ export class SimulationSystem {
             boat.facingVisual,
           );
           if (!anchor) return;
-          sim.setBottlePickup({
+          ctx.bottlePickup = {
             id: bottleId,
             side,
             x: anchor.x,
@@ -269,11 +258,11 @@ export class SimulationSystem {
             lifted: false,
             clinked: false,
             corked: false,
-          });
+          };
           boat.vx *= 0.55;
           boat.vz *= 0.55;
           boat.body?.setLinvel({ x: boat.vx, y: boat.vz }, true);
-          input.setClickTarget(null);
+          ctx.clickTarget = null;
           boatRenderer.setPickupPose({ active: true, side, progress: 0 });
           audio.playBottlePickupSequence(anchor.x, anchor.z, 'reach');
         },
@@ -285,14 +274,14 @@ export class SimulationSystem {
         windVx,
         windVz,
         dragMul: biomeDrag,
-        moored: moored || sim.bottlePickup !== null,
+        moored: moored || ctx.bottlePickup !== null,
       },
     );
     physicsWorld.timestep = dt;
     physicsWorld.step();
 
     const contact = boat.syncFromRapier();
-    if (contact.bumped && sim.bumpCooldown <= 0) {
+    if (contact.bumped && ctx.bumpCooldown <= 0) {
       vfx.spawnBladeSplash(
         boat.x,
         boat.z,
@@ -302,13 +291,13 @@ export class SimulationSystem {
         1.1,
       );
       audio.playWoodBump(boat.x, boat.z, contact.impactSpeed / 90);
-      sim.setBumpCooldown(0.45);
+      ctx.bumpCooldown = 0.45;
     }
 
     const speed = Math.hypot(boat.vx, boat.vz);
     scenarioDirector.tick(dt, {
-      time: services.targetTime,
-      weather: services.weather,
+      time: ctx.targetTime,
+      weather: ctx.weather,
       biomeId: biome.id,
       speed,
       motorActive: boat.motorActive,
@@ -365,12 +354,12 @@ export class SimulationSystem {
         motorActive: boat.motorActive,
         steeringActive: mag > 0.08,
         biomeId: biome.id,
-        time: services.targetTime,
-        weather: services.weather,
-        totalFrogsLeaped: ui.journal.frogsLeaped,
+        time: ctx.targetTime,
+        weather: ctx.weather,
+        totalFrogsLeaped: journal.frogsLeaped,
         nearbyProps,
         signatureProp: nearbyProps[0] ?? null,
-        wishLanterns: this.fillWishLanternScratch(world.sim.wishLanterns.lanterns),
+        wishLanterns: this.fillWishLanternScratch(world.wishLanterns),
         targetLilyCluster,
       },
       dt,
@@ -386,11 +375,9 @@ export class SimulationSystem {
     if (speed < 10 && !boat.motorActive) {
       save.stats.totalStillnessSec += dt;
     }
-    if (services.weather === 'rain') {
+    if (ctx.weather === 'rain') {
       save.stats.rainRowingSec += dt;
     }
-
-    drainSimEvents();
   }
 
   private fillWishLanternScratch(

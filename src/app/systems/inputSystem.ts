@@ -3,6 +3,7 @@ import {
   BOTTLE_HIT_RADIUS,
   DEFAULT_CAMERA_ZOOM,
   KEYBOARD_ZOOM_STEP,
+  type SteeringVector,
   WheelGestureArbiter,
   clampCameraZoom,
   computeWheelZoom,
@@ -16,21 +17,16 @@ import {
 import { computeSteerVector, projectTargetOutOfIslands } from '@/sim/physics/rowingSim';
 import type { AudioSystem } from './audioSystem';
 import type { CameraSystem } from './cameraSystem';
+import type { GameContext } from './gameContext';
 import type { MissionSystem } from './missionSystem';
-import type {
-  InputSlice,
-  PersistenceSlice,
-  RenderSlice,
-  ServicesSlice,
-  SimSlice,
-  UiSlice,
-} from './slices';
 
 /**
  * Owns keyboard, pointer, wheel and touch-pinch listeners, overlay-gated shortcuts,
  * bottle/entity click priority, drag steering, hover targeting and per-frame steering sampling.
  */
 export class InputSystem {
+  public readonly steering: SteeringVector = { mx: 0, mz: 0, mag: 0 };
+
   private readonly wheelGestures = new WheelGestureArbiter();
   private readonly activeTouches = new Map<number, { x: number; y: number }>();
   private pinchStartDist = 0;
@@ -38,12 +34,7 @@ export class InputSystem {
   private gestureStartZoom = DEFAULT_CAMERA_ZOOM;
 
   constructor(
-    private readonly input: InputSlice,
-    private readonly sim: SimSlice,
-    private readonly ui: UiSlice,
-    private readonly services: ServicesSlice,
-    private readonly render: RenderSlice,
-    private readonly persistence: PersistenceSlice,
+    private readonly ctx: GameContext,
     private readonly camera: CameraSystem,
     private readonly mission: MissionSystem,
     private readonly audio: AudioSystem,
@@ -59,8 +50,8 @@ export class InputSystem {
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
     window.addEventListener('pointercancel', this.handlePointerUp);
-    this.render.app.canvas.addEventListener('pointerdown', this.handleCanvasPointerDown);
-    this.render.app.canvas.addEventListener('pointerleave', this.handlePointerLeave);
+    this.ctx.app.canvas.addEventListener('pointerdown', this.handleCanvasPointerDown);
+    this.ctx.app.canvas.addEventListener('pointerleave', this.handlePointerLeave);
   }
 
   /**
@@ -68,39 +59,38 @@ export class InputSystem {
    * or the active bottle pickup beat, and clears an arrived click target.
    */
   public sampleSteering(): void {
-    const boat = this.sim.boat;
-    const kbSteer = this.input.inputState.getSteeringVector();
+    const { boat, inputState, clickTarget, bottlePickup } = this.ctx;
+    const kbSteer = inputState.getSteeringVector();
     if (kbSteer.mag > 0.01) {
       boat.cancelBottleApproach();
     }
-    const clickTarget = this.input.clickTarget;
     let mx = kbSteer.mx;
     let mz = kbSteer.mz;
     let mag = kbSteer.mag;
     if (mag <= 0.01 && clickTarget) {
       const steer = computeSteerVector(boat.x, boat.z, clickTarget.x, clickTarget.z, 28);
       if (steer.arrived) {
-        this.input.setClickTarget(null);
+        this.ctx.clickTarget = null;
       } else {
         mx = steer.mx;
         mz = steer.mz;
         mag = steer.mag;
       }
     }
-    if (this.sim.bottlePickup) {
+    if (bottlePickup) {
       mx = 0;
       mz = 0;
       mag = 0;
-      this.input.setClickTarget(null);
+      this.ctx.clickTarget = null;
     }
-    this.input.steering.mx = mx;
-    this.input.steering.mz = mz;
-    this.input.steering.mag = mag;
+    this.steering.mx = mx;
+    this.steering.mz = mz;
+    this.steering.mag = mag;
   }
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
-    const { input, mission, sim, ui, services, persistence } = this;
-    if (ui.splashActive) return;
+    const { ctx, mission } = this;
+    if (ctx.splashActive) return;
     if (
       e.code === 'Space' &&
       !isTextInputOrSliderTarget(e.target) &&
@@ -109,65 +99,65 @@ export class InputSystem {
       e.preventDefault();
     }
 
-    const { movementKey, shortcut: rawShortcut } = input.inputState.handleKeyDown(e, e.target);
-    const shortcut = resolveOverlayShortcutAction(rawShortcut, ui.hud.isOverlayOpen());
+    const { movementKey, shortcut: rawShortcut } = ctx.inputState.handleKeyDown(e, e.target);
+    const shortcut = resolveOverlayShortcutAction(rawShortcut, ctx.hud.isOverlayOpen());
     if (!movementKey && !shortcut) return;
 
     if (shortcut !== 'toggle_audio') {
       this.audio.ensureUnlocked();
     }
     if (movementKey) {
-      input.markRowed();
-      if (ui.hud.isBottleLetterOpen()) {
-        ui.hud.closeBottleLetter();
+      ctx.playerHasRowed = true;
+      if (ctx.hud.isBottleLetterOpen()) {
+        ctx.hud.closeBottleLetter();
       }
-      sim.boat.cancelBottleApproach();
+      ctx.boat.cancelBottleApproach();
       this.disengageAutoDrift();
-      input.setClickTarget(null);
+      ctx.clickTarget = null;
       this.dismissOnboardingHints();
     }
 
     switch (shortcut) {
       case 'chime':
         e.preventDefault();
-        if (ui.hud.isBottleLetterOpen()) {
-          ui.hud.closeBottleLetter();
-        } else if (persistence.save.tools.waterBell) {
+        if (ctx.hud.isBottleLetterOpen()) {
+          ctx.hud.closeBottleLetter();
+        } else if (ctx.save.tools.waterBell) {
           mission.triggerChime();
         }
         break;
       case 'release_lantern':
-        if (persistence.save.tools.wishLanterns) {
+        if (ctx.save.tools.wishLanterns) {
           mission.releaseWishLantern();
         }
         break;
       case 'toggle_audio':
-        void services.audio.toggle().then((on) => ui.hud.setAudioActive(on));
+        void ctx.audio.toggle().then((on) => ctx.hud.setAudioActive(on));
         break;
       case 'toggle_zen':
-        ui.hud.toggleZen();
+        ctx.hud.toggleZen();
         break;
       case 'toggle_journal':
-        if (persistence.save.tools.journalCompass) {
-          ui.hud.toggleJournal();
+        if (ctx.save.tools.journalCompass) {
+          ctx.hud.toggleJournal();
         }
         break;
       case 'toggle_wardrobe':
-        if (sim.wasMoored) {
-          ui.hud.toggleWardrobe();
-        } else if (sim.nearbyWorldInstrument) {
-          if (sim.nearbyWorldInstrument.kind === 'sundial') {
-            ui.hud.openLocalClockPopover();
+        if (ctx.wasMoored) {
+          ctx.hud.toggleWardrobe();
+        } else if (ctx.nearbyWorldInstrument) {
+          if (ctx.nearbyWorldInstrument.kind === 'sundial') {
+            ctx.hud.openLocalClockPopover();
           } else {
-            ui.hud.openLocalWeatherPopover();
+            ctx.hud.openLocalWeatherPopover();
           }
         }
         break;
       case 'toggle_help':
-        ui.hud.toggleDrawer('help');
+        ctx.hud.toggleDrawer('help');
         break;
       case 'close_overlays':
-        if (!ui.hud.closeBottleLetter()) ui.hud.closeDrawers();
+        if (!ctx.hud.closeBottleLetter()) ctx.hud.closeDrawers();
         break;
       case 'zoom_in':
         this.camera.setTargetZoom(stepCameraZoom(this.camera.targetZoom, KEYBOARD_ZOOM_STEP));
@@ -182,26 +172,26 @@ export class InputSystem {
   };
 
   private readonly handleKeyUp = (e: KeyboardEvent): void => {
-    this.input.inputState.handleKeyUp(e);
+    this.ctx.inputState.handleKeyUp(e);
   };
 
   private readonly handleBlur = (): void => {
-    this.input.inputState.clearAll();
+    this.ctx.inputState.clearAll();
     this.resetTouchPinch();
   };
 
   private readonly handleVisibilityChange = (): void => {
     if (document.visibilityState === 'hidden') {
-      this.input.inputState.clearAll();
+      this.ctx.inputState.clearAll();
       this.resetTouchPinch();
     }
   };
 
   private readonly handleWheel = (e: WheelEvent): void => {
-    const { ui, camera } = this;
+    const { ctx, camera } = this;
     // Hold the camera while the splash curtain is up
-    if (ui.splashActive) return;
-    if (ui.hud.isOverlayOpen()) {
+    if (ctx.splashActive) return;
+    if (ctx.hud.isOverlayOpen()) {
       // Keep plain wheel scrolling native, but never let ctrl/meta-wheel pinch zoom leak to the page.
       if (resolveOverlayWheelAction(e) === 'block-browser-zoom' && e.cancelable) {
         e.preventDefault();
@@ -220,19 +210,19 @@ export class InputSystem {
   };
 
   private readonly handleGestureStart = (e: Event): void => {
-    const { ui, camera } = this;
-    if (ui.splashActive) return;
+    const { ctx, camera } = this;
+    if (ctx.splashActive) return;
     if (e.cancelable) e.preventDefault();
-    if (ui.hud.isOverlayOpen()) return;
+    if (ctx.hud.isOverlayOpen()) return;
     this.gestureStartZoom = camera.targetZoom;
   };
 
   private readonly handleGestureChange = (e: Event): void => {
-    const { ui, camera } = this;
+    const { ctx, camera } = this;
     // Hold the camera while the splash curtain is up
-    if (ui.splashActive) return;
+    if (ctx.splashActive) return;
     if (e.cancelable) e.preventDefault();
-    if (ui.hud.isOverlayOpen()) return;
+    if (ctx.hud.isOverlayOpen()) return;
     const scale = (e as Event & { scale?: number }).scale;
     if (typeof scale === 'number' && Number.isFinite(scale) && scale > 0) {
       camera.setTargetZoom(clampCameraZoom(this.gestureStartZoom * scale));
@@ -244,24 +234,24 @@ export class InputSystem {
   };
 
   private readonly handleCanvasPointerDown = (e: PointerEvent): void => {
-    const { input, sim, ui, services, render } = this;
+    const { ctx } = this;
     // Hold the audio unlock while the splash curtain is up
-    if (ui.splashActive) return;
+    if (ctx.splashActive) return;
     this.audio.ensureUnlocked();
-    const overlayOpen = ui.hud.isOverlayOpen();
+    const overlayOpen = ctx.hud.isOverlayOpen();
     if (e.pointerType === 'touch' && !overlayOpen) {
       this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.activeTouches.size >= 2) {
-        if (input.inputState.activePointerId !== null) {
-          input.inputState.endPointerDrag(input.inputState.activePointerId);
+        if (ctx.inputState.activePointerId !== null) {
+          ctx.inputState.endPointerDrag(ctx.inputState.activePointerId);
         }
-        input.setClickTarget(null);
+        ctx.clickTarget = null;
         this.pinchStartDist = this.getTouchPairDist();
         this.pinchStartZoom = this.camera.targetZoom;
         return;
       }
     }
-    if (sim.bottlePickup) return;
+    if (ctx.bottlePickup) return;
 
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -272,78 +262,76 @@ export class InputSystem {
 
     if (overlayOpen) {
       this.resetTouchPinch();
-      ui.hud.closeDrawers();
+      ctx.hud.closeDrawers();
       return;
     }
 
-    if (input.inputState.pointerDown) return;
+    if (ctx.inputState.pointerDown) return;
 
     this.dismissOnboardingHints();
     const w = this.camera.screenToWorld(e.clientX, e.clientY);
     const hitScale = getPointerHitScale(e.pointerType);
 
     // Drift bottle click priority: row gently alongside the bottle instead of a water stroke
-    const bottleHit = sim.world.findDriftBottleAt(w.x, w.z, BOTTLE_HIT_RADIUS * hitScale);
+    const bottleHit = ctx.world.findDriftBottleAt(w.x, w.z, BOTTLE_HIT_RADIUS * hitScale);
     if (bottleHit) {
-      if (sim.boat.startBottleApproach(bottleHit, sim.world.getActiveIslands())) {
+      if (ctx.boat.startBottleApproach(bottleHit, ctx.world.getActiveIslands())) {
         this.dismissOnboardingHints();
         this.disengageAutoDrift();
-        input.setClickTarget(null);
-        sim.world.setHoveredBottle(bottleHit.id);
-        render.setCursor('pointer');
-        render.vfx.spawnSoftWaterRing(bottleHit.x, bottleHit.z, {
+        ctx.clickTarget = null;
+        ctx.world.setHoveredBottle(bottleHit.id);
+        ctx.app.canvas.style.cursor = 'pointer';
+        ctx.vfx.spawnSoftWaterRing(bottleHit.x, bottleHit.z, {
           maxAlpha: 0.48,
           duration: 1.1,
         });
-        services.audio.playWaterTap(bottleHit.x, bottleHit.z);
+        ctx.audio.playWaterTap(bottleHit.x, bottleHit.z);
         return;
       }
     }
 
     // Direct entity clicking on wish lanterns (reclaim), stone lanterns, frogs, or fish first
-    if (
-      sim.world.tryInteractAt(w.x, w.z, sim.boat.x, sim.boat.z, render.worldCallbacks, hitScale)
-    ) {
-      render.vfx.spawnRipple(w.x, w.z, 28, 0.95, 1.25, 0.72, rgbToHex(render.palette.lanternGlow));
+    if (ctx.world.tryInteractAt(w.x, w.z, ctx.boat.x, ctx.boat.z, ctx.worldCallbacks, hitScale)) {
+      ctx.vfx.spawnRipple(w.x, w.z, 28, 0.95, 1.25, 0.72, rgbToHex(ctx.palette.lanternGlow));
       return;
     }
 
     // Clicking open water cancels an active bottle approach and resumes manual steer
-    if (sim.boat.bottleApproach.phase !== 'idle') {
-      sim.boat.cancelBottleApproach();
+    if (ctx.boat.bottleApproach.phase !== 'idle') {
+      ctx.boat.cancelBottleApproach();
     }
 
-    if (!input.inputState.beginPointerDrag(e.pointerId)) return;
+    if (!ctx.inputState.beginPointerDrag(e.pointerId)) return;
 
     // Smart shoreline click projection: never trap the boat aiming inside a rock/island
-    const safeTarget = projectTargetOutOfIslands(w.x, w.z, sim.world.getActiveIslands());
+    const safeTarget = projectTargetOutOfIslands(w.x, w.z, ctx.world.getActiveIslands());
     this.disengageAutoDrift();
-    input.setClickTarget(safeTarget);
-    render.vfx.spawnRipple(
+    ctx.clickTarget = safeTarget;
+    ctx.vfx.spawnRipple(
       safeTarget.x,
       safeTarget.z,
       40,
       1.25,
       1.45,
       0.78,
-      rgbToHex(render.palette.lanternGlow),
+      rgbToHex(ctx.palette.lanternGlow),
     );
-    render.vfx.spawnRipple(
+    ctx.vfx.spawnRipple(
       safeTarget.x,
       safeTarget.z,
       22,
       0.85,
       1.0,
       0.52,
-      rgbToHex(render.palette.lanternGlow),
+      rgbToHex(ctx.palette.lanternGlow),
     );
   };
 
   private readonly handlePointerMove = (e: PointerEvent): void => {
-    const { input, sim, ui, render, camera } = this;
+    const { ctx, camera } = this;
     // Hold all pointer interaction while the splash curtain is up
-    if (ui.splashActive) return;
-    if (ui.hud.isOverlayOpen()) {
+    if (ctx.splashActive) return;
+    if (ctx.hud.isOverlayOpen()) {
       this.resetTouchPinch();
       return;
     }
@@ -357,42 +345,42 @@ export class InputSystem {
         return;
       }
     }
-    const isActive = input.inputState.isActivePointer(e.pointerId);
+    const isActive = ctx.inputState.isActivePointer(e.pointerId);
     if (e.pointerType !== 'touch' || isActive) {
       const w = camera.screenToWorld(e.clientX, e.clientY);
-      input.setHoverWorld(w);
-      const hit = sim.world.findDriftBottleAt(
+      ctx.hoverWorld = w;
+      const hit = ctx.world.findDriftBottleAt(
         w.x,
         w.z,
         BOTTLE_HIT_RADIUS * getPointerHitScale(e.pointerType),
       );
-      sim.world.setHoveredBottle(hit?.id ?? null);
-      render.setCursor(hit ? 'pointer' : 'default');
+      ctx.world.setHoveredBottle(hit?.id ?? null);
+      ctx.app.canvas.style.cursor = hit ? 'pointer' : 'default';
       if (isActive) {
-        input.setClickTarget(projectTargetOutOfIslands(w.x, w.z, sim.world.getActiveIslands()));
+        ctx.clickTarget = projectTargetOutOfIslands(w.x, w.z, ctx.world.getActiveIslands());
       }
     }
   };
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
-    const { input, sim, render } = this;
+    const { ctx } = this;
     if (e.pointerType === 'touch') {
       this.activeTouches.delete(e.pointerId);
       if (this.activeTouches.size < 2) this.pinchStartDist = 0;
     }
-    if (input.inputState.endPointerDrag(e.pointerId) && e.pointerType === 'touch') {
-      input.setHoverWorld(null);
-      sim.world.setHoveredBottle(null);
-      render.setCursor('default');
+    if (ctx.inputState.endPointerDrag(e.pointerId) && e.pointerType === 'touch') {
+      ctx.hoverWorld = null;
+      ctx.world.setHoveredBottle(null);
+      ctx.app.canvas.style.cursor = 'default';
     }
   };
 
   private readonly handlePointerLeave = (): void => {
-    const { input, sim, render } = this;
-    if (!input.inputState.pointerDown) {
-      input.setHoverWorld(null);
-      sim.world.setHoveredBottle(null);
-      render.setCursor('default');
+    const { ctx } = this;
+    if (!ctx.inputState.pointerDown) {
+      ctx.hoverWorld = null;
+      ctx.world.setHoveredBottle(null);
+      ctx.app.canvas.style.cursor = 'default';
     }
   };
 
@@ -409,15 +397,15 @@ export class InputSystem {
   }
 
   private disengageAutoDrift(): void {
-    const { sim, ui } = this;
-    if (sim.boat.autoDrift) {
-      sim.boat.autoDrift = false;
-      ui.hud.setAutoDriftActive(false);
+    const { ctx } = this;
+    if (ctx.boat.autoDrift) {
+      ctx.boat.autoDrift = false;
+      ctx.hud.setAutoDriftActive(false);
     }
   }
 
   private dismissOnboardingHints(): void {
-    this.ui.hud.dismissFirstHint();
-    this.render.vfx.dismissWaterHeadphoneCue();
+    this.ctx.hud.dismissFirstHint();
+    this.ctx.vfx.dismissWaterHeadphoneCue();
   }
 }

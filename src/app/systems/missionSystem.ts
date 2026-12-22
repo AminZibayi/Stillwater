@@ -16,14 +16,7 @@ import {
 } from '@/platform/i18n';
 import { saveState } from '@/platform/persistence';
 import { type MissionEventResult, isFinaleBottleAvailable } from '@/sim/missions/missionController';
-import type {
-  InputSlice,
-  PersistenceSlice,
-  RenderSlice,
-  ServicesSlice,
-  SimSlice,
-  UiSlice,
-} from './slices';
+import type { GameContext } from './gameContext';
 import type { UnlockRitualSystem } from './unlockRitualSystem';
 import { isSlackTideNow } from './worldQueries';
 import { findLotusTriangleCornerIndex } from './worldQueries';
@@ -34,42 +27,32 @@ import { findLotusTriangleCornerIndex } from './worldQueries';
  */
 export class MissionSystem {
   constructor(
-    private readonly services: ServicesSlice,
-    private readonly render: RenderSlice,
-    private readonly sim: SimSlice,
-    private readonly ui: UiSlice,
-    private readonly persistence: PersistenceSlice,
-    private readonly input: InputSlice,
+    private readonly ctx: GameContext,
     private readonly rituals: UnlockRitualSystem,
   ) {}
 
   public applyTimeOfDay(t: TimeOfDay, persist = true): void {
-    this.services.setTargetTime(t);
-    this.persistence.save.currentTime = t;
+    const { save, audio, hud } = this.ctx;
+    this.ctx.targetTime = t;
+    save.currentTime = t;
     const targetTheme = getThemeSpec(t);
-    this.render.setTargetTheme(targetTheme);
-    this.services.audio.setThemeMood(t, targetTheme.atmosphere.breezeFreq);
-    this.ui.hud.setTimeButton(t);
+    this.ctx.targetTheme = targetTheme;
+    audio.setThemeMood(t, targetTheme.atmosphere.breezeFreq);
+    hud.setTimeButton(t);
     if (persist) this.persistNow();
   }
 
   public applyWeather(w: WeatherMode, persist = true): void {
-    this.services.setWeather(w);
-    this.persistence.save.currentWeather = w;
-    this.ui.hud.setWeatherButton(w);
+    const { save, hud } = this.ctx;
+    this.ctx.weather = w;
+    save.currentWeather = w;
+    hud.setWeatherButton(w);
     if (persist) this.persistNow();
   }
 
   /** Evaluates cosmetic / Quiet Launch unlocks and refreshes the finale bottle gate. */
   public checkUnlocks(): void {
-    const { save, world, audio, vfx, hud, boat } = {
-      save: this.persistence.save,
-      world: this.sim.world,
-      audio: this.services.audio,
-      vfx: this.render.vfx,
-      hud: this.ui.hud,
-      boat: this.sim.boat,
-    };
+    const { save, world, audio, vfx, hud, boat } = this.ctx;
     const { newCostumes, newSkins } = evaluateCosmeticUnlocks(save);
     const launchNewlyUnlocked = evaluateQuietLaunchUnlock(save);
     if (launchNewlyUnlocked) {
@@ -92,14 +75,7 @@ export class MissionSystem {
 
   /** Applies a mission result to HUD, audio/VFX rewards, unlock rituals and persistence. */
   public handleMissionResult(res: MissionEventResult, wx: number, wz: number): void {
-    const { save, world, boat, audio, vfx, hud } = {
-      save: this.persistence.save,
-      world: this.sim.world,
-      boat: this.sim.boat,
-      audio: this.services.audio,
-      vfx: this.render.vfx,
-      hud: this.ui.hud,
-    };
+    const { save, world, boat, audio, vfx, hud } = this.ctx;
     if (res.hintKey === 'hud_torii_needs_bamboo') {
       hud.showToolUnlockWhisper(m.hud_torii_needs_bamboo());
     }
@@ -188,8 +164,8 @@ export class MissionSystem {
   }
 
   /** Marks one tool unlocked, syncs HUD and writes save immediately. */
-  public unlockTool(key: keyof typeof this.persistence.save.tools, message: string): void {
-    const { save, hud } = { save: this.persistence.save, hud: this.ui.hud };
+  public unlockTool(key: keyof typeof this.ctx.save.tools, message: string): void {
+    const { save, hud } = this.ctx;
     if (save.tools[key]) return;
     save.tools[key] = true;
     if (key === 'wishLanterns') {
@@ -204,7 +180,7 @@ export class MissionSystem {
     return findLotusTriangleCornerIndex(
       bx,
       bz,
-      this.sim.world.getNearbySignatureProps(bx, bz, 300),
+      this.ctx.world.getNearbySignatureProps(bx, bz, 300),
     );
   }
 
@@ -224,25 +200,9 @@ export class MissionSystem {
       palette,
       targetTime,
       weather,
-      elapsed,
+      simElapsed: elapsed,
       worldCallbacks,
-    } = {
-      save: this.persistence.save,
-      world: this.sim.world,
-      boat: this.sim.boat,
-      vfx: this.render.vfx,
-      audio: this.services.audio,
-      hud: this.ui.hud,
-      scenarioDirector: this.services.scenarioDirector,
-      missionController: this.services.missionController,
-      inputState: this.input.inputState,
-      clickTarget: this.input.clickTarget,
-      palette: this.render.palette,
-      targetTime: this.services.targetTime,
-      weather: this.services.weather,
-      elapsed: this.sim.simElapsed,
-      worldCallbacks: this.render.worldCallbacks,
-    };
+    } = this.ctx;
     if (!save.tools.waterBell) return;
     const activeBiome = getBiomeAtWorld(boat.x, boat.z);
     const lens = scenarioDirector.getLensModifiers(targetTime, weather, activeBiome.id);
@@ -303,11 +263,7 @@ export class MissionSystem {
   }
 
   public releaseWishLantern(): void {
-    const { save, hud, boat } = {
-      save: this.persistence.save,
-      hud: this.ui.hud,
-      boat: this.sim.boat,
-    };
+    const { save, hud, boat } = this.ctx;
     if (!save.tools.wishLanterns) return;
     if (save.carriedWishLanterns <= 0) {
       hud.showToolUnlockWhisper(m.hud_lanterns_empty());
@@ -317,6 +273,6 @@ export class MissionSystem {
   }
 
   private persistNow(): void {
-    this.persistence.persistNow();
+    this.ctx.persistenceCoordinator.persistNow();
   }
 }

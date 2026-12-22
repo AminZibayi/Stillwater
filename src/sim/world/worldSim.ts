@@ -6,8 +6,6 @@ import {
   getChunkSignaturePropWorldPos,
   getWaterAwakeningThreshold,
   getWaterChunks,
-  hasFixedWeatherVane,
-  hasPierSundial,
   toroidalDeltaX,
   toroidalDeltaZ,
   toroidalDistance,
@@ -18,19 +16,7 @@ import { CHUNK_SIZE, ISO_SQUASH } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import { SeededRng } from '@/core/prng';
 import { type ChunkStreamView, computeChunkCoverage, resolveChunkTopology } from './chunkTopology';
-import type {
-  SimChunkGameplay,
-  SimFishBreachState,
-  SimMooringPierInfo,
-  SimPadLeapState,
-} from './simChunkGameplay';
 import { type ScheduledChimeLit, SimTimerQueue } from './simTimerQueue';
-import {
-  WishLanternSim,
-  type WishLanternStepHooks,
-  type WishLanternStepInput,
-} from './wishLanternSim';
-import { type SimEvent, SimEventQueue } from './worldEvents';
 
 interface WorldSimChunkStep {
   loaded: string[];
@@ -186,12 +172,6 @@ export class WorldSim {
     flushed: false,
     spans: [],
   };
-  public readonly events = new SimEventQueue();
-  public readonly wishLanterns = new WishLanternSim();
-  public readonly chunkGameplay = new Map<string, SimChunkGameplay>();
-  public showWeatherVanes = false;
-  public readonly awakenedWaters = new Set<BiomeId>();
-  public firstShrineApproached = false;
 
   constructor(seed: string | number = 'stillwater-world-sim-v1') {
     this.rng = new SeededRng(seed);
@@ -341,274 +321,6 @@ export class WorldSim {
       flushed: this.heronPuzzleState.flushed,
       spans: this.heronPuzzleState.spans.map((s) => ({ x: s.x, z: s.z })),
     };
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Chunk gameplay registry & state-mutating world interactions        */
-  /* ------------------------------------------------------------------ */
-
-  public registerChunkGameplay(chunk: SimChunkGameplay): void {
-    this.chunkGameplay.set(chunk.key, chunk);
-  }
-
-  public unregisterChunkGameplay(key: string): void {
-    this.chunkGameplay.delete(key);
-  }
-
-  public clearChunkGameplay(): void {
-    this.chunkGameplay.clear();
-  }
-
-  public setWorldInstrumentContext(
-    showWeatherVanes: boolean,
-    awakenedWaters: Iterable<BiomeId>,
-  ): void {
-    this.showWeatherVanes = showWeatherVanes;
-    this.awakenedWaters.clear();
-    for (const biomeId of awakenedWaters) this.awakenedWaters.add(biomeId);
-  }
-
-  public getNearestMooringPier(boatX: number, boatZ: number): SimMooringPierInfo | null {
-    let best: SimMooringPierInfo | null = null;
-    for (const ch of this.chunkGameplay.values()) {
-      const pier = ch.pier;
-      if (!pier) continue;
-      const dist = Math.hypot(boatX - pier.slipX, boatZ - pier.slipZ);
-      if (!best || dist < best.dist) {
-        best = {
-          id: pier.id,
-          kind: pier.kind,
-          biomeId: pier.biomeId,
-          x: pier.x,
-          z: pier.z,
-          slipX: pier.slipX,
-          slipZ: pier.slipZ,
-          dist,
-          inSlip: dist <= pier.slipRadius,
-        };
-      }
-    }
-    return best;
-  }
-
-  /** Returns the nearest fixed world instrument (pier sundial or shrine weather vane) within 140u. */
-  public getNearbyWorldInstrument(
-    boatX: number,
-    boatZ: number,
-  ): { kind: 'sundial' | 'weather_vane'; x: number; z: number; biomeId: BiomeId } | null {
-    let best: {
-      kind: 'sundial' | 'weather_vane';
-      x: number;
-      z: number;
-      biomeId: BiomeId;
-      dist: number;
-    } | null = null;
-    for (const ch of this.chunkGameplay.values()) {
-      if (
-        ch.pier &&
-        ch.pier.kind === 'outpost' &&
-        ch.pier.hasSundial &&
-        hasPierSundial(ch.cx, ch.cz)
-      ) {
-        const d = Math.hypot(ch.pier.x - boatX, ch.pier.z - boatZ);
-        if (d <= 140 && (!best || d < best.dist)) {
-          best = {
-            kind: 'sundial',
-            x: ch.pier.x,
-            z: ch.pier.z,
-            biomeId: ch.pier.biomeId,
-            dist: d,
-          };
-        }
-      }
-      const lan = ch.lantern;
-      const isWaterAwakened =
-        this.awakenedWaters.has(ch.biomeId) || this.getWaterAwakeningRatio(ch.biomeId) >= 1;
-      const vaneActive =
-        lan.hasWeatherVane &&
-        hasFixedWeatherVane(ch.cx, ch.cz) &&
-        (this.showWeatherVanes || isWaterAwakened);
-      if (vaneActive) {
-        const vx = lan.x + 28;
-        const vz = lan.z - 6;
-        const d = Math.hypot(vx - boatX, vz - boatZ);
-        if (d <= 140 && (!best || d < best.dist)) {
-          best = {
-            kind: 'weather_vane',
-            x: vx,
-            z: vz,
-            biomeId: ch.biomeId,
-            dist: d,
-          };
-        }
-      }
-    }
-    return best ? { kind: best.kind, x: best.x, z: best.z, biomeId: best.biomeId } : null;
-  }
-
-  /** Lights every wrapped copy of a shrine, records it, and emits `lanternLit`. */
-  public lightLanternById(lanternId: string, glowBoost: number): boolean {
-    let lit = false;
-    let event: SimEvent | null = null;
-    for (const ch of this.chunkGameplay.values()) {
-      const lan = ch.lantern;
-      if (lan.id !== lanternId) continue;
-      lan.lit = true;
-      lan.glowBoost = glowBoost;
-      lit = true;
-      if (!event) {
-        event = {
-          kind: 'lanternLit',
-          lanternId: lan.id,
-          x: lan.x,
-          z: lan.z,
-          pitchIdx: lan.pitchIdx,
-        };
-      }
-    }
-    if (!lit) return false;
-    this.litSanctuaries.add(lanternId);
-    if (event) this.events.push(event);
-    return true;
-  }
-
-  public tryLightOfferingLantern(
-    x: number,
-    z: number,
-  ): { id: string; x: number; z: number; pitchIdx: number } | null {
-    for (const ch of this.chunkGameplay.values()) {
-      const lan = ch.lantern;
-      if (!lan.lit && lan.shrineAct === 'offering' && Math.hypot(x - lan.x, z - lan.z) < 115) {
-        this.lightLanternById(lan.id, 1.2);
-        return { id: lan.id, x: lan.x, z: lan.z, pitchIdx: lan.pitchIdx };
-      }
-    }
-    return null;
-  }
-
-  private static readonly FINALE_PLINTH_OFFSETS: readonly [number, number][] = [
-    [0, -48],
-    [-54, 34],
-    [54, 34],
-  ];
-
-  public checkFinalePlinth(
-    x: number,
-    z: number,
-  ): { plinthIdx: 0 | 1 | 2; x: number; z: number } | null {
-    for (const ch of this.chunkGameplay.values()) {
-      if (ch.canonKey !== '0,0' || !ch.signatureProp) continue;
-      const basePx = ch.signatureProp.x;
-      const basePz = ch.signatureProp.z;
-      for (let pi = 0; pi < 3; pi++) {
-        const pIdx = pi as 0 | 1 | 2;
-        const px = basePx + WorldSim.FINALE_PLINTH_OFFSETS[pi][0];
-        const pz = basePz + WorldSim.FINALE_PLINTH_OFFSETS[pi][1];
-        if (Math.hypot(x - px, z - pz) < 48) {
-          if (!this.finalePlinthsLit[pIdx] && !this.finalePlinthLitFired[pIdx]) {
-            this.finalePlinthLitFired[pIdx] = true;
-            this.finalePlinthsLit[pIdx] = true;
-            this.events.push({ kind: 'finalePlinthLit', plinthIdx: pIdx, x: px, z: pz });
-          }
-          return { plinthIdx: pIdx, x: px, z: pz };
-        }
-      }
-    }
-    return null;
-  }
-
-  public findOrbitProp(x: number, z: number): { x: number; z: number } | null {
-    for (const ch of this.chunkGameplay.values()) {
-      const prop = ch.signatureProp;
-      if (!prop || (prop.type !== 'offering_rock' && prop.type !== 'hollow_stump')) continue;
-      if (Math.hypot(x - prop.x, z - prop.z) < 65) {
-        return { x: prop.x, z: prop.z };
-      }
-    }
-    return null;
-  }
-
-  public reclaimWishLantern(id: number): boolean {
-    const lantern = this.wishLanterns.get(id);
-    if (!lantern) return false;
-    const x = lantern.x;
-    const z = lantern.z;
-    this.wishLanterns.remove(id);
-    this.events.push({ kind: 'wishLanternReclaimed', x, z });
-    return true;
-  }
-
-  public triggerFrogLeap(pad: SimPadLeapState, dx: number, dz: number): boolean {
-    const frog = pad.frog;
-    if (!frog) return false;
-    const len = Math.hypot(dx, dz) || 1;
-    const fx = pad.x + pad.ox;
-    const fz = pad.z + pad.oz;
-    frog.leaping = true;
-    frog.leapT = 0;
-    frog.startX = fx;
-    frog.startZ = fz;
-    frog.targetX = fx + (dx / len) * 68;
-    frog.targetZ = fz + (dz / len) * 52;
-    this.events.push({ kind: 'frogLeaped', x: fx, z: fz });
-    return true;
-  }
-
-  public triggerFishBreach(fish: SimFishBreachState): boolean {
-    this.startFishBreach(fish);
-    this.events.push({ kind: 'fishBreached', x: fish.x, z: fish.z });
-    return true;
-  }
-
-  /** Advances one unlit Stillness Shrine's hold-still timer; returns true when it ignites. */
-  public updateStillnessShrine(
-    lantern: SimChunkGameplay['lantern'],
-    distToBoat: number,
-    boatSpeed: number,
-    dt: number,
-  ): boolean {
-    if (lantern.lit || lantern.shrineAct !== 'stillness') return false;
-    if (distToBoat < 145 && boatSpeed < 12) {
-      lantern.stillnessT = Math.min(2.5, lantern.stillnessT + dt);
-      if (lantern.stillnessT >= 2.5) {
-        for (const ch of this.chunkGameplay.values()) {
-          if (ch.lantern.id === lantern.id) {
-            ch.lantern.lit = true;
-            ch.lantern.glowBoost = 1.15;
-            ch.lantern.stillnessT = 2.5;
-          }
-        }
-        this.litSanctuaries.add(lantern.id);
-        this.events.push({
-          kind: 'lanternLit',
-          lanternId: lantern.id,
-          x: lantern.x,
-          z: lantern.z,
-          pitchIdx: lantern.pitchIdx,
-        });
-        return true;
-      }
-    } else {
-      lantern.stillnessT = Math.max(0, lantern.stillnessT - dt * 0.45);
-    }
-    return false;
-  }
-
-  public markFirstShrineApproached(x: number, z: number): boolean {
-    if (this.firstShrineApproached) return false;
-    this.firstShrineApproached = true;
-    this.events.push({ kind: 'approachedFirstShrine', x, z });
-    return true;
-  }
-
-  public stepWishLanterns(input: WishLanternStepInput): void {
-    const hooks: WishLanternStepHooks = {
-      emit: (event) => this.events.push(event),
-      tryLightOfferingLantern: (x, z) => this.tryLightOfferingLantern(x, z),
-      checkFinalePlinth: (x, z) => this.checkFinalePlinth(x, z),
-      findOrbitProp: (x, z) => this.findOrbitProp(x, z),
-    };
-    this.wishLanterns.step(input, hooks);
   }
 
   public getBiomeAtBoat(boatX: number, boatZ: number): BiomeDefinition {
@@ -842,7 +554,7 @@ export class WorldSim {
   }
 
   /** Starts a fish breach arc without invoking view callbacks. */
-  public startFishBreach(f: SimFishBreachState): void {
+  public startFishBreach(f: SimFish): void {
     f.breaching = true;
     f.breachT = 0;
     f.breachDur = 0.88 + this.rng.next() * 0.25;
@@ -918,11 +630,5 @@ export class WorldSim {
     this.timeSec = 0;
     this.activeChunks.clear();
     this.timers.clear();
-    this.events.clear();
-    this.wishLanterns.clear();
-    this.clearChunkGameplay();
-    this.showWeatherVanes = false;
-    this.awakenedWaters.clear();
-    this.firstShrineApproached = false;
   }
 }
