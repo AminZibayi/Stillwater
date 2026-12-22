@@ -1,4 +1,4 @@
-import type { AudioGraph, AudioState } from '../types';
+import type { AudioGraph, AudioState } from '@/audio/types';
 
 /** Smoothly drives the Quiet Launch whisper-quiet electric propulsion synth and stern prop-wash bed. */
 export function updateMotor(

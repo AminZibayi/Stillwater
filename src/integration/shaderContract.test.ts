@@ -1,6 +1,6 @@
+import skySrc from '@/render/shaders/skyShader.ts?raw';
+import waterSrc from '@/render/shaders/waterShader.ts?raw';
 import { describe, expect, it } from 'vitest';
-import skySrc from '../render/shaders/skyShader.ts?raw';
-import waterSrc from '../render/shaders/waterShader.ts?raw';
 
 function extractGlslCustomUniforms(src: string): string[] {
   const frag = src.split('const GL_FRAG =')[1]?.split('`;')[0] ?? '';

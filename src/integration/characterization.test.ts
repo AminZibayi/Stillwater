@@ -10,10 +10,10 @@ import {
 } from '@/content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH } from '@/content/palettes';
 import { wakeSampleStride } from '@/render/vfx/wake';
+import signaturePropViewSrc from '@/render/world/signaturePropView.ts?raw';
+import worldViewSrc from '@/render/world/worldView.ts?raw';
+import wishLanternSimSrc from '@/sim/world/wishLanternSim.ts?raw';
 import { describe, expect, it } from 'vitest';
-import signaturePropViewSrc from '../render/world/signaturePropView.ts?raw';
-import worldViewSrc from '../render/world/worldView.ts?raw';
-import wishLanternSimSrc from '../sim/world/wishLanternSim.ts?raw';
 
 // Pass modules absorbed the former WorldView wake loops; glob them so the
 // coupling-site count keeps covering every extracted per-frame iteration.

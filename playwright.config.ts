@@ -29,10 +29,12 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         launchOptions: {
           args: [
+            '--no-sandbox',
             '--use-gl=angle',
             '--use-angle=swiftshader',
             '--enable-unsafe-swiftshader',
             '--ignore-gpu-blocklist',
+            '--autoplay-policy=no-user-gesture-required',
           ],
         },
       },

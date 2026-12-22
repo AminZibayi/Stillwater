@@ -2,12 +2,12 @@ import type { PondPalette, RGB, TimeOfDay, WeatherMode } from '@/content/palette
 import { rgbToHex } from '@/content/palettes';
 import { ISO_SQUASH } from '@/core/iso';
 import { clamp } from '@/core/math';
+import type { WorldFrameInput } from '@/render/world/frameInput';
+import { mixColor } from '@/render/world/proceduralArt';
+import type { PondChunk, WakeSample, WorldCallbacks } from '@/render/world/worldTypes';
 import type { SimPadLeapState } from '@/sim/world/simChunkGameplay';
 import type { WorldSim } from '@/sim/world/worldSim';
 import type { Graphics } from 'pixi.js';
-import type { WorldFrameInput } from '../frameInput';
-import { mixColor } from '../proceduralArt';
-import type { PondChunk, WakeSample, WorldCallbacks } from '../worldTypes';
 
 /** Cool desaturated tint blended into flora of dormant (un-awakened) Waters. */
 const DORMANT_MIST_RGB: RGB = [104, 122, 134];

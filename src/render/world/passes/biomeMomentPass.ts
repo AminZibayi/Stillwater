@@ -1,5 +1,5 @@
 import { CHUNK_SIZE, ISO_SQUASH, worldToIso } from '@/core/iso';
-import type { PondChunk } from '../worldTypes';
+import type { PondChunk } from '@/render/world/worldTypes';
 import type { ChunkFloraState, WorldPassContext } from './passContext';
 
 /**

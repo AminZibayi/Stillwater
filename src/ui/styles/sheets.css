@@ -2,7 +2,7 @@
 .ink-sheet {
   position: fixed;
   top: max(78px, calc(var(--hud-top-bottom, 68px) + 10px));
-  right: max(24px, calc(12px + env(safe-area-inset-right, 0px)));
+  inset-inline-end: max(24px, calc(12px + env(safe-area-inset-right, 0px)));
   width: min(312px, calc(100vw - 36px));
   max-height: calc(100vh - 102px);
   max-height: calc(100dvh - 102px - env(safe-area-inset-bottom, 0px));

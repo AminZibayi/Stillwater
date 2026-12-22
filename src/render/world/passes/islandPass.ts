@@ -1,6 +1,6 @@
 import { worldToIso } from '@/core/iso';
-import { traceSmoothClosedLoop } from '../geometryHelpers';
-import type { PondChunk } from '../worldTypes';
+import { traceSmoothClosedLoop } from '@/render/world/geometryHelpers';
+import type { PondChunk } from '@/render/world/worldTypes';
 import type { ChunkFloraState, WorldPassContext } from './passContext';
 
 const INK = 0x10161b;

@@ -1,6 +1,6 @@
+import { getQuantizedTime } from '@/audio/scales';
+import type { AudioGraph, AudioState } from '@/audio/types';
 import * as Tone from 'tone';
-import { getQuantizedTime } from '../scales';
-import type { AudioGraph, AudioState } from '../types';
 import { positionPanner } from './shared';
 
 export function playWoodBump(

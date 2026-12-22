@@ -55,6 +55,21 @@ test('boots under /stillwater/, starts playing, and rows without errors', async 
   await page.waitForTimeout(3_000);
   await page.keyboard.up('KeyW');
 
+  const pathname = await page.evaluate(() => window.location.pathname);
+  expect(pathname.startsWith('/stillwater/')).toBe(true);
+
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox).not.toBeNull();
+  if (!canvasBox) throw new Error('Canvas has no bounding box');
+  expect(canvasBox.width).toBeGreaterThan(0);
+  expect(canvasBox.height).toBeGreaterThan(0);
+
+  // Open and close the Settings drawer to verify HUD interactivity
+  await page.locator('#settingsBtn').click();
+  await expect(page.locator('#settingsDrawer')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#settingsDrawer')).toBeHidden();
+
   expect(failedRequests, `HTTP >= 400 responses: ${failedRequests.join(', ')}`).toEqual([]);
   expect(pageErrors, `Uncaught page errors: ${pageErrors.join(', ')}`).toEqual([]);
   expect(consoleErrors, `Console errors: ${consoleErrors.join(', ')}`).toEqual([]);

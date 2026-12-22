@@ -39,7 +39,7 @@ function restorePrimaryRaw(storage: Partial<Storage>, raw: string): void {
   }
 }
 
-/** Reads the raw backup save string preserved on a prior parse or version error, if any. */
+/** Reads and validates the shadow save slot used when a newer build owns primary/backup. */
 function readShadowRecord(storage: Pick<Storage, 'getItem'>): Record<string, unknown> | null {
   let raw: string | null = null;
   try {

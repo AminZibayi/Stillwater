@@ -1,8 +1,8 @@
 import { hasFixedWeatherVane } from '@/content/biomes';
 import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp } from '@/core/math';
-import { drawProceduralStoneShrine, drawProceduralWeatherVane } from '../proceduralArt';
-import type { PondChunk } from '../worldTypes';
+import { drawProceduralStoneShrine, drawProceduralWeatherVane } from '@/render/world/proceduralArt';
+import type { PondChunk } from '@/render/world/worldTypes';
 import type { ChunkFloraState, WorldPassContext } from './passContext';
 
 const INK = 0x10161b;

@@ -468,10 +468,9 @@ describe('UI controllers in happy-dom (overlays, popovers, bottle letter, vignet
     spy.mockRestore();
   });
 
-  it('lays out drawers and bottle letters in Persian RTL without mirroring mistakes', () => {
+  it('preserves dir="auto" on bottle letter copy in Persian RTL sessions', () => {
     document.documentElement.dir = 'rtl';
     document.documentElement.lang = 'fa';
-    expect(document.documentElement.dir).toBe('rtl');
 
     // Dynamic letter copy receives dir="auto" so quoted English/Persian text flows correctly
     const body = makeEl();

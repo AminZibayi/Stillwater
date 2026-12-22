@@ -1,7 +1,7 @@
 import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import { wakeSampleStride } from '@/render/vfx/wake';
-import type { PondChunk } from '../worldTypes';
+import type { PondChunk } from '@/render/world/worldTypes';
 import type { ChunkFloraState, WorldPassContext } from './passContext';
 
 const INK = 0x10161b;

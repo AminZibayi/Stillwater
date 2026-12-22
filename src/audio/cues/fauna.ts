@@ -1,6 +1,6 @@
+import { BEAT_SEC, getActiveScale, getQuantizedTime } from '@/audio/scales';
+import type { AudioGraph, AudioState } from '@/audio/types';
 import * as Tone from 'tone';
-import { BEAT_SEC, getActiveScale, getQuantizedTime } from '../scales';
-import type { AudioGraph, AudioState } from '../types';
 import { positionPanner } from './shared';
 
 export function playFrogCroak(graph: AudioGraph, state: AudioState, wx: number, wz: number): void {
