@@ -62,7 +62,7 @@ function destroyFiltersRecursive(node: Container): void {
 }
 
 /**
- * Releases all Pixi display objects, filters, and Rapier bodies owned by a streamed chunk
+ * Releases all Pixi display objects, filters, and static collider handles owned by a streamed chunk
  * through a `DisposableBag` so disposal completes in LIFO order even if a child destroy throws.
  */
 export function unloadChunkView(
@@ -657,7 +657,7 @@ export class ChunkView {
       };
     });
 
-    // 9. Biome signature landmark prop (with Rapier2D collider & navigation parity)
+    // 9. Biome signature landmark prop (with static collider & navigation parity)
     const signatureProp = this.createSignatureProp(
       biome.signatureProp,
       ox,
