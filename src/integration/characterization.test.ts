@@ -15,6 +15,16 @@ import signaturePropViewSrc from '../render/world/signaturePropView.ts?raw';
 import worldViewSrc from '../render/world/worldView.ts?raw';
 import wishLanternSimSrc from '../sim/world/wishLanternSim.ts?raw';
 
+// Pass modules absorbed the former WorldView wake loops; glob them so the
+// coupling-site count keeps covering every extracted per-frame iteration.
+const passSources = Object.values(
+  import.meta.glob('../render/world/passes/*.ts', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }),
+) as string[];
+
 describe('Phase 0 characterization baselines', () => {
   it('pins canonical 16x8 toroidal world dimensions (128 chunks)', () => {
     expect(WORLD_CHUNKS_X).toBe(16);
@@ -35,9 +45,12 @@ describe('Phase 0 characterization baselines', () => {
 
   it('pins current wake stride-3 coupling sites before any feel retune', () => {
     // Intentional pre-retune characterization: the pond iterates dense wake samples
-    // with += wakeSampleStride across 5 prop-coupling loops. One loop now lives in
-    // WishLanternSim and takes the stride as an injected `wakeStride` argument.
-    const combined = `${worldViewSrc}\n${signaturePropViewSrc}\n${wishLanternSimSrc}`;
+    // with += wakeSampleStride across 5 prop-coupling loops. Two loops now live in
+    // the extracted lily-pad/reed world passes, two in SignaturePropView, and one in
+    // WishLanternSim (which takes the stride as an injected `wakeStride` argument).
+    const combined = [worldViewSrc, ...passSources, signaturePropViewSrc, wishLanternSimSrc].join(
+      '\n',
+    );
     expect(wakeSampleStride).toBe(1);
     const strideMatches =
       combined.match(

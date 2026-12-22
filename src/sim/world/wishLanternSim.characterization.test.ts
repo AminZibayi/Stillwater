@@ -1,4 +1,5 @@
 import { THEMES } from '@/content/palettes';
+import type { WorldFrameInput } from '@/render/world/frameInput';
 import type { WorldCallbacks } from '@/render/world/worldTypes';
 import { WorldView } from '@/render/world/worldView';
 import { NullStaticColliders } from '@/sim/physics/staticColliders';
@@ -77,29 +78,22 @@ describe('Wish lantern characterization oracle', () => {
         const boatZ = 40 + Math.sin(angle) * 35;
         const boatVx = -Math.sin(angle) * 35 * 0.7;
         const boatVz = Math.cos(angle) * 35 * 0.7;
-        world.updateAndRender(
-          FRAME_DT,
-          nowSec,
-          boatX,
-          boatZ,
-          boatVx,
-          boatVz,
-          1,
-          boatX,
-          boatZ,
-          1280,
-          720,
-          null,
-          [],
-          THEMES.dawn,
-          callbacks,
-          1,
-          1,
-          1,
-          false,
-          1,
-          { weather: 'breeze', timeOfDay: 'dawn' },
-        );
+        const frameInput: WorldFrameInput = {
+          time: { dt: FRAME_DT, nowSec },
+          boat: { x: boatX, z: boatZ, vx: boatVx, vz: boatVz, facing: 1 },
+          camera: { x: boatX, z: boatZ, width: 1280, height: 720, zoom: 1 },
+          environment: {
+            hoverWorld: null,
+            wake: [],
+            palette: THEMES.dawn,
+            lanternGlowMul: 1,
+            fishVisibilityMul: 1,
+            fishBreachFreqMul: 1,
+            motorActive: false,
+          },
+          options: { weather: 'breeze', timeOfDay: 'dawn' },
+        };
+        world.updateAndRender(frameInput, callbacks);
         nowSec += FRAME_DT;
       }
 

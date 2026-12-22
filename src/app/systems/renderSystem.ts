@@ -3,6 +3,7 @@ import { hasOutpostPier } from '@/content/biomes';
 import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
 import { addUnique } from '@/core/math';
 import { m } from '@/platform/i18n';
+import type { WorldFrameInput } from '@/render/world/frameInput';
 import type { CameraSystem } from './cameraSystem';
 import type { GameContext } from './gameContext';
 import type { InputSystem } from './inputSystem';
@@ -114,28 +115,32 @@ export class RenderSystem {
     const isSlackTide = isSlackTideNow(ctx.simElapsed);
     const pulseBeatPhase = audio.getPulseBeatPhase();
     world.renderHorizonLine(elapsed, camera.unwrappedX, app.screen.width, palette, ctx.weather);
-    world.updateAndRender(
-      dt,
-      elapsed,
-      pose.x,
-      pose.z,
-      boat.vx,
-      boat.vz,
-      boat.facingVisual,
-      camera.camXValue,
-      camera.camZValue,
-      app.screen.width,
-      app.screen.height,
-      ctx.hoverWorld,
-      vfx.wake,
-      palette,
-      worldCallbacks,
-      currentTheme.atmosphere.lanternGlowMul * lens.lanternRadiusMul,
-      lens.fishVisibilityMul,
-      lens.fishBreachFreqMul,
-      boat.motorActive,
-      camera.zoom,
-      {
+    const worldFrameInput: WorldFrameInput = {
+      time: { dt, nowSec: elapsed },
+      boat: {
+        x: pose.x,
+        z: pose.z,
+        vx: boat.vx,
+        vz: boat.vz,
+        facing: boat.facingVisual,
+      },
+      camera: {
+        x: camera.camXValue,
+        z: camera.camZValue,
+        width: app.screen.width,
+        height: app.screen.height,
+        zoom: camera.zoom,
+      },
+      environment: {
+        hoverWorld: ctx.hoverWorld,
+        wake: vfx.wake,
+        palette,
+        lanternGlowMul: currentTheme.atmosphere.lanternGlowMul * lens.lanternRadiusMul,
+        fishVisibilityMul: lens.fishVisibilityMul,
+        fishBreachFreqMul: lens.fishBreachFreqMul,
+        motorActive: boat.motorActive,
+      },
+      options: {
         weather: ctx.weather,
         timeOfDay: ctx.targetTime,
         awakenedWaters: save.awakenedWaters,
@@ -148,7 +153,8 @@ export class RenderSystem {
         pulseBeatPhase,
         playerHull: boat.activeCraft === 'quiet_launch' ? 'launch' : 'skiff',
       },
-    );
+    };
+    world.updateAndRender(worldFrameInput, worldCallbacks);
 
     // Render editorial hand-inked skiff / Quiet Launch + rower + choreographed wish lantern
     const skinWarmth =

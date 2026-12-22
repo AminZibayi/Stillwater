@@ -37,8 +37,34 @@ import {
   resolveChunkTopology,
 } from '@/sim/world/chunkTopology';
 import type { SimEvent } from '@/sim/world/worldEvents';
+import type { WorldFrameInput } from './frameInput';
 import { computeBottleHeave, resolveBottleVisualVariant } from './proceduralArt';
 import { WorldView } from './worldView';
+
+function createFrameInput(
+  nowSec: number,
+  boatX: number,
+  boatZ: number,
+  options: WorldFrameInput['options'],
+  palette = THEMES.dawn,
+  lanternGlowMul = 1,
+): WorldFrameInput {
+  return {
+    time: { dt: 0.016, nowSec },
+    boat: { x: boatX, z: boatZ, vx: 0, vz: 0, facing: 1 },
+    camera: { x: boatX, z: boatZ, width: 1280, height: 720, zoom: 1 },
+    environment: {
+      hoverWorld: null,
+      wake: [],
+      palette,
+      lanternGlowMul,
+      fishVisibilityMul: 1,
+      fishBreachFreqMul: 1,
+      motorActive: false,
+    },
+    options,
+  };
+}
 
 const BOAT_RADIUS = 34;
 
@@ -307,27 +333,11 @@ describe('WorldView Simulation-Clock Chime Echoes', () => {
 
     // Rendering far in the future must not drain simulation timers ahead of the fixed step.
     world.updateAndRender(
-      0.016,
-      30.0,
-      chunk.lantern.x,
-      chunk.lantern.z,
-      0,
-      0,
-      1,
-      chunk.lantern.x,
-      chunk.lantern.z,
-      1280,
-      720,
-      null,
-      [],
-      THEMES.dawn,
+      createFrameInput(30.0, chunk.lantern.x, chunk.lantern.z, {
+        weather: 'mist',
+        timeOfDay: 'dawn',
+      }),
       {},
-      1.0,
-      1.0,
-      1.0,
-      false,
-      1.0,
-      { weather: 'mist', timeOfDay: 'dawn' },
     );
     expect(chunk.lantern.lit).toBe(false);
     const renderEvents: SimEvent[] = [];
@@ -445,54 +455,28 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       if (vch) {
         // Hidden while Water is unawakened and showWeatherVanes is false
         world.updateAndRender(
-          0.016,
-          1.0,
-          vch.lantern.x,
-          vch.lantern.z,
-          0,
-          0,
-          1,
-          vch.lantern.x,
-          vch.lantern.z,
-          1280,
-          720,
-          null,
-          [],
-          THEMES.jade,
+          createFrameInput(
+            1.0,
+            vch.lantern.x,
+            vch.lantern.z,
+            { weather: 'breeze', timeOfDay: 'jade', showWeatherVanes: false },
+            THEMES.jade,
+          ),
           noopCallbacks,
-          1.0,
-          1.0,
-          1.0,
-          false,
-          1.0,
-          { weather: 'breeze', timeOfDay: 'jade', showWeatherVanes: false },
         );
         expect(vch.lantern.weatherVaneGfx?.visible).toBe(false);
         expect(world.getNearbyWorldInstrument(vch.lantern.x + 28, vch.lantern.z - 6)).toBeNull();
 
         // Visible once showWeatherVanes is unlocked (or Water is awakened)
         world.updateAndRender(
-          0.016,
-          2.0,
-          vch.lantern.x,
-          vch.lantern.z,
-          0,
-          0,
-          1,
-          vch.lantern.x,
-          vch.lantern.z,
-          1280,
-          720,
-          null,
-          [],
-          THEMES.jade,
+          createFrameInput(
+            2.0,
+            vch.lantern.x,
+            vch.lantern.z,
+            { weather: 'breeze', timeOfDay: 'jade', showWeatherVanes: true },
+            THEMES.jade,
+          ),
           noopCallbacks,
-          1.0,
-          1.0,
-          1.0,
-          false,
-          1.0,
-          { weather: 'breeze', timeOfDay: 'jade', showWeatherVanes: true },
         );
         expect(vch.lantern.weatherVaneGfx?.visible).toBe(true);
         const inst = world.getNearbyWorldInstrument(vch.lantern.x + 28, vch.lantern.z - 6);
@@ -506,32 +490,13 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       expect(originCh?.lantern.weatherVaneGfx).toBeUndefined();
       if (originCh) {
         world.updateAndRender(
-          0.016,
-          3.0,
-          originCh.lantern.x,
-          originCh.lantern.z,
-          0,
-          0,
-          1,
-          originCh.lantern.x,
-          originCh.lantern.z,
-          1280,
-          720,
-          null,
-          [],
-          THEMES.dawn,
-          noopCallbacks,
-          1.0,
-          1.0,
-          1.0,
-          false,
-          1.0,
-          {
+          createFrameInput(3.0, originCh.lantern.x, originCh.lantern.z, {
             weather: 'breeze',
             timeOfDay: 'dawn',
             showWeatherVanes: true,
             awakenedWaters: ['lantern_cove'],
-          },
+          }),
+          noopCallbacks,
         );
         expect(
           world.getNearbyWorldInstrument(originCh.lantern.x + 28, originCh.lantern.z - 6),
@@ -551,27 +516,15 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
     if (originCh) {
       expect(originCh.lantern.lit).toBe(false);
       world.updateAndRender(
-        0.016,
-        1.5,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        1280,
-        720,
-        null,
-        [],
-        THEMES.dawn,
+        createFrameInput(
+          1.5,
+          0,
+          0,
+          { weather: 'mist', timeOfDay: 'dawn', awakeningRatio: 0 },
+          THEMES.dawn,
+          0.72,
+        ),
         noopCallbacks,
-        0.72,
-        1.0,
-        1.0,
-        false,
-        1.0,
-        { weather: 'mist', timeOfDay: 'dawn', awakeningRatio: 0 },
       );
       expect(originCh.lantern.lightPool.visible).toBe(true);
       expect(originCh.lantern.lightPool.alpha).toBeGreaterThan(0.15);

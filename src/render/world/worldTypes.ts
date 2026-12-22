@@ -312,6 +312,25 @@ export interface HeronPuzzleState {
   spans: { x: number; z: number }[];
 }
 
+/** Nearest biome signature prop hit within a query radius. */
+export interface NearbySignaturePropHit {
+  type: SignaturePropType;
+  canonKey: string;
+  x: number;
+  z: number;
+  dist: number;
+}
+
+/** Bloom report returned when a Lotus Basin bud is awakened by boat proximity. */
+export interface LotusBudBloomInfo {
+  id: string;
+  canonKey: string;
+  count: number;
+  newlyBloomed: boolean;
+  x: number;
+  z: number;
+}
+
 export interface FireflyAnchor {
   x: number;
   z: number;
