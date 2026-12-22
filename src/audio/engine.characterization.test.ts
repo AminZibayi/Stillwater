@@ -8,6 +8,7 @@ const tone = vi.hoisted(() => {
     exponentialRampTo: vi.fn(),
   });
   type Param = ReturnType<typeof makeParam>;
+  const mockNow = vi.fn(() => 0);
 
   const synths: Array<{
     kind: string;
@@ -83,8 +84,21 @@ const tone = vi.hoisted(() => {
   }
 
   class NoiseSynth extends SynthBase {
+    private lastStartSec: number | undefined;
+
     constructor(_options?: unknown) {
       super('NoiseSynth');
+      // Mirror Tone.Source.start: retriggering a still-running noise voice at or before
+      // its previous start time throws (e.g. a pooled splash burst in one audio quantum).
+      this.triggerAttackRelease.mockImplementation(
+        (_duration: unknown, time?: number, _velocity?: number) => {
+          const at = time ?? mockNow();
+          if (this.lastStartSec !== undefined && at <= this.lastStartSec) {
+            throw new Error('Start time must be strictly greater than previous start time');
+          }
+          this.lastStartSec = at;
+        },
+      );
     }
   }
 
@@ -142,7 +156,7 @@ const tone = vi.hoisted(() => {
     Frequency: vi.fn((note: string | number) => ({
       toFrequency: () => (typeof note === 'number' ? note : 440),
     })),
-    now: vi.fn(() => 0),
+    now: mockNow,
     getContext: vi.fn(() => context),
     getListener: vi.fn(() => listener),
     start: vi.fn(async () => {

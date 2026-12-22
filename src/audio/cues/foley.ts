@@ -1,7 +1,7 @@
 import { getQuantizedTime } from '@/audio/scales';
 import type { AudioGraph, AudioState } from '@/audio/types';
 import * as Tone from 'tone';
-import { positionPanner } from './shared';
+import { positionPanner, triggerNoiseVoice } from './shared';
 
 export function playWoodBump(
   graph: AudioGraph,
@@ -23,13 +23,13 @@ export function playReedRustle(
 ): void {
   const v = graph.reedPool.next();
   positionPanner(v.panner, wx, wz);
-  v.synth.triggerAttackRelease('8n');
+  triggerNoiseVoice(v.synth, '8n');
 }
 
 function playPaperBrush(graph: AudioGraph, _state: AudioState, wx: number, wz: number): void {
   const v = graph.paperPool.next();
   positionPanner(v.panner, wx, wz);
-  v.synth.triggerAttackRelease('16n');
+  triggerNoiseVoice(v.synth, '16n');
 }
 
 /** Spatial foley beats for the live gunwale reach, water lift, glass clink, and cork. */
@@ -86,8 +86,8 @@ export function playSketchbookRustle(
   positionPanner(v.panner, targetX, targetZ);
   const at = getQuantizedTime(state.pulseSec, 0.11);
   v.filter?.frequency.setValueAtTime(1650, at);
-  v.synth.triggerAttackRelease('16n', at, 0.5);
-  v.synth.triggerAttackRelease('16n', at + 0.14, 0.32);
+  triggerNoiseVoice(v.synth, '16n', at, 0.5);
+  triggerNoiseVoice(v.synth, '16n', at + 0.14, 0.32);
 }
 
 /** Short paper-air brush + muted wooden thump when the mote tucks into the Journal. */
