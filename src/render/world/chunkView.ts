@@ -37,22 +37,25 @@ import type {
   ReedCluster,
 } from './worldTypes';
 
-/** Recursively destroys all Pixi filters attached to a container subtree and clears `filters`. */
+/** Recursively detaches and destroys all Pixi filters attached to a container subtree. */
 function destroyFiltersRecursive(node: Container): void {
   const filters = node.filters;
-  if (Array.isArray(filters)) {
-    for (const f of filters) {
-      if (typeof f?.destroy === 'function') {
-        f.destroy();
+  if (filters) {
+    // Detach before destroying so the renderer never keeps a destroyed filter texture bound
+    // to a shader (PixiJS v8 WebGPU BindGroup warning).
+    node.filters = null;
+    if (Array.isArray(filters)) {
+      for (const f of filters) {
+        if (typeof f?.destroy === 'function') {
+          f.destroy();
+        }
+      }
+    } else {
+      const single = filters as unknown as Filter;
+      if (typeof single.destroy === 'function') {
+        single.destroy();
       }
     }
-    node.filters = null;
-  } else if (filters) {
-    const single = filters as unknown as Filter;
-    if (typeof single.destroy === 'function') {
-      single.destroy();
-    }
-    node.filters = null;
   }
   for (const child of node.children) {
     if (child instanceof Container) {
