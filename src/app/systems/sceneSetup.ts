@@ -1,4 +1,4 @@
-import { getSkySpriteHeightPx } from '@/render/shaders/horizonCurve';
+import { HORIZON_CREST } from '@/render/shaders/horizonCurve';
 import type { SkyCanopyFilter } from '@/render/shaders/skyShader';
 import type { WaterSurfaceFilter } from '@/render/shaders/waterShader';
 import type { PondVfx } from '@/render/vfx/pondVfx';
@@ -51,8 +51,8 @@ export function setupScene(
   // Screen-space theme mist ribbons, GPU sky canopy band & hand-inked horizon line silhouette
   atmosphere.bgLayer.interactiveChildren = false;
   app.stage.addChild(atmosphere.bgLayer);
-  // Responsive GPU painterly sky canopy (sun, moon, clouds, stars) clipped to the curved shoreline;
-  // a single inked horizon line with distant reeds sits cleanly on that edge.
+  // GPU painterly sky canopy band (legacy 22px horizon height + crest headroom) drawn above
+  // the world and clipped to the curved shoreline; a single inked horizon line sits on that edge
   const skyBackdrop = new Sprite(Texture.WHITE);
   skyBackdrop.interactiveChildren = false;
   skyBackdrop.filters = [skyFilter];
@@ -66,6 +66,6 @@ export function setupScene(
     worldRoot,
     waterBackdrop,
     skyBackdrop,
-    skyHeightPx: getSkySpriteHeightPx(app.screen.height),
+    skyHeightPx: HORIZON_CREST.spriteHeightPx,
   };
 }
