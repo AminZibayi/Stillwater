@@ -306,7 +306,8 @@ void main(void) {
       cloudCol += lightCol * forwardScatter * (0.28 + rimMask * 0.55);
 
       float maxOpacity = mix(0.62, 0.94, max(rain, mist * 0.78));
-      float cloudAlpha = clamp(cloudDensity * maxOpacity, 0.0, 0.95);
+      float cloudFade = smoothstep(0.005, 0.08, cloudCover);
+      float cloudAlpha = clamp(cloudDensity * maxOpacity * cloudFade, 0.0, 0.95);
       sky = mix(sky, cloudCol, cloudAlpha);
 
       // Soft veiled celestial bleed through thin passing clouds
@@ -653,7 +654,8 @@ fn mainFragment(in: VSOutput) -> @location(0) vec4<f32> {
       cloudCol += lightCol * forwardScatter * (0.28 + rimMask * 0.55);
 
       let maxOpacity = mix(0.62, 0.94, max(rain, mist * 0.78));
-      let cloudAlpha = clamp(cloudDensity * maxOpacity, 0.0, 0.95);
+      let cloudFade = smoothstep(0.005, 0.08, cloudCover);
+      let cloudAlpha = clamp(cloudDensity * maxOpacity * cloudFade, 0.0, 0.95);
       sky = mix(sky, cloudCol, cloudAlpha);
       sky += lightCol * forwardScatter * (1.0 - cloudAlpha * 0.65) * 0.14;
     }
@@ -715,6 +717,40 @@ interface SkyTimePreset {
   moonVisibility: number;
   moonColor: RGB;
   moonPhaseAngle: number;
+}
+
+/**
+ * Eases `current` toward `target` by `dt` seconds. Every numeric mood parameter,
+ * including celestial visibility and star intensity, lerps continuously; there is
+ * no hard snap, so hour changes can briefly show sun and moon together mid-fade.
+ */
+export function stepSkyMoodState(current: SkyMoodState, target: SkyMoodState, dt: number): void {
+  const k = Math.min(1, dt * 1.4);
+  const lerp = (a: number, b: number) => a + (b - a) * k;
+  const lerp3 = (cur: RGB, tgt: RGB) => {
+    cur[0] += (tgt[0] - cur[0]) * k;
+    cur[1] += (tgt[1] - cur[1]) * k;
+    cur[2] += (tgt[2] - cur[2]) * k;
+  };
+  lerp3(current.zenith, target.zenith);
+  lerp3(current.mid, target.mid);
+  lerp3(current.horizon, target.horizon);
+  lerp3(current.sunColor, target.sunColor);
+  lerp3(current.moonColor, target.moonColor);
+  current.starIntensity = lerp(current.starIntensity, target.starIntensity);
+  current.cloudCover = lerp(current.cloudCover, target.cloudCover);
+  current.cloudSoftness = lerp(current.cloudSoftness, target.cloudSoftness);
+  current.sunNx = lerp(current.sunNx, target.sunNx);
+  current.sunRelY = lerp(current.sunRelY, target.sunRelY);
+  current.sunRadiusPx = lerp(current.sunRadiusPx, target.sunRadiusPx);
+  current.sunVisibility = lerp(current.sunVisibility, target.sunVisibility);
+  current.sunGlowStrength = lerp(current.sunGlowStrength, target.sunGlowStrength);
+  current.moonNx = lerp(current.moonNx, target.moonNx);
+  current.moonRelY = lerp(current.moonRelY, target.moonRelY);
+  current.moonRadiusPx = lerp(current.moonRadiusPx, target.moonRadiusPx);
+  current.moonVisibility = lerp(current.moonVisibility, target.moonVisibility);
+  current.moonPhaseAngle = lerp(current.moonPhaseAngle, target.moonPhaseAngle);
+  current.windSpeed = lerp(current.windSpeed, target.windSpeed);
 }
 
 /**
@@ -969,40 +1005,13 @@ export class SkyCanopyFilter extends Filter {
       this.initialized = true;
     } else {
       const k = Math.min(1, dt * 1.4);
-      const lerp = (a: number, b: number) => a + (b - a) * k;
-      const lerp3 = (cur: RGB, tgt: RGB) => {
-        cur[0] += (tgt[0] - cur[0]) * k;
-        cur[1] += (tgt[1] - cur[1]) * k;
-        cur[2] += (tgt[2] - cur[2]) * k;
-      };
-      lerp3(this.state.zenith, target.zenith);
-      lerp3(this.state.mid, target.mid);
-      lerp3(this.state.horizon, target.horizon);
-      lerp3(this.state.sunColor, target.sunColor);
-      lerp3(this.state.moonColor, target.moonColor);
-      this.state.starIntensity = lerp(this.state.starIntensity, target.starIntensity);
-      this.state.cloudCover = lerp(this.state.cloudCover, target.cloudCover);
-      this.state.cloudSoftness = lerp(this.state.cloudSoftness, target.cloudSoftness);
-      this.state.sunNx = lerp(this.state.sunNx, target.sunNx);
-      this.state.sunRelY = lerp(this.state.sunRelY, target.sunRelY);
-      this.state.sunRadiusPx = lerp(this.state.sunRadiusPx, target.sunRadiusPx);
-      this.state.sunVisibility = lerp(this.state.sunVisibility, target.sunVisibility);
-      this.state.sunGlowStrength = lerp(this.state.sunGlowStrength, target.sunGlowStrength);
-      this.state.moonNx = lerp(this.state.moonNx, target.moonNx);
-      this.state.moonRelY = lerp(this.state.moonRelY, target.moonRelY);
-      this.state.moonRadiusPx = lerp(this.state.moonRadiusPx, target.moonRadiusPx);
-      this.state.moonVisibility = lerp(this.state.moonVisibility, target.moonVisibility);
-      this.state.moonPhaseAngle = lerp(this.state.moonPhaseAngle, target.moonPhaseAngle);
-      this.state.windSpeed = lerp(this.state.windSpeed, target.windSpeed);
+      // Celestials cross-fade smoothly across hour and weather changes, briefly overlapping
+      // sun/moon during dusk<->midnight instead of popping in or out on a single frame.
+      stepSkyMoodState(this.state, target, dt);
       this.mistBlend += (targetMist - this.mistBlend) * k;
       this.rainBlend += (targetRain - this.rainBlend) * k;
       this.breezeBlend += (targetBreeze - this.breezeBlend) * k;
       this.awakenedBlend += (targetAwakened - this.awakenedBlend) * Math.min(1, dt * 0.9);
-      // Snap newly ineligible elements off immediately so transitions never stack
-      // sun + moon or leave stars lingering into dawn/jade/dusk.
-      if (target.sunVisibility === 0) this.state.sunVisibility = 0;
-      if (target.moonVisibility === 0) this.state.moonVisibility = 0;
-      if (target.starIntensity === 0) this.state.starIntensity = 0;
     }
 
     this.cloudDrift = (this.cloudDrift + dt * this.state.windSpeed) % 4096;

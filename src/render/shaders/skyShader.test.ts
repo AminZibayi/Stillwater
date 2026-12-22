@@ -1,5 +1,6 @@
+import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import { HORIZON_CREST, sampleHorizonY } from '@/render/shaders/horizonCurve';
-import { resolveSkyState } from '@/render/shaders/skyShader';
+import { type SkyMoodState, resolveSkyState, stepSkyMoodState } from '@/render/shaders/skyShader';
 import skySrc from '@/render/shaders/skyShader.ts?raw';
 import { describe, expect, it } from 'vitest';
 
@@ -117,6 +118,49 @@ describe('resolveSkyState strict presence matrix', () => {
   });
 });
 
+describe('stepSkyMoodState smooth transitions', () => {
+  const tick = (
+    state: SkyMoodState,
+    dt: number,
+    time: TimeOfDay,
+    weather: WeatherMode = 'still',
+  ) => {
+    stepSkyMoodState(state, resolveSkyState(time, weather), dt);
+  };
+
+  it('cross-fades sun and moon across dusk -> midnight instead of snapping', () => {
+    const state = resolveSkyState('dusk', 'still');
+    expect(state.sunVisibility).toBe(1);
+    expect(state.moonVisibility).toBe(0);
+
+    // One frame after the hour change both bodies remain partially visible.
+    tick(state, 1 / 60, 'midnight');
+    expect(state.sunVisibility).toBeGreaterThan(0.95);
+    expect(state.moonVisibility).toBeGreaterThan(0);
+    expect(state.moonVisibility).toBeLessThan(0.1);
+    expect(state.starIntensity).toBeGreaterThan(0);
+    expect(state.starIntensity).toBeLessThan(0.1);
+
+    for (let i = 0; i < 600; i++) tick(state, 1 / 60, 'midnight');
+    expect(state.sunVisibility).toBeLessThan(0.001);
+    expect(state.moonVisibility).toBeGreaterThan(0.999);
+    expect(state.starIntensity).toBeGreaterThan(0.95);
+  });
+
+  it('fades celestials smoothly on weather-only changes (still -> rain)', () => {
+    const state = resolveSkyState('dusk', 'still');
+    tick(state, 1 / 60, 'dusk', 'rain');
+
+    expect(state.sunVisibility).toBeGreaterThan(0.95);
+    expect(state.cloudCover).toBeGreaterThan(0);
+    expect(state.cloudCover).toBeLessThan(0.05);
+
+    for (let i = 0; i < 600; i++) tick(state, 1 / 60, 'dusk', 'rain');
+    expect(state.sunVisibility).toBeLessThan(0.001);
+    expect(state.cloudCover).toBeGreaterThan(0.9);
+  });
+});
+
 describe('SkyCanopyFilter shader hygiene', () => {
   const glsl = extractShader(skySrc, 'GL_FRAG');
   const wgsl = extractShader(skySrc, 'WGSL_SRC');
@@ -144,6 +188,13 @@ describe('SkyCanopyFilter shader hygiene', () => {
       expect(source).toContain('if (starVis > 0.005');
       expect(source).toContain('if (sunHaloVis > 0.005)');
       expect(source).toContain('if (moonHaloVis > 0.005)');
+    }
+  });
+
+  it('fades cloud alpha across the cloudCover early-out threshold', () => {
+    for (const source of [glsl, wgsl]) {
+      expect(source).toContain('cloudFade = smoothstep(0.005, 0.08, cloudCover)');
+      expect(source).toContain('cloudDensity * maxOpacity * cloudFade');
     }
   });
 });
