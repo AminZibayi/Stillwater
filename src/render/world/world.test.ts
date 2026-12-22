@@ -28,6 +28,7 @@ import {
   hasPierSundial,
 } from '@/content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH, THEMES } from '@/content/palettes';
+import { NullStaticColliders } from '@/sim/physics/staticColliders';
 import {
   BOATHOUSE_LAYOUT,
   SIGNATURE_PROP_PHYSICS,
@@ -35,8 +36,35 @@ import {
   computeChunkStreamWindow,
   resolveChunkTopology,
 } from '@/sim/world/chunkTopology';
+import type { SimEvent } from '@/sim/world/worldEvents';
+import type { WorldFrameInput } from './frameInput';
 import { computeBottleHeave, resolveBottleVisualVariant } from './proceduralArt';
 import { WorldView } from './worldView';
+
+function createFrameInput(
+  nowSec: number,
+  boatX: number,
+  boatZ: number,
+  options: WorldFrameInput['options'],
+  palette = THEMES.dawn,
+  lanternGlowMul = 1,
+): WorldFrameInput {
+  return {
+    time: { dt: 0.016, nowSec },
+    boat: { x: boatX, z: boatZ, vx: 0, vz: 0, facing: 1 },
+    camera: { x: boatX, z: boatZ, width: 1280, height: 720, zoom: 1 },
+    environment: {
+      hoverWorld: null,
+      wake: [],
+      palette,
+      lanternGlowMul,
+      fishVisibilityMul: 1,
+      fishBreachFreqMul: 1,
+      motorActive: false,
+    },
+    options,
+  };
+}
 
 const BOAT_RADIUS = 34;
 
@@ -279,16 +307,6 @@ describe('Drift-Bottle Visual Mood & Harmonic Buoyancy Contracts', () => {
 });
 
 describe('WorldView Simulation-Clock Chime Echoes', () => {
-  const callbacks = {
-    onLanternLit: vi.fn(),
-    onFrogLeap: () => {},
-    onFrogCroak: () => {},
-    onFishBreach: () => {},
-    onFishSplash: () => {},
-    onReedRustle: () => {},
-    onDragonflyPerch: () => {},
-  };
-
   it('fires due chime-echo lanterns from advanceSimClock, not render time', () => {
     let acousticChunk: { cx: number; cz: number } | null = null;
     for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z && !acousticChunk; cz++) {
@@ -305,65 +323,46 @@ describe('WorldView Simulation-Clock Chime Echoes', () => {
     const world = new WorldView();
     const wx = (acousticChunk.cx + 0.5) * CHUNK_SIZE;
     const wz = (acousticChunk.cz + 0.5) * CHUNK_SIZE;
-    world.ensureChunks(wx, wz, null, null, () => {});
+    world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
     const chunk = world.chunks.get(`${acousticChunk.cx},${acousticChunk.cz}`);
     expect(chunk?.lantern.shrineAct).toBe('acoustic');
     if (!chunk) return;
 
-    callbacks.onLanternLit.mockClear();
-    world.advanceSimClock(10, callbacks);
-    world.triggerChimeWave(chunk.lantern.x, chunk.lantern.z, callbacks);
+    world.advanceSimClock(10);
+    world.triggerChimeWave(chunk.lantern.x, chunk.lantern.z);
 
     // Rendering far in the future must not drain simulation timers ahead of the fixed step.
     world.updateAndRender(
-      0.016,
-      30.0,
-      chunk.lantern.x,
-      chunk.lantern.z,
-      0,
-      0,
-      1,
-      chunk.lantern.x,
-      chunk.lantern.z,
-      1280,
-      720,
-      null,
-      [],
-      THEMES.dawn,
-      callbacks,
-      1.0,
-      1.0,
-      1.0,
-      false,
-      1.0,
-      { weather: 'mist', timeOfDay: 'dawn' },
+      createFrameInput(30.0, chunk.lantern.x, chunk.lantern.z, {
+        weather: 'mist',
+        timeOfDay: 'dawn',
+      }),
+      {},
     );
     expect(chunk.lantern.lit).toBe(false);
-    expect(callbacks.onLanternLit).not.toHaveBeenCalled();
+    const renderEvents: SimEvent[] = [];
+    world.sim.events.drain((event) => renderEvents.push(event));
+    expect(renderEvents.some((event) => event.kind === 'lanternLit')).toBe(false);
 
-    world.advanceSimClock(10.1, callbacks);
+    world.advanceSimClock(10.1);
     expect(chunk.lantern.lit).toBe(false);
 
-    world.advanceSimClock(10.2, callbacks);
+    world.advanceSimClock(10.2);
     expect(chunk.lantern.lit).toBe(true);
-    expect(callbacks.onLanternLit).toHaveBeenCalledTimes(1);
+    const events: SimEvent[] = [];
+    world.sim.events.drain((event) => events.push(event));
+    const lanternEvents = events.filter((event) => event.kind === 'lanternLit');
+    expect(lanternEvents).toHaveLength(1);
+    expect(lanternEvents[0]).toMatchObject({ kind: 'lanternLit', lanternId: chunk.lantern.id });
   });
 });
 
 describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon', () => {
-  const noopCallbacks = {
-    onLanternLit: () => {},
-    onFrogLeap: () => {},
-    onFrogCroak: () => {},
-    onFishBreach: () => {},
-    onFishSplash: () => {},
-    onReedRustle: () => {},
-    onDragonflyPerch: () => {},
-  };
+  const noopCallbacks = {};
 
   it('returns up to 48 nearby world-space firefly anchors within 900u including lit shrines, reeds, banks, and willows', () => {
     const world = new WorldView();
-    world.ensureChunks(0, 0, null, null, () => {});
+    world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
 
     const unlitAnchors = world.getFireflyAnchors(0, 0);
     expect(unlitAnchors.length).toBeGreaterThan(0);
@@ -392,7 +391,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
     if (willowChunk) {
       const wx = (willowChunk.cx + 0.5) * CHUNK_SIZE;
       const wz = (willowChunk.cz + 0.5) * CHUNK_SIZE;
-      world.ensureChunks(wx, wz, null, null, () => {});
+      world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
       const willowAnchors = world.getFireflyAnchors(wx, wz);
       expect(willowAnchors.every((a) => Math.hypot(a.x - wx, a.z - wz) <= 900)).toBe(true);
       expect(willowAnchors.some((a) => a.kind === 'willow')).toBe(true);
@@ -423,7 +422,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       const world = new WorldView();
       const sx = (sundialChunk.cx + 0.5) * CHUNK_SIZE;
       const sz = (sundialChunk.cz + 0.5) * CHUNK_SIZE;
-      world.ensureChunks(sx, sz, null, null, () => {});
+      world.ensureChunks(sx, sz, new NullStaticColliders(), () => {});
       const ch = world.chunks.get(`${sundialChunk.cx},${sundialChunk.cz}`);
       expect(ch?.pier?.hasSundial).toBe(true);
       expect(ch?.pier?.sundialGfx).toBeDefined();
@@ -434,7 +433,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
 
       const px = (plainPierChunk.cx + 0.5) * CHUNK_SIZE;
       const pz = (plainPierChunk.cz + 0.5) * CHUNK_SIZE;
-      world.ensureChunks(px, pz, null, null, () => {});
+      world.ensureChunks(px, pz, new NullStaticColliders(), () => {});
       const plainCh = world.chunks.get(`${plainPierChunk.cx},${plainPierChunk.cz}`);
       if (plainCh?.pier) {
         expect(plainCh.pier.hasSundial).toBe(false);
@@ -449,61 +448,35 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       const world = new WorldView();
       const vx = (vaneChunk.cx + 0.5) * CHUNK_SIZE;
       const vz = (vaneChunk.cz + 0.5) * CHUNK_SIZE;
-      world.ensureChunks(vx, vz, null, null, () => {});
+      world.ensureChunks(vx, vz, new NullStaticColliders(), () => {});
       const vch = world.chunks.get(`${vaneChunk.cx},${vaneChunk.cz}`);
       expect(vch?.lantern.hasWeatherVane).toBe(true);
       expect(vch?.lantern.weatherVaneGfx).toBeDefined();
       if (vch) {
         // Hidden while Water is unawakened and showWeatherVanes is false
         world.updateAndRender(
-          0.016,
-          1.0,
-          vch.lantern.x,
-          vch.lantern.z,
-          0,
-          0,
-          1,
-          vch.lantern.x,
-          vch.lantern.z,
-          1280,
-          720,
-          null,
-          [],
-          THEMES.jade,
+          createFrameInput(
+            1.0,
+            vch.lantern.x,
+            vch.lantern.z,
+            { weather: 'breeze', timeOfDay: 'jade', showWeatherVanes: false },
+            THEMES.jade,
+          ),
           noopCallbacks,
-          1.0,
-          1.0,
-          1.0,
-          false,
-          1.0,
-          { weather: 'breeze', timeOfDay: 'jade', showWeatherVanes: false },
         );
         expect(vch.lantern.weatherVaneGfx?.visible).toBe(false);
         expect(world.getNearbyWorldInstrument(vch.lantern.x + 28, vch.lantern.z - 6)).toBeNull();
 
         // Visible once showWeatherVanes is unlocked (or Water is awakened)
         world.updateAndRender(
-          0.016,
-          2.0,
-          vch.lantern.x,
-          vch.lantern.z,
-          0,
-          0,
-          1,
-          vch.lantern.x,
-          vch.lantern.z,
-          1280,
-          720,
-          null,
-          [],
-          THEMES.jade,
+          createFrameInput(
+            2.0,
+            vch.lantern.x,
+            vch.lantern.z,
+            { weather: 'breeze', timeOfDay: 'jade', showWeatherVanes: true },
+            THEMES.jade,
+          ),
           noopCallbacks,
-          1.0,
-          1.0,
-          1.0,
-          false,
-          1.0,
-          { weather: 'breeze', timeOfDay: 'jade', showWeatherVanes: true },
         );
         expect(vch.lantern.weatherVaneGfx?.visible).toBe(true);
         const inst = world.getNearbyWorldInstrument(vch.lantern.x + 28, vch.lantern.z - 6);
@@ -511,38 +484,19 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       }
 
       // Non-vane Shrine (0, 0) never shows a weather vane even when awakened & showWeatherVanes: true
-      world.ensureChunks(0, 0, null, null, () => {});
+      world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
       const originCh = world.chunks.get('0,0');
       expect(originCh?.lantern.hasWeatherVane).toBe(false);
       expect(originCh?.lantern.weatherVaneGfx).toBeUndefined();
       if (originCh) {
         world.updateAndRender(
-          0.016,
-          3.0,
-          originCh.lantern.x,
-          originCh.lantern.z,
-          0,
-          0,
-          1,
-          originCh.lantern.x,
-          originCh.lantern.z,
-          1280,
-          720,
-          null,
-          [],
-          THEMES.dawn,
-          noopCallbacks,
-          1.0,
-          1.0,
-          1.0,
-          false,
-          1.0,
-          {
+          createFrameInput(3.0, originCh.lantern.x, originCh.lantern.z, {
             weather: 'breeze',
             timeOfDay: 'dawn',
             showWeatherVanes: true,
             awakenedWaters: ['lantern_cove'],
-          },
+          }),
+          noopCallbacks,
         );
         expect(
           world.getNearbyWorldInstrument(originCh.lantern.x + 28, originCh.lantern.z - 6),
@@ -553,7 +507,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
 
   it('pulses the unlit opening shrine light pool even at distance', () => {
     const world = new WorldView();
-    world.ensureChunks(0, 0, null, null, () => {});
+    world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
     world.spawnWishLantern(40, 40);
 
     // Opening shrine (0, 0) while unlit keeps its warm invitation lightPool visible even at distance
@@ -562,27 +516,15 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
     if (originCh) {
       expect(originCh.lantern.lit).toBe(false);
       world.updateAndRender(
-        0.016,
-        1.5,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        1280,
-        720,
-        null,
-        [],
-        THEMES.dawn,
+        createFrameInput(
+          1.5,
+          0,
+          0,
+          { weather: 'mist', timeOfDay: 'dawn', awakeningRatio: 0 },
+          THEMES.dawn,
+          0.72,
+        ),
         noopCallbacks,
-        0.72,
-        1.0,
-        1.0,
-        false,
-        1.0,
-        { weather: 'mist', timeOfDay: 'dawn', awakeningRatio: 0 },
       );
       expect(originCh.lantern.lightPool.visible).toBe(true);
       expect(originCh.lantern.lightPool.alpha).toBeGreaterThan(0.15);

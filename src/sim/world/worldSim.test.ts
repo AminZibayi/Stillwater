@@ -238,4 +238,49 @@ describe('src/sim/world/WorldSim 600-frame deterministic replay', () => {
     expect(a.activeKeys).toEqual(b.activeKeys);
     expect(a.wildlifeTrace).not.toBe(b.wildlifeTrace);
   });
+
+  it('reproduces identical wish lantern trajectories and event order for the same seed', () => {
+    const run = (seed: string) => {
+      const sim = new WorldSim(seed);
+      sim.wishLanterns.spawn(40, 40, () => sim.rng.next());
+      sim.wishLanterns.spawn(52, 46, () => sim.rng.next());
+      const dt = 1 / 60;
+      for (let frame = 0; frame < 240; frame++) {
+        const t = frame * dt;
+        const boatX = 40 + Math.cos(t * 0.7) * 35;
+        const boatZ = 40 + Math.sin(t * 0.7) * 35;
+        sim.stepWishLanterns({
+          dt,
+          nowSec: t,
+          boatX,
+          boatZ,
+          boatVx: -Math.sin(t * 0.7) * 35 * 0.7,
+          boatVz: Math.cos(t * 0.7) * 35 * 0.7,
+          boatFacing: 1,
+          weather: 'breeze',
+          wake: [],
+          wakeStride: 1,
+          solids: [],
+        });
+      }
+      const events: string[] = [];
+      sim.events.drain((event) => events.push(event.kind));
+      return {
+        lanterns: sim.wishLanterns.lanterns.map((wl) => ({
+          id: wl.id,
+          x: Number(wl.x.toFixed(6)),
+          z: Number(wl.z.toFixed(6)),
+          age: Number(wl.age.toFixed(6)),
+          hullTouched: wl.hullTouched,
+          orbit: wl.orbitTarget ? { x: wl.orbitTarget.x, z: wl.orbitTarget.z } : null,
+        })),
+        events,
+      };
+    };
+
+    const a = run('stillwater-wish-determinism');
+    const b = run('stillwater-wish-determinism');
+    expect(a).toEqual(b);
+    expect(a.lanterns).toHaveLength(2);
+  });
 });
