@@ -132,11 +132,13 @@ export class RenderSystem {
     // Smooth atmospheric theme, water shader & vignette blend
     blendTheme(currentTheme, targetTheme, Math.min(1, dt * 2.2));
     app.renderer.background.color = rgbToHex(palette.water);
-    waterBackdrop.width = app.screen.width;
-    waterBackdrop.height = app.screen.height;
+    // Only rewrite backdrop dimensions when the viewport actually changed; repeated identical
+    // writes can churn pooled filter textures in PixiJS v8.
+    if (waterBackdrop.width !== app.screen.width) waterBackdrop.width = app.screen.width;
+    if (waterBackdrop.height !== app.screen.height) waterBackdrop.height = app.screen.height;
     // Legacy horizon sits at y = 22 +-12.8px; +3px headroom keeps the crest clip off the band edge.
-    skyBackdrop.width = app.screen.width;
-    skyBackdrop.height = skyHeightPx;
+    if (skyBackdrop.width !== app.screen.width) skyBackdrop.width = app.screen.width;
+    if (skyBackdrop.height !== skyHeightPx) skyBackdrop.height = skyHeightPx;
     hud.updateVignette(
       currentTheme.atmosphere.vignetteTint,
       currentTheme.atmosphere.vignetteStrength,

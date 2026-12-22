@@ -4,7 +4,7 @@ import type { VoicePool } from '@/audio/voicePool';
 import type { BiomeId } from '@/content/biomes';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import * as Tone from 'tone';
-import { positionPanner } from './shared';
+import { positionPanner, triggerNoiseVoice } from './shared';
 
 export function updateWaterAmbience(
   graph: AudioGraph,
@@ -130,10 +130,9 @@ export function setBiomeAudio(
 export function playOarCatch(graph: AudioGraph, _state: AudioState, wx: number, wz: number): void {
   const v = graph.catchPool.next();
   positionPanner(v.panner, wx, wz);
-  const now = Tone.now();
-  v.filter?.frequency.setValueAtTime(320, now);
-  v.filter?.frequency.rampTo(620, 0.22, now);
-  v.synth.triggerAttackRelease('8n', now);
+  const at = triggerNoiseVoice(v.synth, '8n', Tone.now());
+  v.filter?.frequency.setValueAtTime(320, at);
+  v.filter?.frequency.rampTo(620, 0.22, at);
 }
 
 export function playOarExit(graph: AudioGraph, _state: AudioState, wx: number, wz: number): void {
@@ -154,7 +153,7 @@ export function playWaterTap(graph: AudioGraph, _state: AudioState, wx: number, 
 export function playSplash(graph: AudioGraph, _state: AudioState, wx: number, wz: number): void {
   const v = graph.splashPool.next();
   positionPanner(v.panner, wx, wz);
-  v.synth.triggerAttackRelease('16n');
+  triggerNoiseVoice(v.synth, '16n');
 }
 
 export function playRaindropPlink(
