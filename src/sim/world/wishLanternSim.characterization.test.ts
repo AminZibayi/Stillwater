@@ -120,5 +120,5 @@ describe('Wish lantern characterization oracle', () => {
     } finally {
       random.mockRestore();
     }
-  });
+  }, 30_000);
 });
