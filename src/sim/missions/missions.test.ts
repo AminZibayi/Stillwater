@@ -863,4 +863,46 @@ describe('All 5 Non-Overlapping Pond Arts', () => {
     );
     expect(qualified.completedBottles).toEqual(['bottle_03_stones']);
   });
+
+  it('does not retain the wishLanterns array reference across step calls', () => {
+    const controller = new MissionController();
+    const save = createDefaultSave();
+    const lanterns = [
+      { id: 'a', x: 0, z: 0 },
+      { id: 'b', x: 100, z: 0 },
+      { id: 'c', x: 220, z: 0 },
+    ];
+
+    // Calm current: a retained reference would still be inert here.
+    controller.step(
+      save,
+      {
+        boatX: 0,
+        boatZ: 0,
+        speed: 10,
+        currentSpeed: 2,
+        biomeId: 'silver_bend',
+        wishLanterns: lanterns,
+      },
+      0.5,
+    );
+
+    // Strong current with a fresh empty array: only a retained reference would
+    // incorrectly re-evaluate the stale 3-lantern chain and complete the ritual.
+    const res = controller.step(
+      save,
+      {
+        boatX: 0,
+        boatZ: 0,
+        speed: 10,
+        currentSpeed: 6,
+        biomeId: 'silver_bend',
+        wishLanterns: [],
+      },
+      0.5,
+    );
+
+    expect(res.completedRituals).toEqual([]);
+    expect(save.completedRituals).toEqual([]);
+  });
 });

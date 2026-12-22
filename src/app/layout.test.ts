@@ -3,8 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const SRC_ROOT = fileURLToPath(new URL('../', import.meta.url));
-// TODO(PR 2 Track 2.1): drop audio.ts once the audio engine moves to src/audio/.
-const ALLOWED_ROOT_FILES = ['alea.d.ts', 'audio.ts', 'main.ts', 'styles.css', 'vite-env.d.ts'];
+const ALLOWED_ROOT_FILES = ['alea.d.ts', 'main.ts', 'styles.css', 'vite-env.d.ts'];
 
 describe('src root layout', () => {
   it('keeps only approved root files beside layer directories', () => {

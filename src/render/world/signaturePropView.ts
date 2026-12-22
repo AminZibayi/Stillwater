@@ -3,6 +3,7 @@ import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import { wakeSampleStride } from '@/render/vfx/wake';
 import { SIGNATURE_PROP_PHYSICS } from '@/sim/world/chunkTopology';
+import type { SimEvent } from '@/sim/world/worldEvents';
 import {
   drawFlyingHeron,
   drawPerchedHeron,
@@ -27,7 +28,8 @@ interface SignaturePropViewContext {
   lotusTriangleLit: readonly [boolean, boolean, boolean];
   finalePlinthsLit: readonly [boolean, boolean, boolean];
   setHeronPuzzleState: (state: HeronPuzzleState) => void;
-  triggerFrogLeap: (pad: LilyPad, dx: number, dz: number, cb: WorldCallbacks) => void;
+  emit: (event: SimEvent) => void;
+  triggerFrogLeap: (pad: LilyPad, dx: number, dz: number, cb?: WorldCallbacks) => void;
 }
 
 export function updateAndRenderSignaturePropView(
@@ -174,7 +176,7 @@ export function updateAndRenderSignaturePropView(
         const hit = dBoat < 64;
         if (hit && prop.reedPostCooldowns[pi] <= 0) {
           prop.reedPostCooldowns[pi] = 2.4;
-          cb?.onReedPostBrushed?.(pi as 0 | 1 | 2, wx, wz);
+          ctx.emit({ kind: 'reedPostBrushed', postIdx: pi as 0 | 1 | 2, x: wx, z: wz });
         }
         const rx = postOffsets[pi][0];
         const ry = postOffsets[pi][1] * ISO_SQUASH;

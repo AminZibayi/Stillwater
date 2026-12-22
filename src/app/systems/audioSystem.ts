@@ -1,11 +1,15 @@
-import type { GameContext } from './gameContext';
+import type { ServicesSlice, SimSlice, UiSlice } from './slices';
 
 /**
  * Owns gesture-gated audio unlock and per-frame spatial audio updates
  * (listener, biome/weather mix, hull glide and motor voice).
  */
 export class AudioSystem {
-  constructor(private readonly ctx: GameContext) {
+  constructor(
+    private readonly services: ServicesSlice,
+    private readonly sim: SimSlice,
+    private readonly ui: UiSlice,
+  ) {
     window.addEventListener('pointerdown', this.handleGlobalUnlock, {
       capture: true,
       passive: true,
@@ -18,14 +22,21 @@ export class AudioSystem {
 
   /** Resumes Tone from a real user gesture and syncs the HUD audio mute state. */
   public ensureUnlocked(): void {
-    void this.ctx.audio.unlockOnFirstGesture().then((on) => {
-      if (on) this.ctx.hud.setAudioActive(true);
+    void this.services.audio.unlockOnFirstGesture().then((on) => {
+      if (on) this.ui.hud.setAudioActive(true);
     });
   }
 
   /** Per-frame audio phase: mix settings and spatial listener/voice update. */
   public update(dt: number): void {
-    const { audio, boat, world, scenarioDirector, targetTime, weather } = this.ctx;
+    const { audio, boat, world, scenarioDirector, targetTime, weather } = {
+      audio: this.services.audio,
+      boat: this.sim.boat,
+      world: this.sim.world,
+      scenarioDirector: this.services.scenarioDirector,
+      targetTime: this.services.targetTime,
+      weather: this.services.weather,
+    };
     const biome = world.getBiomeAtBoat(boat.x, boat.z);
     const lens = scenarioDirector.getLensModifiers(targetTime, weather, biome.id);
     const waterAwakening = world.getWaterAwakeningRatio(biome.id);
@@ -40,7 +51,7 @@ export class AudioSystem {
   private readonly handleGlobalUnlock = (e: Event): void => {
     // While the splash curtain is up, taps belong to the splash; audio and
     // gameplay unlock on the actual entry gesture (onUserGesture).
-    if (this.ctx.splashActive) return;
+    if (this.ui.splashActive) return;
     if (e.target instanceof Element && e.target.closest('#muteBtn')) return;
     this.ensureUnlocked();
   };
