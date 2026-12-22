@@ -2,7 +2,8 @@
 
 ## Tooling & Windows Environment
 - Use `pnpm` instead of `npm` for all package operations and scripts.
-- With pnpm v10 in PowerShell, pass flags directly or via `pnpm exec <bin> <flags>` rather than after `--` (which pnpm can forward literally).
+- This project requires pnpm 12 (`devEngines.packageManager` in `package.json`; the resolved version is pinned in `pnpm-lock.yaml`). pnpm 10/11 cannot read the two-document lockfile.
+- With pnpm in PowerShell, pass flags directly or via `pnpm exec <bin> <flags>` rather than after `--` (which pnpm can forward literally).
 - Keep Vite bound to `127.0.0.1` (`server.host: '127.0.0.1'`) so Chromium/Brave on Windows do not hit IPv6-only `::1` `ERR_CONNECTION_REFUSED`.
 - If a command outside the sandbox fails TLS verification to npmjs or GitHub because of host-injected `npm_config_cafile` or `GIT_SSL_CAINFO`, clear that variable for that single command only — do not modify global config.
 - After dependency or config changes, restart Vite with `--force` if the browser logs `504 (Outdated Optimize Dep)`.
