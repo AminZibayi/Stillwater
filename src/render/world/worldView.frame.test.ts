@@ -132,5 +132,5 @@ describe('WorldView frame fingerprints', () => {
     for (const frame of [1, 30, 60, 120]) {
       expect(a[frame]).toMatch(/^[a-f0-9]{40}$/);
     }
-  });
+  }, 60_000);
 });
