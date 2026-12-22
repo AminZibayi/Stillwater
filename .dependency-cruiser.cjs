@@ -51,6 +51,13 @@ module.exports = {
       to: { path: '^src/(audio|ui|app)/' },
     },
     {
+      name: 'render-no-physics-engine',
+      severity: 'error',
+      comment: 'src/render/ may not import the Rapier physics engine; sim owns static colliders.',
+      from: { path: '^src/render/' },
+      to: { path: '@dimforge/rapier2d-compat' },
+    },
+    {
       name: 'audio-isolated-from-render-ui-app',
       severity: 'error',
       from: { path: '^src/audio/' },
@@ -77,18 +84,18 @@ module.exports = {
     {
       name: 'no-root-modules',
       severity: 'error',
-      comment:
-        'Keep src/ root empty apart from entrypoints and temporary audio.ts (TODO: remove audio.ts exemption in PR 2 Track 2.1).',
+      comment: 'Keep src/ root empty apart from approved entrypoints.',
       from: { path: '^src/' },
       to: {
         path: '^src/[^/]+\\.(ts|tsx)$',
-        pathNot: '^src/(main\\.ts|audio\\.ts|vite-env\\.d\\.ts|alea\\.d\\.ts)$',
+        pathNot: '^src/(main\\.ts|vite-env\\.d\\.ts|alea\\.d\\.ts)$',
       },
     },
   ],
   options: {
     tsPreCompilationDeps: true,
     tsConfig: { fileName: 'tsconfig.json' },
-    exclude: { path: '^(generated|dist|node_modules)/' },
+    exclude: { path: '^(generated|dist)/' },
+    doNotFollow: { path: 'node_modules' },
   },
 };

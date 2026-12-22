@@ -12,13 +12,13 @@ import { DisposableBag } from '@/render/disposable';
 import { GraphicsContextRegistry } from '@/render/graphicsContextRegistry';
 import { type BottleVisualVariant, getBottleTexture } from '@/render/textures';
 import type { DriftBottlePlacement } from '@/sim/missions/missionController';
+import type { ColliderHandle, StaticColliderRegistry } from '@/sim/physics/staticColliders';
 import {
   BOATHOUSE_LAYOUT,
   type ChunkTopology,
   SIGNATURE_PROP_PHYSICS,
 } from '@/sim/world/chunkTopology';
 import type { WorldSim } from '@/sim/world/worldSim';
-import type RAPIER from '@dimforge/rapier2d-compat';
 import alea from 'alea';
 import { GlowFilter } from 'pixi-filters/glow';
 import { Container, type Filter, Graphics, Sprite, type Texture } from 'pixi.js';
@@ -67,16 +67,16 @@ function destroyFiltersRecursive(node: Container): void {
  */
 export function unloadChunkView(
   ch: PondChunk,
-  physicsWorld: RAPIER.World | null,
+  colliders: StaticColliderRegistry,
   disposeDriftBottle: (db: DriftBottleActor) => void,
 ): void {
   const bag = new DisposableBag();
-  const bodies: RAPIER.RigidBody[] = [];
+  const handles: ColliderHandle[] = [];
 
   bag.add({ destroy: () => ch.depthContainer.destroy({ children: true }) });
   for (const isl of ch.islands) {
     bag.add({ destroy: () => isl.container.destroy({ children: true }) });
-    if (isl.body) bodies.push(isl.body);
+    if (isl.colliderHandle !== undefined) handles.push(isl.colliderHandle);
   }
   for (const pad of ch.pads) {
     bag.add({ destroy: () => pad.container.destroy({ children: true }) });
@@ -94,7 +94,7 @@ export function unloadChunkView(
     },
   });
   bag.add({ destroy: () => destroyFiltersRecursive(ch.lantern.container) });
-  if (ch.lantern.body) bodies.push(ch.lantern.body);
+  if (ch.lantern.colliderHandle !== undefined) handles.push(ch.lantern.colliderHandle);
 
   if (ch.signatureProp) {
     const prop = ch.signatureProp;
@@ -113,7 +113,7 @@ export function unloadChunkView(
     });
     bag.add({ destroy: () => destroyFiltersRecursive(prop.container) });
     for (const col of prop.colliders) {
-      if (col.body) bodies.push(col.body);
+      if (col.colliderHandle !== undefined) handles.push(col.colliderHandle);
     }
   }
 
@@ -130,7 +130,7 @@ export function unloadChunkView(
     });
     bag.add({ destroy: () => destroyFiltersRecursive(pier.container) });
     for (const col of pier.colliders) {
-      if (col.body) bodies.push(col.body);
+      if (col.colliderHandle !== undefined) handles.push(col.colliderHandle);
     }
   }
 
@@ -142,10 +142,8 @@ export function unloadChunkView(
   try {
     bag.disposeAll();
   } finally {
-    if (physicsWorld) {
-      for (const body of bodies) {
-        physicsWorld.removeRigidBody(body);
-      }
+    for (const handle of handles) {
+      colliders.remove(handle);
     }
   }
 }
@@ -324,11 +322,7 @@ export class ChunkView {
     db.glow.destroy();
   }
 
-  public generateChunk(
-    topo: ChunkTopology,
-    rapier: typeof RAPIER | null,
-    physicsWorld: RAPIER.World | null,
-  ): PondChunk {
+  public generateChunk(topo: ChunkTopology, colliders: StaticColliderRegistry): PondChunk {
     const {
       cx,
       cz,
@@ -409,19 +403,14 @@ export class ChunkView {
         phase: rng() * Math.PI * 2,
       }));
 
-      let body: RAPIER.RigidBody | undefined;
-      let collider: RAPIER.Collider | undefined;
-      if (rapier && physicsWorld) {
-        body = physicsWorld.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(x, z));
-        collider = physicsWorld.createCollider(rapier.ColliderDesc.ball(r * 0.94), body);
-      }
+      const colliderHandle = colliders.addBall(x, z, r * 0.94);
 
       const container = new Container();
       const gfx = new Graphics();
       container.addChild(gfx);
       container.zIndex = Math.round(z);
       this.deps.entityLayer.addChild(container);
-      islands.push({ x, z, r, pts, rocks, tufts, collider, body, container, gfx });
+      islands.push({ x, z, r, pts, rocks, tufts, colliderHandle, container, gfx });
     };
 
     if (cx === 0 && cz === 0) {
@@ -570,17 +559,12 @@ export class ChunkView {
     this.deps.entityLayer.addChild(lanContainer);
 
     const lanR = 16;
-    let lanBody: RAPIER.RigidBody | undefined;
-    if (rapier && physicsWorld) {
-      const insideIsland = islands.some(
-        (isl) => Math.hypot(lanX - isl.x, lanZ - isl.z) < isl.r * 0.8,
-      );
-      if (!insideIsland) {
-        lanBody = physicsWorld.createRigidBody(
-          rapier.RigidBodyDesc.fixed().setTranslation(lanX, lanZ),
-        );
-        physicsWorld.createCollider(rapier.ColliderDesc.ball(lanR), lanBody);
-      }
+    let lanColliderHandle: ColliderHandle | undefined;
+    const insideIsland = islands.some(
+      (isl) => Math.hypot(lanX - isl.x, lanZ - isl.z) < isl.r * 0.8,
+    );
+    if (!insideIsland) {
+      lanColliderHandle = colliders.addBall(lanX, lanZ, lanR);
     }
 
     const lightPool = new Sprite(this.deps.glowPoolTex);
@@ -683,8 +667,7 @@ export class ChunkView {
       lanZ,
       islands,
       rng,
-      rapier,
-      physicsWorld,
+      colliders,
       sigPos,
       canonicalCx,
       canonicalCz,
@@ -699,7 +682,7 @@ export class ChunkView {
 
     // 10. Origin Boathouse & Old Pier at (0,0) or deterministic Outpost Mooring Pier
     const pier = isOrigin
-      ? this.createOriginBoathouse(rapier, physicsWorld)
+      ? this.createOriginBoathouse(colliders)
       : hasPier
         ? this.createOutpostPier(
             canonKey,
@@ -711,8 +694,7 @@ export class ChunkView {
             islands,
             signatureProp,
             rng,
-            rapier,
-            physicsWorld,
+            colliders,
             hasPierSundial(canonicalCx, canonicalCz),
           )
         : undefined;
@@ -772,7 +754,7 @@ export class ChunkView {
         shrineAct: getBiomeShrineAct(biome.id),
         stillnessT: 0,
         hasWeatherVane,
-        body: lanBody,
+        colliderHandle: lanColliderHandle,
         container: lanContainer,
         gfx: lanGfx,
         bulbGfx: lanBulbGfx,
@@ -790,10 +772,7 @@ export class ChunkView {
     };
   }
 
-  private createOriginBoathouse(
-    rapier: typeof RAPIER | null,
-    physicsWorld: RAPIER.World | null,
-  ): MooringPier {
+  private createOriginBoathouse(colliders: StaticColliderRegistry): MooringPier {
     const rng = alea('origin-boathouse-islet-v1');
     const r = 58;
     const isletPts: { x: number; y: number }[] = [];
@@ -845,14 +824,11 @@ export class ChunkView {
     lightPool.alpha = 0.36;
     this.deps.lightLayer.addChild(lightPool);
 
-    const colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[] = [];
+    const colliderEntries: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[] =
+      [];
     for (const c of BOATHOUSE_LAYOUT.colliders) {
-      let body: RAPIER.RigidBody | undefined;
-      if (rapier && physicsWorld) {
-        body = physicsWorld.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(c.x, c.z));
-        physicsWorld.createCollider(rapier.ColliderDesc.ball(c.r), body);
-      }
-      colliders.push({ x: c.x, z: c.z, r: c.r, body });
+      const colliderHandle = colliders.addBall(c.x, c.z, c.r);
+      colliderEntries.push({ x: c.x, z: c.z, r: c.r, colliderHandle });
     }
 
     return {
@@ -865,7 +841,7 @@ export class ChunkView {
       slipZ: BOATHOUSE_LAYOUT.slipZ,
       slipRadius: BOATHOUSE_LAYOUT.slipRadius,
       restored: this.deps.sim.boathouseRestored,
-      colliders,
+      colliders: colliderEntries,
       container,
       gfx,
       bulbGfx,
@@ -892,8 +868,7 @@ export class ChunkView {
     islands: Island[],
     signatureProp: BiomeSignatureProp | undefined,
     rng: () => number,
-    rapier: typeof RAPIER | null,
-    physicsWorld: RAPIER.World | null,
+    colliders: StaticColliderRegistry,
     hasSundial = false,
   ): MooringPier | undefined {
     let px = ox + CHUNK_SIZE * 0.5;
@@ -935,12 +910,8 @@ export class ChunkView {
     lightPool.alpha = 0.28;
     this.deps.lightLayer.addChild(lightPool);
 
-    let body: RAPIER.RigidBody | undefined;
     const colR = 30;
-    if (rapier && physicsWorld) {
-      body = physicsWorld.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(px, pz));
-      physicsWorld.createCollider(rapier.ColliderDesc.ball(colR), body);
-    }
+    const colliderHandle = colliders.addBall(px, pz, colR);
 
     let sundialGfx: Graphics | undefined;
     if (hasSundial) {
@@ -960,7 +931,7 @@ export class ChunkView {
       slipRadius: 58,
       restored: false,
       hasSundial,
-      colliders: [{ x: px, z: pz, r: colR, body }],
+      colliders: [{ x: px, z: pz, r: colR, colliderHandle }],
       container,
       gfx,
       bulbGfx,
@@ -980,8 +951,7 @@ export class ChunkView {
     _lanZ: number,
     _islands: Island[],
     rng: () => number,
-    rapier: typeof RAPIER | null,
-    physicsWorld: RAPIER.World | null,
+    colliders: StaticColliderRegistry,
     sigPos?: { x: number; z: number },
     canonicalCx = 0,
     canonicalCz = 0,
@@ -1055,14 +1025,11 @@ export class ChunkView {
       this.deps.entityLayer.addChild(container);
     }
 
-    const colliders: { x: number; z: number; r: number; body?: RAPIER.RigidBody }[] = [];
+    const colliderEntries: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[] =
+      [];
     const addCollider = (cx: number, cz: number, r: number): void => {
-      let body: RAPIER.RigidBody | undefined;
-      if (rapier && physicsWorld) {
-        body = physicsWorld.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(cx, cz));
-        physicsWorld.createCollider(rapier.ColliderDesc.ball(r), body);
-      }
-      colliders.push({ x: cx, z: cz, r, body });
+      const colliderHandle = colliders.addBall(cx, cz, r);
+      colliderEntries.push({ x: cx, z: cz, r, colliderHandle });
     };
 
     const spec = SIGNATURE_PROP_PHYSICS[type];
@@ -1116,7 +1083,7 @@ export class ChunkView {
       heronReturnTimer: type === 'ruined_boardwalk' ? 0 : undefined,
       reedPostCooldowns: type === 'wind_chime_post' ? [0, 0, 0] : undefined,
       lastBuoyBeatIdx: type === 'bell_buoy' ? -1 : undefined,
-      colliders,
+      colliders: colliderEntries,
       container,
       gfx,
       surfaceGfx,

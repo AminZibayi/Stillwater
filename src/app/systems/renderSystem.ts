@@ -3,11 +3,17 @@ import { hasOutpostPier } from '@/content/biomes';
 import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
 import { addUnique } from '@/core/math';
 import { m } from '@/platform/i18n';
-import RAPIER from '@dimforge/rapier2d-compat';
+import type { WorldFrameInput } from '@/render/world/frameInput';
 import type { CameraSystem } from './cameraSystem';
-import type { GameContext } from './gameContext';
-import type { InputSystem } from './inputSystem';
 import type { MissionSystem } from './missionSystem';
+import type {
+  InputSlice,
+  PersistenceSlice,
+  RenderSlice,
+  ServicesSlice,
+  SimSlice,
+  UiSlice,
+} from './slices';
 import { isSlackTideNow } from './worldQueries';
 
 /**
@@ -22,24 +28,34 @@ export class RenderSystem {
   private openingPullRefillTimer = 0;
 
   constructor(
-    private readonly ctx: GameContext,
+    private readonly renderSlice: RenderSlice,
+    private readonly sim: SimSlice,
+    private readonly services: ServicesSlice,
+    private readonly ui: UiSlice,
+    private readonly input: InputSlice,
+    private readonly persistence: PersistenceSlice,
     private readonly camera: CameraSystem,
-    private readonly input: InputSystem,
     private readonly mission: MissionSystem,
   ) {
-    this.openingWhisperShown = ctx.save.tools.waterBell || ctx.save.litSanctuaries.length > 0;
+    this.openingWhisperShown =
+      persistence.save.tools.waterBell || persistence.save.litSanctuaries.length > 0;
   }
 
   /** Streams viewport-covered chunks and records discovered chunks/biomes/pier tools. */
   public streamChunks(): void {
-    const { world, boat, save, app } = this.ctx;
+    const { world, boat, save, app, colliders } = {
+      world: this.sim.world,
+      boat: this.sim.boat,
+      save: this.persistence.save,
+      app: this.renderSlice.app,
+      colliders: this.sim.colliders,
+    };
     const camera = this.camera;
     const mission = this.mission;
     world.ensureChunks(
       boat.x,
       boat.z,
-      RAPIER,
-      this.ctx.physicsWorld,
+      colliders,
       () => {
         for (const k of world.discovered) {
           addUnique(save.discoveredChunks, k);
@@ -52,7 +68,7 @@ export class RenderSystem {
             }
           }
         }
-        this.ctx.persistenceCoordinator.persistNow();
+        this.persistence.persistNow();
       },
       {
         camX: camera.camXValue,
@@ -66,7 +82,7 @@ export class RenderSystem {
 
   /** Runs one render frame; `alpha` is the fixed-step interpolation remainder. */
   public render(dt: number, alpha: number): void {
-    const { ctx, camera } = this;
+    const { renderSlice: render, sim, services, ui, input, persistence, camera } = this;
     const {
       app,
       save,
@@ -83,21 +99,42 @@ export class RenderSystem {
       hud,
       palette,
       currentTheme,
+      targetTheme,
       waterBackdrop,
       skyBackdrop,
+      skyHeightPx,
       worldCallbacks,
-    } = ctx;
-    ctx.renderElapsed += dt;
-    const elapsed = ctx.renderElapsed;
-    const pose = ctx.boatPose.sample(boat, alpha);
+    } = {
+      app: render.app,
+      save: persistence.save,
+      world: sim.world,
+      boat: sim.boat,
+      boatRenderer: render.boatRenderer,
+      vfx: render.vfx,
+      atmosphere: render.atmosphere,
+      waterFilter: render.waterFilter,
+      skyFilter: render.skyFilter,
+      audio: services.audio,
+      scenarioDirector: services.scenarioDirector,
+      missionController: services.missionController,
+      hud: ui.hud,
+      palette: render.palette,
+      currentTheme: render.currentTheme,
+      targetTheme: render.targetTheme,
+      waterBackdrop: render.waterBackdrop,
+      skyBackdrop: render.skyBackdrop,
+      skyHeightPx: render.skyHeightPx,
+      worldCallbacks: render.worldCallbacks,
+    };
+    const elapsed = render.advanceElapsed(dt);
+    const pose = sim.boatPose.sample(boat, alpha);
 
     // Smooth atmospheric theme, water shader & vignette blend
-    blendTheme(currentTheme, ctx.targetTheme, Math.min(1, dt * 2.2));
+    blendTheme(currentTheme, targetTheme, Math.min(1, dt * 2.2));
     app.renderer.background.color = rgbToHex(palette.water);
     waterBackdrop.width = app.screen.width;
     waterBackdrop.height = app.screen.height;
     // Legacy horizon sits at y = 22 +-12.8px; +3px headroom keeps the crest clip off the band edge.
-    const skyHeightPx = ctx.skyHeightPx;
     skyBackdrop.width = app.screen.width;
     skyBackdrop.height = skyHeightPx;
     hud.updateVignette(
@@ -106,51 +143,62 @@ export class RenderSystem {
     );
 
     const biome = world.getBiomeAtBoat(boat.x, boat.z);
-    const lens = scenarioDirector.getLensModifiers(ctx.targetTime, ctx.weather, biome.id);
+    const lens = scenarioDirector.getLensModifiers(services.targetTime, services.weather, biome.id);
     const waterAwakening = world.getWaterAwakeningRatio(biome.id);
-    const daylight = getDaylightFactor(ctx.targetTime);
+    const daylight = getDaylightFactor(services.targetTime);
 
     // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world + horizon line
     this.streamChunks();
 
-    const isSlackTide = isSlackTideNow(ctx.simElapsed);
+    const isSlackTide = isSlackTideNow(sim.simElapsed);
     const pulseBeatPhase = audio.getPulseBeatPhase();
-    world.renderHorizonLine(elapsed, camera.unwrappedX, app.screen.width, palette, ctx.weather);
-    world.updateAndRender(
-      dt,
+    world.renderHorizonLine(
       elapsed,
-      pose.x,
-      pose.z,
-      boat.vx,
-      boat.vz,
-      boat.facingVisual,
-      camera.camXValue,
-      camera.camZValue,
+      camera.unwrappedX,
       app.screen.width,
-      app.screen.height,
-      ctx.hoverWorld,
-      vfx.wake,
       palette,
-      worldCallbacks,
-      currentTheme.atmosphere.lanternGlowMul * lens.lanternRadiusMul,
-      lens.fishVisibilityMul,
-      lens.fishBreachFreqMul,
-      boat.motorActive,
-      camera.zoom,
-      {
-        weather: ctx.weather,
-        timeOfDay: ctx.targetTime,
+      services.weather,
+    );
+    const worldFrameInput: WorldFrameInput = {
+      time: { dt, nowSec: elapsed },
+      boat: {
+        x: pose.x,
+        z: pose.z,
+        vx: boat.vx,
+        vz: boat.vz,
+        facing: boat.facingVisual,
+      },
+      camera: {
+        x: camera.camXValue,
+        z: camera.camZValue,
+        width: app.screen.width,
+        height: app.screen.height,
+        zoom: camera.zoom,
+      },
+      environment: {
+        hoverWorld: input.hoverWorld,
+        wake: vfx.wake,
+        palette,
+        lanternGlowMul: currentTheme.atmosphere.lanternGlowMul * lens.lanternRadiusMul,
+        fishVisibilityMul: lens.fishVisibilityMul,
+        fishBreachFreqMul: lens.fishBreachFreqMul,
+        motorActive: boat.motorActive,
+      },
+      options: {
+        weather: services.weather,
+        timeOfDay: services.targetTime,
         awakenedWaters: save.awakenedWaters,
         awakeningRatio: waterAwakening,
         showWeatherVanes: save.tools.fixedWeatherVanes,
-        mooredPierActive: ctx.moored,
+        mooredPierActive: sim.moored,
         boathouseRestored: save.boathouseRestored,
         jadeClarity: lens.jadeClarity,
         isSlackTide,
         pulseBeatPhase,
         playerHull: boat.activeCraft === 'quiet_launch' ? 'launch' : 'skiff',
       },
-    );
+    };
+    world.updateAndRender(worldFrameInput, worldCallbacks);
 
     // Render editorial hand-inked skiff / Quiet Launch + rower + choreographed wish lantern
     const skinWarmth =
@@ -169,8 +217,8 @@ export class RenderSystem {
       app.screen.height,
       currentTheme.atmosphere,
       palette,
-      ctx.weather,
-      ctx.targetTime,
+      services.weather,
+      services.targetTime,
     );
     const camIsoForShader = worldToIso(camera.unwrappedX, camera.unwrappedZ);
     waterFilter.update(
@@ -185,7 +233,7 @@ export class RenderSystem {
       camera.zoom,
       palette.skyHorizon,
       waterAwakening,
-      ctx.weather,
+      services.weather,
       daylight,
     );
     skyFilter.update(
@@ -194,14 +242,14 @@ export class RenderSystem {
       camera.unwrappedX,
       app.screen.width,
       skyHeightPx,
-      ctx.targetTime,
-      ctx.weather,
+      services.targetTime,
+      services.weather,
       waterAwakening,
     );
 
     // Diegetic opening pull motes toward Lantern Cove's first Stone Shrine before Water Bell unlocks
-    if (!save.tools.waterBell && save.litSanctuaries.length === 0 && !ctx.splashActive) {
-      const firstShrine = ctx.firstShrine;
+    if (!save.tools.waterBell && save.litSanctuaries.length === 0 && !ui.splashActive) {
+      const firstShrine = sim.firstShrine;
       const toShrineX = firstShrine.x - pose.x;
       const toShrineZ = firstShrine.z - pose.z;
       const distToShrine = Math.hypot(toShrineX, toShrineZ);
@@ -237,12 +285,15 @@ export class RenderSystem {
     // Calm Beat 1: Wait until the player has taken a stroke (+2.4s settle) or drifted 7.5s
     if (
       !this.openingWhisperShown &&
-      !ctx.splashActive &&
+      !ui.splashActive &&
       !save.tools.waterBell &&
       save.litSanctuaries.length === 0
     ) {
       this.openingElapsedSec += dt;
-      if ((ctx.playerHasRowed && this.openingElapsedSec >= 2.4) || this.openingElapsedSec >= 7.5) {
+      if (
+        (input.playerHasRowed && this.openingElapsedSec >= 2.4) ||
+        this.openingElapsedSec >= 7.5
+      ) {
         this.openingWhisperShown = true;
         hud.showToolUnlockWhisper(m.hud_opening_pull_whisper(), 600);
       }
@@ -253,7 +304,7 @@ export class RenderSystem {
       : null;
     const fireflyAnchors = world.getFireflyAnchors(boat.x, boat.z);
     const speed = Math.hypot(boat.vx, boat.vz);
-    const mag = this.input.steering.mag;
+    const mag = input.steering.mag;
     const silentGlideAlpha = !boat.motorActive && mag < 0.08 && speed >= 6 && speed <= 48 ? 1 : 0;
 
     // Update crescent wake, ripples, spiral eddies, droplets, screen-space rain, fireflies
@@ -270,13 +321,13 @@ export class RenderSystem {
       camera.camZValue,
       app.screen.width,
       app.screen.height,
-      ctx.clickTarget,
-      ctx.weather,
+      input.clickTarget,
+      services.weather,
       palette,
       (rx, rz) => audio.playRaindropPlink(rx, rz),
       fireflyTarget,
       camera.zoom,
-      ctx.targetTime,
+      services.targetTime,
       silentGlideAlpha,
       fireflyAnchors,
     );
