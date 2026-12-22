@@ -1,35 +1,40 @@
+import type { PondAudioEngine } from '@/audio';
 import { getBiomeAtWorld, getChunkPierWorldPos } from '@/content/biomes';
 import { DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
 import { rgbToHex } from '@/content/palettes';
 import { m } from '@/platform/i18n';
 import { addUnique } from '@/platform/persistence';
+import type { PondVfx } from '@/render/vfx/pondVfx';
 import type { WorldCallbacks } from '@/render/world/worldTypes';
 import type { SimEvent } from '@/sim/world/worldEvents';
-import type { GameContext } from './gameContext';
 import type { MissionSystem } from './missionSystem';
+import type { PersistenceSlice, RenderSlice, ServicesSlice, SimSlice, UiSlice } from './slices';
 
 /** Cosmetic-only world reactions wired directly by `WorldView` during render. */
-export function createWorldCallbacks(ctx: GameContext, _mission: MissionSystem): WorldCallbacks {
+export function createWorldCallbacks(deps: {
+  vfx: PondVfx;
+  audio: PondAudioEngine;
+}): WorldCallbacks {
   return {
     onFrogCroak: (wx, wz) => {
-      ctx.vfx.spawnRipple(wx, wz, 22, 0.9, 1.1, 0.55);
-      ctx.audio.playFrogCroak(wx, wz);
+      deps.vfx.spawnRipple(wx, wz, 22, 0.9, 1.1, 0.55);
+      deps.audio.playFrogCroak(wx, wz);
     },
     onFishSplash: (wx, wz) => {
-      ctx.vfx.spawnBladeSplash(wx, wz, 0, -1, 5, 0.85);
-      ctx.audio.playSplash(wx, wz);
+      deps.vfx.spawnBladeSplash(wx, wz, 0, -1, 5, 0.85);
+      deps.audio.playSplash(wx, wz);
     },
     onReedRustle: (wx, wz) => {
-      ctx.audio.playReedRustle(wx, wz);
+      deps.audio.playReedRustle(wx, wz);
     },
     onBuoyToll: (wx, wz, beatIdx) => {
-      ctx.audio.playChime(wx, wz, (beatIdx % 4) + 2);
+      deps.audio.playChime(wx, wz, (beatIdx % 4) + 2);
     },
     onHeronCall: (wx, wz) => {
-      ctx.audio.playChordSwell(wx, wz);
+      deps.audio.playChordSwell(wx, wz);
     },
     onBottleTroughRipple: (wx, wz) => {
-      ctx.vfx.spawnSoftWaterRing(wx, wz, {
+      deps.vfx.spawnSoftWaterRing(wx, wz, {
         startRadius: 10,
         endRadius: 32,
         duration: 2.2,
@@ -43,11 +48,31 @@ export function createWorldCallbacks(ctx: GameContext, _mission: MissionSystem):
  * Exhaustive handler for gameplay `SimEvent`s emitted by `WorldSim`. Drained once
  * per fixed step by `SimulationSystem` so missions, HUD, journal, and persistence
  * observe world state changes in deterministic order.
+ *
+ * This bridge legitimately spans every slice: a single world event can touch
+ * simulation, render, UI, persistence and mission state at once.
  */
-export function handleSimEvent(ctx: GameContext, mission: MissionSystem, event: SimEvent): void {
-  const { save, world, missionController, vfx, audio, hud, palette, boatRenderer } = ctx;
-  const persistNow = (): boolean => ctx.persistenceCoordinator.persistNow();
-  const schedulePersist = (): void => ctx.persistenceCoordinator.schedulePersist();
+export function handleSimEvent(
+  services: ServicesSlice,
+  sim: SimSlice,
+  render: RenderSlice,
+  ui: UiSlice,
+  persistence: PersistenceSlice,
+  mission: MissionSystem,
+  event: SimEvent,
+): void {
+  const { save, world, missionController, vfx, audio, hud, palette, boatRenderer } = {
+    save: persistence.save,
+    world: sim.world,
+    missionController: services.missionController,
+    vfx: render.vfx,
+    audio: services.audio,
+    hud: ui.hud,
+    palette: render.palette,
+    boatRenderer: render.boatRenderer,
+  };
+  const persistNow = (): boolean => persistence.persistNow();
+  const schedulePersist = (): void => persistence.schedulePersist();
 
   switch (event.kind) {
     case 'lanternLit': {
@@ -100,25 +125,25 @@ export function handleSimEvent(ctx: GameContext, mission: MissionSystem, event: 
       break;
     }
     case 'wishLanternReclaimed': {
-      if (ctx.boat.startLanternReclaim(event.x, event.z)) {
+      if (sim.boat.startLanternReclaim(event.x, event.z)) {
         vfx.spawnRipple(event.x, event.z, 32, 1.1, 1.2, 0.65, rgbToHex(palette.lanternGlow));
       }
       break;
     }
     case 'bottleCollected': {
       world.setHoveredBottle(null);
-      ctx.app.canvas.style.cursor = 'default';
+      render.setCursor('default');
       const col = missionController.collectBottle(save, event.bottleId);
       vfx.spawnRipple(event.x, event.z, 48, 1.6, 1.4, 0.78, rgbToHex(palette.lanternGlow));
       audio.playChime(event.x, event.z, 6);
       if (col.added) {
         const entry = DRIFT_BOTTLE_CATALOG.find((b) => b.id === event.bottleId);
         if (entry) {
-          hud.openBottleLetterModal(entry.id, entry.biomeId, ctx.targetTime);
+          hud.openBottleLetterModal(entry.id, entry.biomeId, services.targetTime);
         }
       }
-      if (ctx.bottlePickup?.id === event.bottleId) {
-        ctx.bottlePickup = null;
+      if (sim.bottlePickup?.id === event.bottleId) {
+        sim.setBottlePickup(null);
         boatRenderer.setPickupPose({ active: false, side: 'starboard', progress: 0 });
       }
       hud.syncSaveView(save);
@@ -128,25 +153,22 @@ export function handleSimEvent(ctx: GameContext, mission: MissionSystem, event: 
     case 'frogLeaped': {
       vfx.spawnBladeSplash(event.x, event.z, 0, -1, 4, 0.72);
       audio.playSplash(event.x, event.z);
-      ctx.journal.frogsLeaped++;
-      hud.updateJournal(ctx.journal);
+      ui.incrementJournal('frogsLeaped');
       schedulePersist();
       break;
     }
     case 'fishBreached': {
       vfx.spawnRipple(event.x, event.z, 34, 1.3, 1.35, 0.72);
       audio.playSplash(event.x, event.z);
-      ctx.journal.fishBreached++;
-      hud.updateJournal(ctx.journal);
-      if (ctx.weather === 'rain') {
+      ui.incrementJournal('fishBreached');
+      if (services.weather === 'rain') {
         save.stats.rainFishBreached++;
       }
       schedulePersist();
       break;
     }
     case 'dragonflyPerched': {
-      ctx.journal.dragonfliesPerched++;
-      hud.updateJournal(ctx.journal);
+      ui.incrementJournal('dragonfliesPerched');
       schedulePersist();
       break;
     }

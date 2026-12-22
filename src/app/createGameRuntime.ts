@@ -30,7 +30,6 @@ import { WaterSurfaceFilter } from '@/render/shaders/waterShader';
 import { preloadBottleTextures } from '@/render/textures';
 import { PondVfx } from '@/render/vfx/pondVfx';
 import { PondAtmosphere } from '@/render/world/atmosphere';
-import type { WorldCallbacks } from '@/render/world/worldTypes';
 import { WorldView } from '@/render/world/worldView';
 import {
   MissionController,
@@ -41,14 +40,13 @@ import {
 import { BoatSimulation } from '@/sim/physics/rowingSim';
 import { RapierStaticColliders } from '@/sim/physics/staticColliders';
 import { HudController, type PondJournalStats } from '@/ui/hudController';
-import { mountSplashScreen } from '@/ui/splash/splashScreen';
+import { type SplashController, mountSplashScreen } from '@/ui/splash/splashScreen';
 import RAPIER from '@dimforge/rapier2d-compat';
 import { Application } from 'pixi.js';
 import { AudioSystem } from './systems/audioSystem';
 import { BoatPoseInterpolator } from './systems/boatPose';
 import { CameraSystem } from './systems/cameraSystem';
 import { FramePipeline } from './systems/framePipeline';
-import type { GameContext } from './systems/gameContext';
 import { InputSystem } from './systems/inputSystem';
 import { MissionSystem } from './systems/missionSystem';
 import { OriginShiftSystem } from './systems/originShiftSystem';
@@ -57,13 +55,23 @@ import { RenderSystem } from './systems/renderSystem';
 import { setupScene } from './systems/sceneSetup';
 import { isFixedStepFlagEnabled } from './systems/simLoop';
 import { SimulationSystem } from './systems/simulationSystem';
+import {
+  createInputSlice,
+  createPersistenceSlice,
+  createRenderSlice,
+  createServicesSlice,
+  createSimSlice,
+  createUiSlice,
+} from './systems/slices';
 import { TelemetrySystem } from './systems/telemetrySystem';
 import { UnlockRitualSystem } from './systems/unlockRitualSystem';
 import { createWorldCallbacks } from './systems/worldCallbacks';
 
 /**
  * Boots the saved Stillwater session, mounts the adaptive splash synchronously, builds the
- * layered scene graph and extracted frame systems, then drives them through `FramePipeline`.
+ * layered scene graph, assembles the single-writer state slices and extracted frame systems,
+ * then drives them through `FramePipeline`. This is the only place that sees the full
+ * slice composition; every system receives just the slices it owns or reads.
  */
 export async function createGameRuntime(): Promise<void> {
   document.documentElement.dataset.stillwaterState = 'title';
@@ -73,7 +81,7 @@ export async function createGameRuntime(): Promise<void> {
   let splashEnterHandler: (() => void) | null = null;
   // Mount the adaptive splash synchronously before any async boot awaits so Frame 0
   // never flashes the empty pond while WebGPU/WASM/audio initialize.
-  const splash = mountSplashScreen({
+  const splash: SplashController = mountSplashScreen({
     assetBaseUrl: `${import.meta.env.BASE_URL}assets/splash`,
     palette: save.currentTime,
     entryMode: 'tap',
@@ -166,78 +174,111 @@ export async function createGameRuntime(): Promise<void> {
     wishLanterns: save.stats.wishLanternsReleased,
   };
 
-  const ctx: GameContext = {
+  // Cosmetic world reactions are built first so the render slice can own the stable handle.
+  const worldCallbacks = createWorldCallbacks({ vfx, audio });
+
+  // Scenario direction callbacks reach mission/HUD/persistence through closures because the
+  // HUD and MissionSystem are assembled from the slices below.
+  const scenarioDirector = new ScenarioDirector({
+    onPhenomenonWitnessed: (id) => {
+      if (addUnique(save.journalSightings, id)) {
+        const entry = JOURNAL_NOTES.find((n) => n.id === id);
+        if (entry) {
+          audio.playSketchbookRustle(boat.x, boat.z);
+          hud.showPhenomenonNote(getJournalNoteCopy(entry.id).title);
+        }
+        mission.checkUnlocks();
+        persistNow();
+      }
+    },
+    onStillnessEncounter: (encounter) => {
+      if (encounter === 'gunwale_frog') {
+        boatRenderer.triggerGunwaleFrog();
+        audio.playFrogCroak(boat.x, boat.z);
+      } else if (encounter === 'golden_koi') {
+        world.spawnGoldenKoi(boat.x, boat.z);
+      } else if (encounter === 'resting_dragonfly') {
+        world.triggerStillnessDragonfly(boat.x, boat.z, boat.facingVisual);
+      } else if (encounter === 'drifting_wish') {
+        world.spawnWishLantern(boat.x + 70, boat.z - 28);
+      }
+      const res = missionController.onStillnessEncounter(save);
+      mission.handleMissionResult(res, boat.x, boat.z);
+    },
+    onStillnessReset: (previousEncounter) => {
+      if (previousEncounter === 'gunwale_frog') {
+        boatRenderer.dismissGunwaleFrog();
+        vfx.spawnBladeSplash(boat.x, boat.z, 0, -1, 4, 0.7);
+      }
+    },
+  });
+
+  const persistenceCoordinator = new PersistenceCoordinator({
     save,
+    syncStatsBeforeSave: () => {
+      save.stats.frogsLeaped = journal.frogsLeaped;
+      save.stats.fishBreached = journal.fishBreached;
+      save.stats.dragonfliesPerched = journal.dragonfliesPerched;
+      save.stats.wishLanternsReleased = journal.wishLanterns;
+    },
+    evaluateUnlocks: () => {
+      evaluateCosmeticUnlocks(save);
+      if (evaluateQuietLaunchUnlock(save)) {
+        world.setBoathouseRestored(true);
+      }
+      evaluateChimeUnlocks(save);
+    },
+    onPostSave: () => {
+      if (hud.isOverlayOpen()) {
+        hud.syncSaveView(save);
+      }
+    },
+  });
+  const persistNow = (): boolean => persistenceCoordinator.persistNow();
+
+  // Single-writer state slices — this composition root is the only full-composition viewer.
+  const renderSlice = createRenderSlice({
     app,
-    splash,
-    physicsWorld,
-    colliders,
-    world,
-    boat,
-    boatPose,
-    boatRenderer,
-    vfx,
-    atmosphere,
-    waterFilter,
-    skyFilter,
-    audio,
-    missionController,
-    scenarioDirector: null as unknown as ScenarioDirector,
-    persistenceCoordinator: null as unknown as PersistenceCoordinator,
-    hud: null as unknown as HudController,
-    inputState: new InputState(),
     worldRoot: scene.worldRoot,
     waterBackdrop: scene.waterBackdrop,
     skyBackdrop: scene.skyBackdrop,
     skyHeightPx: scene.skyHeightPx,
-    firstShrine,
-    bottlePlacementMap,
-    worldCallbacks: {} as WorldCallbacks,
-    journal,
+    atmosphere,
+    waterFilter,
+    skyFilter,
+    vfx,
+    boatRenderer,
+    palette,
+    targetTheme,
+    currentTheme,
+    worldCallbacks,
+  });
+  const servicesSlice = createServicesSlice({
+    audio,
+    missionController,
+    scenarioDirector,
     targetTime,
     weather,
     dayCycleEnabled: false,
     diurnalPace,
     dayCycleClock: 0,
-    targetTheme,
-    currentTheme,
-    palette,
-    clickTarget: null,
-    hoverWorld: null,
-    bottlePickup: null,
-    wasMoored: false,
-    moored: false,
-    activeBiomeId: getBiomeAtWorld(boat.x, boat.z).id,
-    bumpCooldown: 0,
-    nearbyWorldInstrument: null,
-    playerHasRowed: false,
-    splashActive: true,
-    simElapsed: 0,
-    renderElapsed: 0,
-  };
-
-  const camera = new CameraSystem(ctx);
-  const originShiftSystem = new OriginShiftSystem(ctx, camera);
-  const unlockRituals = new UnlockRitualSystem(ctx, camera);
-  const mission = new MissionSystem(ctx, unlockRituals);
-  const audioSystem = new AudioSystem(ctx);
-
-  const persistNow = (): boolean => persistenceCoordinator.persistNow();
+  });
+  const inputSlice = createInputSlice({ inputState: new InputState() });
+  const persistenceSlice = createPersistenceSlice({ save, coordinator: persistenceCoordinator });
 
   const hud = new HudController({
     onToggleAutoDrift: () => {
       boat.autoDrift = !boat.autoDrift;
-      if (boat.autoDrift) ctx.clickTarget = null;
+      if (boat.autoDrift) inputSlice.setClickTarget(null);
       return boat.autoDrift;
     },
     onToggleAudio: () => audio.toggle(),
     onChangeTime: (t) => mission.applyTimeOfDay(t, true),
     onToggleDayCycle: (enabled) => {
-      ctx.dayCycleEnabled = enabled;
+      servicesSlice.setDayCycleEnabled(enabled);
     },
     onChangeDiurnalPace: (pace) => {
-      ctx.diurnalPace = pace;
-      ctx.dayCycleClock = 0;
+      servicesSlice.setDiurnalPace(pace);
     },
     onChangeWeather: (w) => mission.applyWeather(w, true),
     onEquipChime: (chimeId) => {
@@ -299,82 +340,89 @@ export async function createGameRuntime(): Promise<void> {
     onCloseBottleLetter: () => audio.playPaperFold(boat.x, boat.z),
     onJournalReceipt: () => audio.playJournalTuck(boat.x, boat.z),
     onInteractWorldInstrument: () => {
-      if (!ctx.nearbyWorldInstrument) return;
-      if (ctx.nearbyWorldInstrument.kind === 'sundial') {
+      const nearby = simSlice.nearbyWorldInstrument;
+      if (!nearby) return;
+      if (nearby.kind === 'sundial') {
         hud.openLocalClockPopover();
       } else {
         hud.openLocalWeatherPopover();
       }
     },
   });
-  ctx.hud = hud;
-
-  const persistenceCoordinator = new PersistenceCoordinator({
-    save,
-    syncStatsBeforeSave: () => {
-      save.stats.frogsLeaped = journal.frogsLeaped;
-      save.stats.fishBreached = journal.fishBreached;
-      save.stats.dragonfliesPerched = journal.dragonfliesPerched;
-      save.stats.wishLanternsReleased = journal.wishLanterns;
-    },
-    evaluateUnlocks: () => {
-      evaluateCosmeticUnlocks(save);
-      if (evaluateQuietLaunchUnlock(save)) {
-        world.setBoathouseRestored(true);
-      }
-      evaluateChimeUnlocks(save);
-    },
-    onPostSave: () => {
-      if (hud.isOverlayOpen()) {
-        hud.syncSaveView(save);
-      }
-    },
-  });
-  ctx.persistenceCoordinator = persistenceCoordinator;
-
-  ctx.worldCallbacks = createWorldCallbacks(ctx, mission);
-
-  ctx.scenarioDirector = new ScenarioDirector({
-    onPhenomenonWitnessed: (id) => {
-      if (addUnique(save.journalSightings, id)) {
-        const entry = JOURNAL_NOTES.find((n) => n.id === id);
-        if (entry) {
-          audio.playSketchbookRustle(boat.x, boat.z);
-          hud.showPhenomenonNote(getJournalNoteCopy(entry.id).title);
-        }
-        mission.checkUnlocks();
-        persistNow();
-      }
-    },
-    onStillnessEncounter: (encounter) => {
-      if (encounter === 'gunwale_frog') {
-        boatRenderer.triggerGunwaleFrog();
-        audio.playFrogCroak(boat.x, boat.z);
-      } else if (encounter === 'golden_koi') {
-        world.spawnGoldenKoi(boat.x, boat.z);
-      } else if (encounter === 'resting_dragonfly') {
-        world.triggerStillnessDragonfly(boat.x, boat.z, boat.facingVisual);
-      } else if (encounter === 'drifting_wish') {
-        world.spawnWishLantern(boat.x + 70, boat.z - 28);
-      }
-      const res = missionController.onStillnessEncounter(save);
-      mission.handleMissionResult(res, boat.x, boat.z);
-    },
-    onStillnessReset: (previousEncounter) => {
-      if (previousEncounter === 'gunwale_frog') {
-        boatRenderer.dismissGunwaleFrog();
-        vfx.spawnBladeSplash(boat.x, boat.z, 0, -1, 4, 0.7);
-      }
-    },
+  const uiSlice = createUiSlice({ hud, journal, splashActive: true });
+  const simSlice = createSimSlice({
+    physicsWorld,
+    colliders,
+    world,
+    boat,
+    boatPose,
+    firstShrine,
+    bottlePlacementMap,
+    activeBiomeId: getBiomeAtWorld(boat.x, boat.z).id,
   });
 
-  const inputSystem = new InputSystem(ctx, camera, mission, audioSystem);
+  const camera = new CameraSystem(renderSlice, uiSlice);
+  const originShiftSystem = new OriginShiftSystem(
+    simSlice,
+    inputSlice,
+    renderSlice,
+    servicesSlice,
+    camera,
+  );
+  const unlockRituals = new UnlockRitualSystem(
+    renderSlice,
+    simSlice,
+    servicesSlice,
+    uiSlice,
+    camera,
+  );
+  const mission = new MissionSystem(
+    servicesSlice,
+    renderSlice,
+    simSlice,
+    uiSlice,
+    persistenceSlice,
+    inputSlice,
+    unlockRituals,
+  );
+  const audioSystem = new AudioSystem(servicesSlice, simSlice, uiSlice);
+  const inputSystem = new InputSystem(
+    inputSlice,
+    simSlice,
+    uiSlice,
+    servicesSlice,
+    renderSlice,
+    persistenceSlice,
+    camera,
+    mission,
+    audioSystem,
+  );
+  const simulation = new SimulationSystem(
+    simSlice,
+    inputSlice,
+    uiSlice,
+    renderSlice,
+    servicesSlice,
+    persistenceSlice,
+    mission,
+  );
+  const renderer = new RenderSystem(
+    renderSlice,
+    simSlice,
+    servicesSlice,
+    uiSlice,
+    inputSlice,
+    persistenceSlice,
+    camera,
+    mission,
+  );
+  const telemetry = new TelemetrySystem(simSlice, uiSlice, persistenceSlice, servicesSlice);
 
   hud.updateSanctuaries(world.litSanctuaries.size);
   hud.updateJournal(journal);
   hud.updateBiomeLabel(getBiomeName(getBiomeAtWorld(boat.x, boat.z).id));
-  hud.setTimeButton(ctx.targetTime);
-  hud.setWeatherButton(ctx.weather);
+  hud.setTimeButton(servicesSlice.targetTime);
+  hud.setWeatherButton(servicesSlice.weather);
   hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
   hud.syncSaveView(save);
   // Hold auto-drift & ambience until the player enters through the splash curtain
@@ -386,10 +434,6 @@ export async function createGameRuntime(): Promise<void> {
     m.hud_headphone_water_hint(),
     rgbToHex(palette.lanternGlow),
   );
-
-  const simulation = new SimulationSystem(ctx, inputSystem, mission);
-  const renderer = new RenderSystem(ctx, camera, inputSystem, mission);
-  const telemetry = new TelemetrySystem(ctx);
 
   if (import.meta.env.DEV) {
     (
@@ -403,10 +447,10 @@ export async function createGameRuntime(): Promise<void> {
       audio,
       hud,
       boatRenderer,
-      inputState: ctx.inputState,
+      inputState: inputSlice.inputState,
       save,
       missionController,
-      scenarioDirector: ctx.scenarioDirector,
+      scenarioDirector: servicesSlice.scenarioDirector,
       screenToWorld: (clientX: number, clientY: number) => camera.screenToWorld(clientX, clientY),
       setTime: (t: TimeOfDay) => mission.applyTimeOfDay(t, true),
       setWeather: (w: WeatherMode) => mission.applyWeather(w, true),
@@ -454,8 +498,8 @@ export async function createGameRuntime(): Promise<void> {
 
   let splashReadySignaled = false;
   const enterFromSplash = (): void => {
-    if (!ctx.splashActive) return;
-    ctx.splashActive = false;
+    if (!uiSlice.splashActive) return;
+    uiSlice.setSplashActive(false);
     document.documentElement.dataset.stillwaterState = 'playing';
     boat.autoDrift = true;
     hud.setAutoDriftActive(true);
@@ -464,7 +508,7 @@ export async function createGameRuntime(): Promise<void> {
   splashEnterHandler = enterFromSplash;
 
   app.ticker.add((ticker) => {
-    if (ctx.splashActive) {
+    if (uiSlice.splashActive) {
       // Curtain up: stream the starting chunks and signal readiness, but hold
       // the whole simulation (auto-drift, wildlife, physics, audio) frozen so
       // the game truly begins only after the player enters.
