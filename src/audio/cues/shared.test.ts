@@ -65,10 +65,12 @@ describe('src/audio/cues/shared triggerNoiseVoice', () => {
   it('honors future requested times, bumps stale ones, and preserves velocity', () => {
     const { voice, synth } = makeVoice();
 
-    triggerNoiseVoice(synth, '8n', 12, 0.5);
-    triggerNoiseVoice(synth, '8n', 12.001, 0.25);
-    triggerNoiseVoice(synth, '8n', 11);
-    triggerNoiseVoice(synth, '8n', 14, 0.75);
+    const resolved = [
+      triggerNoiseVoice(synth, '8n', 12, 0.5),
+      triggerNoiseVoice(synth, '8n', 12.001, 0.25),
+      triggerNoiseVoice(synth, '8n', 11),
+      triggerNoiseVoice(synth, '8n', 14, 0.75),
+    ];
 
     expect(voice.starts[0]).toBe(12);
     const bumpedFirst = voice.starts[1] ?? Number.NaN;
@@ -76,6 +78,7 @@ describe('src/audio/cues/shared triggerNoiseVoice', () => {
     expect(bumpedFirst).toBeGreaterThan(12);
     expect(bumpedSecond).toBeGreaterThan(bumpedFirst);
     expect(voice.starts[3]).toBe(14);
+    expect(resolved).toEqual(voice.starts);
     expect(voice.velocities).toEqual([0.5, 0.25, undefined, 0.75]);
   });
 

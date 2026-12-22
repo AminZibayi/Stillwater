@@ -20,13 +20,16 @@ export function positionPanner(panner: Tone.Panner3D, wx: number, wz: number): v
  * `Tone.Source.start` throws if a voice is retriggered at (or before) its previous start
  * time. A burst that wraps the round-robin pool inside one audio-clock quantum would
  * otherwise throw out of the simulation drain and stop the game's ticker.
+ *
+ * Returns the resolved start timestamp so companion envelopes (e.g. a filter sweep)
+ * can schedule themselves on the exact same beat when a burst bumps the voice forward.
  */
 export function triggerNoiseVoice(
   synth: Tone.NoiseSynth,
   duration: Tone.Unit.Time,
   requestedTimeSec?: number,
   velocity?: number,
-): void {
+): number {
   const now = Tone.now();
   const previous = lastNoiseStartSec.get(synth);
   const earliest =
@@ -38,4 +41,5 @@ export function triggerNoiseVoice(
   } else {
     synth.triggerAttackRelease(duration, at, velocity);
   }
+  return at;
 }

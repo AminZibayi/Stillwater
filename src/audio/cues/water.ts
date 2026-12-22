@@ -130,10 +130,9 @@ export function setBiomeAudio(
 export function playOarCatch(graph: AudioGraph, _state: AudioState, wx: number, wz: number): void {
   const v = graph.catchPool.next();
   positionPanner(v.panner, wx, wz);
-  const now = Tone.now();
-  v.filter?.frequency.setValueAtTime(320, now);
-  v.filter?.frequency.rampTo(620, 0.22, now);
-  triggerNoiseVoice(v.synth, '8n', now);
+  const at = triggerNoiseVoice(v.synth, '8n', Tone.now());
+  v.filter?.frequency.setValueAtTime(320, at);
+  v.filter?.frequency.rampTo(620, 0.22, at);
 }
 
 export function playOarExit(graph: AudioGraph, _state: AudioState, wx: number, wz: number): void {
