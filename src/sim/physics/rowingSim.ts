@@ -1,3 +1,4 @@
+import { type BoatTuningOverrides, DEFAULT_BOAT_TUNING } from '@/core/devTypes';
 import { clamp, easeInOutCubic, lerp } from '@/core/math';
 import type { CraftType } from '@/core/saveTypes';
 import type RAPIER from '@dimforge/rapier2d-compat';
@@ -301,6 +302,9 @@ export class BoatSimulation {
   public lastSteeringInputMag = 0;
   public lastTurnRate = 0;
   public isActivelyThrusting = false;
+  public tuning: BoatTuningOverrides = { ...DEFAULT_BOAT_TUNING };
+  private boatCollider: RAPIER.Collider | null = null;
+  private lastNoclip = false;
 
   public strokeT = 0.24;
   public strokeSide = 1;
@@ -373,7 +377,10 @@ export class BoatSimulation {
       .lockRotations();
     this.body = world.createRigidBody(desc);
     const col = rapier.ColliderDesc.ball(34).setRestitution(0.42);
-    world.createCollider(col, this.body);
+    this.boatCollider = world.createCollider(col, this.body);
+    this.lastNoclip = false;
+    this.boatCollider.setSensor(this.tuning.noclip);
+    this.lastNoclip = this.tuning.noclip;
   }
 
   public startLanternRelease(): boolean {
@@ -439,6 +446,28 @@ export class BoatSimulation {
     this.approachGlideStallSec = 0;
     this.approachBestDist = Number.POSITIVE_INFINITY;
     this.approachNotified = false;
+  }
+
+  /** Moves the boat and its Rapier rigid body atomically with zero residual velocity. */
+  public teleport(x: number, z: number, heading?: number): void {
+    this.x = x;
+    this.z = z;
+    this.vx = 0;
+    this.vz = 0;
+    this.prevStepVx = 0;
+    this.prevStepVz = 0;
+    this.yawVel = 0;
+    this.yawOffset = 0;
+    this.motorThrottle = 0;
+    this.isActivelyThrusting = false;
+    if (typeof heading === 'number' && Number.isFinite(heading)) {
+      this.heading = heading;
+    }
+    this.cancelBottleApproach();
+    this.lanternChoreo.stage = 'idle';
+    this.lanternChoreo.t = 0;
+    this.body?.setTranslation({ x, y: z }, true);
+    this.body?.setLinvel({ x: 0, y: 0 }, true);
   }
 
   /** Keeps the side-offset dock point aligned with gentle live drift of the target bottle. */
@@ -585,6 +614,10 @@ export class BoatSimulation {
     islands: IslandObstacle[] = [],
     env?: BoatEnvironment,
   ): void {
+    if (this.tuning.noclip !== this.lastNoclip) {
+      this.lastNoclip = this.tuning.noclip;
+      this.boatCollider?.setSensor(this.tuning.noclip);
+    }
     const approach = this.bottleApproach;
     if (approach.phase === 'arrived' && !this.approachNotified) {
       this.approachNotified = true;
@@ -761,7 +794,7 @@ export class BoatSimulation {
     }
 
     // Apply smooth tangential island avoidance whenever steering is active
-    if (mag > 0.08 && islands.length > 0) {
+    if (!this.tuning.noclip && mag > 0.08 && islands.length > 0) {
       const avoided = applyIslandAvoidance(this.x, this.z, dirX, dirZ, islands);
       dirX = avoided.mx;
       dirZ = avoided.mz;
@@ -790,7 +823,7 @@ export class BoatSimulation {
         let diff = targetHeading - this.heading;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        this.heading += diff * Math.min(1, dt * 2.75);
+        this.heading += diff * Math.min(1, dt * 2.75 * this.tuning.turnMul);
         this.rudderAngle = lerp(this.rudderAngle, clamp(diff * 1.4, -1, 1), Math.min(1, dt * 6));
         if (Math.abs(dirX) > 0.12) this.facing = dirX >= 0 ? 1 : -1;
       } else {
@@ -808,7 +841,7 @@ export class BoatSimulation {
       this.rig = rig;
 
       if (this.motorThrottle > 0.005) {
-        const accel = 395 * this.motorThrottle;
+        const accel = 395 * this.motorThrottle * this.tuning.thrustMul;
         this.vx += Math.cos(this.heading) * accel * dt;
         this.vz += Math.sin(this.heading) * accel * dt;
       }
@@ -841,7 +874,7 @@ export class BoatSimulation {
         let diff = targetHeading - this.heading;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        this.heading += diff * Math.min(1, dt * 4.2);
+        this.heading += diff * Math.min(1, dt * 4.2 * this.tuning.turnMul);
         if (Math.abs(dirX) > 0.12) this.facing = dirX >= 0 ? 1 : -1;
 
         this.strokeWeight = lerp(this.strokeWeight, 1, Math.min(1, dt * 5));
@@ -887,8 +920,8 @@ export class BoatSimulation {
         const power = Math.sin(driveP * Math.PI) ** 1.25;
         this.surge = power;
 
-        const accel = (255 + mag * 175) * power;
-        this.yawVel += -this.strokeSide * 0.58 * power * dt;
+        const accel = (255 + mag * 175) * power * this.tuning.thrustMul;
+        this.yawVel += -this.strokeSide * 0.58 * power * dt * this.tuning.turnMul;
         const effH = this.heading + this.yawOffset;
         this.vx += Math.cos(effH) * accel * dt;
         this.vz += Math.sin(effH) * accel * dt;
@@ -923,20 +956,21 @@ export class BoatSimulation {
     if (env && !env.moored) {
       const currentScale = isQuietLaunch && this.motorThrottle > 0.1 ? 0.22 : 1.0;
       const windScale = isQuietLaunch && this.motorThrottle > 0.1 ? 0.2 : 1.0;
-      this.vx += env.currentVx * dt * 0.45 * currentScale;
-      this.vz += env.currentVz * dt * 0.45 * currentScale;
+      const currentMul = this.tuning.currentMul;
+      this.vx += env.currentVx * dt * 0.45 * currentScale * currentMul;
+      this.vz += env.currentVz * dt * 0.45 * currentScale * currentMul;
       if (env.windVx || env.windVz) {
-        this.vx += (env.windVx ?? 0) * dt * 0.35 * windScale;
-        this.vz += (env.windVz ?? 0) * dt * 0.35 * windScale;
+        this.vx += (env.windVx ?? 0) * dt * 0.35 * windScale * currentMul;
+        this.vz += (env.windVz ?? 0) * dt * 0.35 * windScale * currentMul;
       }
     }
 
     // Exponential hydrodynamic drag deceleration (lower coasting drag for Quiet Launch)
     const baseDragMul = env?.dragMul ?? 1.0;
     const dragMul =
-      isQuietLaunch && this.motorThrottle <= 0.05 && !env?.moored
+      (isQuietLaunch && this.motorThrottle <= 0.05 && !env?.moored
         ? baseDragMul * 0.68
-        : baseDragMul;
+        : baseDragMul) * this.tuning.dragMul;
     const speed = Math.hypot(this.vx, this.vz);
     if (speed > 0.01) {
       let decay = Math.exp(-((1.42 + speed * 0.0042) * dragMul) * dt);
@@ -945,9 +979,17 @@ export class BoatSimulation {
       }
       this.vx *= decay;
       this.vz *= decay;
-      if (speed * decay < 0.15) {
+      const postSpeed = speed * decay;
+      if (postSpeed < 0.15) {
         this.vx = 0;
         this.vz = 0;
+      } else {
+        const maxSpeed = 260 * this.tuning.maxSpeedMul;
+        if (Number.isFinite(maxSpeed) && maxSpeed > 0 && postSpeed > maxSpeed) {
+          const capScale = maxSpeed / postSpeed;
+          this.vx *= capScale;
+          this.vz *= capScale;
+        }
       }
     }
 

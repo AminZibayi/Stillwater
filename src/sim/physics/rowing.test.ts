@@ -622,4 +622,19 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
     expect(launch.lastSteeringInputMag).toBe(0);
     expect(launch.isActivelyThrusting).toBe(false);
   });
+
+  it('teleports atomically and resets velocity and active bottle approach', () => {
+    const boat = new BoatSimulation();
+    boat.vx = 95;
+    boat.vz = -40;
+    boat.startBottleApproach({ id: 'b1', x: 200, z: 100 });
+    boat.teleport(640, -320, 1.25);
+
+    expect(boat.x).toBe(640);
+    expect(boat.z).toBe(-320);
+    expect(boat.vx).toBe(0);
+    expect(boat.vz).toBe(0);
+    expect(boat.heading).toBe(1.25);
+    expect(boat.bottleApproach.phase).toBe('idle');
+  });
 });
