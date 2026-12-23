@@ -352,6 +352,39 @@ export class ScenarioDirector {
     return this.phaseElapsed;
   }
 
+  /**
+   * DEV-only trigger: immediately spotlights a known phenomenon or biome moment,
+   * restarting its priming phase regardless of current time/weather eligibility.
+   */
+  forceTrigger(id: ScenarioId): boolean {
+    const phenomenon = GLOBAL_PHENOMENA.find((p) => p.id === id);
+    const biomeMoment = phenomenon
+      ? null
+      : (Object.values(BIOME_MOMENTS).find((moment) => moment.id === id) ?? null);
+    if (phenomenon) {
+      this.activeSpotlight = {
+        id: phenomenon.id,
+        kind: 'phenomenon',
+        biomeId: null,
+        resonant: true,
+      };
+    } else if (biomeMoment) {
+      this.activeSpotlight = {
+        id: biomeMoment.id,
+        kind: 'biome_moment',
+        biomeId: biomeMoment.biomeId,
+        resonant: true,
+      };
+    } else {
+      return false;
+    }
+    this.lastSpotlightId = id;
+    this.triggerCounts.set(id, (this.triggerCounts.get(id) ?? 0) + 1);
+    this.lastTriggeredAt.set(id, this.totalElapsed);
+    this.transitionSpotlightPhase('PRIMING', 0);
+    return true;
+  }
+
   getStillnessElapsed(): number {
     return this.stillnessElapsed;
   }

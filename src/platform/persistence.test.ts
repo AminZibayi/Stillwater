@@ -7,6 +7,7 @@ import {
   addUnique,
   createDefaultSave,
   loadSave,
+  parseSaveJson,
   readBackupSaveRaw,
   resetSave,
   saveState,
@@ -524,5 +525,24 @@ describe('Phase 0 persistence migration & backup recovery', () => {
     resetSave(storage);
     expect(storage.getItem(SAVE_STORAGE_KEY)).toBeNull();
     expect(storage.getItem(SAVE_BACKUP_KEY)).toBeNull();
+  });
+
+  it('parseSaveJson rejects malformed, non-object, and future-version payloads', () => {
+    expect(parseSaveJson('').ok).toBe(false);
+    expect(parseSaveJson('{broken').ok).toBe(false);
+    expect(parseSaveJson('[]').ok).toBe(false);
+    expect(parseSaveJson('42').ok).toBe(false);
+    expect(parseSaveJson(JSON.stringify({ version: 99 })).ok).toBe(false);
+  });
+
+  it('parseSaveJson returns a sanitized save for valid payloads', () => {
+    const parsed = parseSaveJson(
+      JSON.stringify({ version: 1, litSanctuaries: ['lan:0,0'], boathouseRestored: true }),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.save.litSanctuaries).toEqual(['lan:0,0']);
+      expect(parsed.save.boathouseRestored).toBe(true);
+    }
   });
 });

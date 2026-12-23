@@ -535,5 +535,14 @@ describe('Scenarios & Living World Matrix', () => {
 
       expect(onStillness).toHaveBeenCalledTimes(1);
     });
+
+    it('forceTrigger spotlights known scenarios and rejects unknown ids', () => {
+      const phaseChange = vi.fn();
+      const director = new ScenarioDirector({ onSpotlightPhaseChange: phaseChange });
+      expect(director.forceTrigger('lantern_tide' as never)).toBe(true);
+      expect(director.getPhase()).toBe('PRIMING');
+      expect(director.getActiveSpotlight()?.id).toBe('lantern_tide');
+      expect(director.forceTrigger('not_a_scenario' as never)).toBe(false);
+    });
   });
 });

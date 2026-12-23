@@ -486,6 +486,38 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
   };
 }
 
+export type SaveJsonParseResult =
+  | { ok: true; save: StillwaterSaveV1 }
+  | { ok: false; error: string };
+
+/**
+ * Strictly parses and sanitizes imported save JSON without touching real storage.
+ * Rejects malformed JSON, non-object payloads, and unsupported future save versions.
+ */
+export function parseSaveJson(raw: string): SaveJsonParseResult {
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    return { ok: false, error: 'Save JSON is empty' };
+  }
+  let parsedUnknown: unknown;
+  try {
+    parsedUnknown = JSON.parse(raw);
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Invalid JSON' };
+  }
+  if (typeof parsedUnknown !== 'object' || parsedUnknown === null || Array.isArray(parsedUnknown)) {
+    return { ok: false, error: 'Save JSON must be an object' };
+  }
+  const parsed = parseSaveRaw(raw);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      error: parsed.reason === 'future' ? 'Unsupported save version' : 'Invalid save payload',
+    };
+  }
+  const save = loadSave({ getItem: (key) => (key === SAVE_STORAGE_KEY ? raw : null) });
+  return { ok: true, save };
+}
+
 /**
  * Updates the save timestamp and persists JSON safely to storage.
  */
