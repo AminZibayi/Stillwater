@@ -1,6 +1,7 @@
 import { CHIME_TIMBRE_CONFIGS } from '@/audio/chimeTimbres';
 import { BAR_BEATS, BEAT_SEC, getActiveScale, getQuantizedTime } from '@/audio/scales';
 import type { AudioGraph, AudioState, ChimeTimbre } from '@/audio/types';
+import type { ShrineActType } from '@/content/biomes';
 import * as Tone from 'tone';
 import { positionPanner } from './shared';
 
@@ -154,6 +155,40 @@ export function playWaterStampShimmer(
   v.notes2[0] = Tone.Frequency(scale.notes[5]).toFrequency();
   v.notes2[1] = Tone.Frequency(scale.notes[scale.notes.length - 1]).toFrequency();
   v.synth.triggerAttackRelease(v.notes2, 1.02, getQuantizedTime(state.pulseSec, 0.11), 0.14);
+}
+
+/**
+ * Purely non-verbal shrine inspection cue: a hollow damped bronze tap for
+ * `acoustic`, a warm low wooden/amber shimmer for `offering`, and a soft
+ * filtered water-hush glass swell for `stillness` — spatialized through the
+ * shared HRTF voice pool.
+ */
+export function playShrineInspection(
+  graph: AudioGraph,
+  state: AudioState,
+  wx: number,
+  wz: number,
+  shrineAct: ShrineActType,
+): void {
+  const v = graph.chimePool.next();
+  positionPanner(v.panner, wx, wz);
+  const scale = getActiveScale(state.currentBiome);
+  const at = getQuantizedTime(state.pulseSec, 0.11);
+  if (shrineAct === 'acoustic') {
+    const baseFreq = Tone.Frequency(scale.notes[0]).toFrequency();
+    v.notes2[0] = baseFreq;
+    v.notes2[1] = baseFreq * 2.76;
+    v.synth.triggerAttackRelease(v.notes2, 0.55, at, 0.3);
+  } else if (shrineAct === 'offering') {
+    const baseFreq = Tone.Frequency(scale.notes[2]).toFrequency() * 0.5;
+    v.notes2[0] = baseFreq;
+    v.notes2[1] = baseFreq * 2;
+    v.synth.triggerAttackRelease(v.notes2, 1.2, at, 0.22);
+  } else {
+    v.notes2[0] = Tone.Frequency(scale.notes[4]).toFrequency();
+    v.notes2[1] = Tone.Frequency(scale.notes[5]).toFrequency();
+    v.synth.triggerAttackRelease(v.notes2, 1.8, at, 0.14);
+  }
 }
 
 /** Brass buoy 1-2-3-[rest] rhythmic toll on the 66 BPM pulse. */

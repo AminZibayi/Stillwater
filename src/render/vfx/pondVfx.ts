@@ -1,3 +1,4 @@
+import type { ShrineActType } from '@/content/biomes';
 import {
   ISO_SQUASH,
   type PondPalette,
@@ -108,6 +109,57 @@ export class PondVfx {
     colorOverride?: number,
   ): void {
     this.ripples.spawnRipple(x, z, maxR, maxAge, width, alpha, colorOverride);
+  }
+
+  /**
+   * Purely non-verbal shrine inspection feedback (zero text): a crisp hollow
+   * silver-gold ripple pair for `acoustic`, a warm amber ember flicker for
+   * `offering`, and a slow glass-calm settling mirror ring for `stillness`.
+   */
+  public spawnShrineInspectionCue(
+    shrineAct: ShrineActType,
+    x: number,
+    z: number,
+    _glowHex: number,
+  ): void {
+    if (shrineAct === 'acoustic') {
+      this.ripples.spawnSoftWaterRing(x, z, {
+        startRadius: 14,
+        endRadius: 64,
+        duration: 1.1,
+        maxAlpha: 0.4,
+        color: 0xd8cdb2,
+        width: 1.1,
+      });
+      this.ripples.spawnSoftWaterRing(x, z, {
+        startRadius: 14,
+        endRadius: 48,
+        duration: 0.9,
+        maxAlpha: 0.28,
+        color: 0xd8cdb2,
+        width: 0.9,
+        delay: 0.18,
+      });
+    } else if (shrineAct === 'offering') {
+      this.ripples.spawnRipple(x, z, 30, 1.05, 1.0, 0.5, 0xe8b070);
+      this.ripples.spawnSoftWaterRing(x, z, {
+        startRadius: 10,
+        endRadius: 34,
+        duration: 1.0,
+        maxAlpha: 0.34,
+        color: 0xe8b070,
+        width: 0.9,
+      });
+    } else {
+      this.ripples.spawnSoftWaterRing(x, z, {
+        startRadius: 16,
+        endRadius: 52,
+        duration: 1.6,
+        maxAlpha: 0.42,
+        color: 0xcfe0dc,
+        width: 1.2,
+      });
+    }
   }
 
   /** Adds a stamp-shaped golden reflection beneath the boat, then hands it to the HUD. */

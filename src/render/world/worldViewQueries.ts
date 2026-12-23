@@ -268,7 +268,9 @@ export function tryWorldInteraction(
     // 1. Stone lantern click
     const lan = ch.lantern;
     if (Math.hypot(wx - lan.x, wz - lan.z) < 52 * scale) {
-      sim.lightLanternById(lan.id, 1.2);
+      if (!lan.lit) {
+        sim.inspectShrine(lan.id, 'click');
+      }
       return true;
     }
 
@@ -310,6 +312,8 @@ export function triggerChimeWave(
     if (lan.shrineAct === 'acoustic' && dist < echoRadius) {
       const delaySec = clamp(dist * 1.4, 140, 720) / 1000;
       sim.timers.schedule(sim.timeSec + delaySec, ch.key, lan.id);
+    } else if (!lan.lit && dist < echoRadius) {
+      sim.inspectShrine(lan.id, 'wrong_chime');
     }
 
     for (const f of ch.fish) {

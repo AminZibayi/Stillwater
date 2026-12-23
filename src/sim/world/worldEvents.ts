@@ -5,8 +5,20 @@
  * through this queue so the fixed-step `SimulationSystem` can handle it with an
  * exhaustive switch.
  */
+import type { ShrineActType } from '@/content/biomes';
+
+export type ShrineInspectReason = 'click' | 'wrong_chime';
+
 export type SimEvent =
   | { kind: 'lanternLit'; lanternId: string; x: number; z: number; pitchIdx: number }
+  | {
+      kind: 'shrineInspected';
+      lanternId: string;
+      shrineAct: ShrineActType;
+      x: number;
+      z: number;
+      reason: ShrineInspectReason;
+    }
   | { kind: 'approachedFirstShrine'; x: number; z: number }
   | { kind: 'reedPostBrushed'; postIdx: 0 | 1 | 2; x: number; z: number }
   | { kind: 'finalePlinthLit'; plinthIdx: 0 | 1 | 2; x: number; z: number }

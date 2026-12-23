@@ -106,6 +106,22 @@ export function handleSimEvent(
       persistNow();
       break;
     }
+    case 'shrineInspected': {
+      vfx.spawnShrineInspectionCue(
+        event.shrineAct,
+        event.x,
+        event.z,
+        rgbToHex(palette.lanternGlow),
+      );
+      audio.playShrineInspection(event.x, event.z, event.shrineAct);
+      if (event.shrineAct === 'acoustic' && save.tools.waterBell) {
+        hud.pulseChimeButton();
+      }
+      if (event.shrineAct === 'offering' && save.tools.wishLanterns) {
+        hud.pulseWishLanternRefill();
+      }
+      break;
+    }
     case 'approachedFirstShrine': {
       mission.unlockTool('waterBell', m.unlock_water_bell());
       break;

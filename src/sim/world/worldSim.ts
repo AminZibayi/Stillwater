@@ -192,6 +192,7 @@ export class WorldSim {
   public showWeatherVanes = false;
   public readonly awakenedWaters = new Set<BiomeId>();
   public firstShrineApproached = false;
+  private readonly shrineInspectCooldowns = new Map<string, number>();
 
   constructor(seed: string | number = 'stillwater-world-sim-v1') {
     this.rng = new SeededRng(seed);
@@ -526,6 +527,29 @@ export class WorldSim {
       }
     }
     return null;
+  }
+
+  public inspectShrine(lanternId: string, reason: 'click' | 'wrong_chime'): boolean {
+    for (const chunk of this.chunkGameplay.values()) {
+      const lantern = chunk.lantern;
+      if (lantern.id !== lanternId) continue;
+      if (lantern.lit) return false;
+      const lastInspect = this.shrineInspectCooldowns.get(lanternId) ?? Number.NEGATIVE_INFINITY;
+      if (this.timeSec - lastInspect < 1.2) {
+        return false;
+      }
+      this.shrineInspectCooldowns.set(lanternId, this.timeSec);
+      this.events.push({
+        kind: 'shrineInspected',
+        lanternId,
+        shrineAct: lantern.shrineAct,
+        x: lantern.x,
+        z: lantern.z,
+        reason,
+      });
+      return true;
+    }
+    return false;
   }
 
   public reclaimWishLantern(id: number): boolean {

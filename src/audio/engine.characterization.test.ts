@@ -261,6 +261,7 @@ const PROTOTYPE_METHODS = [
   'playRaindropPlink',
   'playReedPostNote',
   'playReedRustle',
+  'playShrineInspection',
   'playSketchbookRustle',
   'playSpatialBeacon',
   'playSplash',

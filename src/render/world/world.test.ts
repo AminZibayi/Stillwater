@@ -357,6 +357,88 @@ describe('WorldView Simulation-Clock Chime Echoes', () => {
   });
 });
 
+describe('Shrine click-to-light bypass fix (onboarding guidance spec)', () => {
+  function findChunkWithAct(act: string): { cx: number; cz: number } | null {
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        if (getBiomeShrineAct(getBiomeAt(cx, cz).id) === act) return { cx, cz };
+      }
+    }
+    return null;
+  }
+
+  it('clicking an unlit shrine never lights it and emits shrineInspected instead', () => {
+    const world = new WorldView();
+    world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
+    const chunk = world.chunks.get('0,0');
+    expect(chunk).toBeDefined();
+    if (!chunk) return;
+
+    const hit = world.tryInteractAt(chunk.lantern.x, chunk.lantern.z, 0, 0);
+    expect(hit).toBe(true);
+    expect(chunk.lantern.lit).toBe(false);
+
+    const events: SimEvent[] = [];
+    world.sim.events.drain((event) => events.push(event));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'shrineInspected',
+      lanternId: chunk.lantern.id,
+      reason: 'click',
+    });
+
+    // Rapid re-click inside the 1.2s cooldown is suppressed
+    expect(world.tryInteractAt(chunk.lantern.x, chunk.lantern.z, 0, 0)).toBe(true);
+    const suppressed: SimEvent[] = [];
+    world.sim.events.drain((event) => suppressed.push(event));
+    expect(suppressed).toHaveLength(0);
+  });
+
+  it('clicking an already-lit shrine emits no events', () => {
+    const world = new WorldView();
+    world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
+    world.hydrateSavedState(['lan:0,0'], ['0,0'], false);
+    world.advanceSimClock(1);
+    const chunk = world.chunks.get('0,0');
+    expect(chunk?.lantern.lit).toBe(true);
+    if (!chunk) return;
+
+    expect(world.tryInteractAt(chunk.lantern.x, chunk.lantern.z, 0, 0)).toBe(true);
+    const events: SimEvent[] = [];
+    world.sim.events.drain((event) => events.push(event));
+    expect(events.some((e) => e.kind === 'shrineInspected' || e.kind === 'lanternLit')).toBe(false);
+  });
+
+  it('chime waves near unlit offering or stillness shrines emit wrong_chime inspection cues', () => {
+    for (const act of ['offering', 'stillness'] as const) {
+      const loc = findChunkWithAct(act);
+      expect(loc).not.toBeNull();
+      if (!loc) continue;
+
+      const world = new WorldView();
+      const wx = (loc.cx + 0.5) * CHUNK_SIZE;
+      const wz = (loc.cz + 0.5) * CHUNK_SIZE;
+      world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
+      const chunk = world.chunks.get(`${loc.cx},${loc.cz}`);
+      expect(chunk?.lantern.shrineAct).toBe(act);
+      if (!chunk) continue;
+
+      world.triggerChimeWave(chunk.lantern.x, chunk.lantern.z);
+      expect(chunk.lantern.lit).toBe(false);
+
+      const events: SimEvent[] = [];
+      world.sim.events.drain((event) => events.push(event));
+      const inspected = events.filter((event) => event.kind === 'shrineInspected');
+      expect(inspected).toHaveLength(1);
+      expect(inspected[0]).toMatchObject({
+        kind: 'shrineInspected',
+        lanternId: chunk.lantern.id,
+        reason: 'wrong_chime',
+      });
+    }
+  });
+});
+
 describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon', () => {
   const noopCallbacks = {};
 

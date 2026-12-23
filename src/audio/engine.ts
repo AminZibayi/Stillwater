@@ -1,4 +1,4 @@
-import type { BiomeId } from '@/content/biomes';
+import type { BiomeId, ShrineActType } from '@/content/biomes';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import * as Tone from 'tone';
 import {
@@ -9,6 +9,7 @@ import {
   playConvergenceChord,
   playLanternRefill,
   playReedPostNote,
+  playShrineInspection,
   playSpatialBeacon,
   playWaterStampShimmer,
   setRegionAwakeningRatio,
@@ -286,6 +287,11 @@ export class PondAudioEngine {
   public playChime(wx: number, wz: number, pitchIdx?: number): void {
     if (!this.initialized || !this.enabled) return;
     playChime(this.graph, this.state, wx, wz, pitchIdx);
+  }
+
+  public playShrineInspection(wx: number, wz: number, shrineAct: ShrineActType): void {
+    if (!this.initialized || !this.enabled) return;
+    playShrineInspection(this.graph, this.state, wx, wz, shrineAct);
   }
 
   public playSpatialBeacon(wx: number, wz: number, pitchIdx?: number): void {
