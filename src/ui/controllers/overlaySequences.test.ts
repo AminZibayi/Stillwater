@@ -1,10 +1,11 @@
 import { assetCssUrl } from '@/platform/assetUrl';
-import { getBottleCopy } from '@/platform/i18n';
+import { getBottleCopy, m } from '@/platform/i18n';
 import { OverlayManager } from '@/ui/overlayManager';
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BottleLetterController, getBottleLetterPaper } from './bottleLetterController';
 import { DrawerController } from './drawerController';
+import { JournalRevealController } from './journalRevealController';
 import {
   PopoverController,
   TIME_ANGLES,
@@ -235,7 +236,7 @@ describe('UI controllers in happy-dom (overlays, popovers, bottle letter, vignet
     });
 
     clock.querySelector<HTMLButtonElement>('.dial-quadrant')?.click();
-    expect(onSelectTime).toHaveBeenCalledWith('dawn');
+    expect(onSelectTime).toHaveBeenCalledWith('dawn', false);
     expect(clockCaption.textContent).not.toBe('');
     expect(popovers.isDayCycleActive()).toBe(false);
 
@@ -250,6 +251,37 @@ describe('UI controllers in happy-dom (overlays, popovers, bottle letter, vignet
     // Selecting an explicit hour turns the day cycle back off
     clock.querySelector<HTMLButtonElement>('.dial-quadrant')?.click();
     expect(onToggleDayCycle).toHaveBeenLastCalledWith(false);
+
+    popovers.dispose();
+  });
+
+  it('forwards the local (world-instrument) origin flag with time selections', () => {
+    vi.useFakeTimers();
+    const overlays = new OverlayManager();
+    const clock = makeEl();
+    const btn = makeButton();
+    btn.className = 'dial-quadrant';
+    btn.dataset.time = 'dawn';
+    clock.appendChild(btn);
+    const onSelectTime = vi.fn();
+    const popovers = new PopoverController({
+      clock: { element: clock },
+      weather: { element: makeEl() },
+      overlays,
+      onSelectTime,
+      prefersReducedMotion: () => true,
+    });
+
+    // HUD Ink Clock popover: not a world instrument
+    popovers.toggle('clock', false);
+    clock.querySelector<HTMLButtonElement>('.dial-quadrant')?.click();
+    expect(onSelectTime).toHaveBeenLastCalledWith('dawn', false);
+
+    // Outpost Pier Sundial popover: local world-instrument turn
+    popovers.closeAll();
+    expect(popovers.toggle('clock', true)).toBe('clock');
+    clock.querySelector<HTMLButtonElement>('.dial-quadrant')?.click();
+    expect(onSelectTime).toHaveBeenLastCalledWith('dawn', true);
 
     popovers.dispose();
   });
@@ -358,6 +390,163 @@ describe('UI controllers in happy-dom (overlays, popovers, bottle letter, vignet
     expect(onSettled).toHaveBeenCalledTimes(1);
     expect(letter.isClosing()).toBe(false);
     letter.dispose();
+  });
+
+  it('opens the journal fold-in reveal, tucks toward the journal button, and pulses receipt on settle', () => {
+    vi.useFakeTimers();
+    const overlays = new OverlayManager();
+    const backdrop = makeEl();
+    const wrap = makeEl();
+    const sheet = makeEl();
+    const kicker = makeEl();
+    const title = makeEl();
+    const preview = makeEl();
+    const journalBtn = makeButton();
+    const onSettled = vi.fn();
+    const closeDrawers = vi.fn(() => overlays.closeMany(['journal', 'help', 'wardrobe']));
+
+    // happy-dom returns zero rects; stub layout so the tuck vector math is observable
+    wrap.getBoundingClientRect = () =>
+      ({
+        left: 100,
+        top: 100,
+        width: 200,
+        height: 150,
+        right: 300,
+        bottom: 250,
+        x: 100,
+        y: 100,
+        toJSON() {},
+      }) as DOMRect;
+    journalBtn.getBoundingClientRect = () =>
+      ({
+        left: 400,
+        top: 600,
+        width: 36,
+        height: 36,
+        right: 436,
+        bottom: 636,
+        x: 400,
+        y: 600,
+        toJSON() {},
+      }) as DOMRect;
+
+    const reveal = new JournalRevealController({
+      dom: { backdrop, wrap, sheet, kicker, title, preview, journalBtn },
+      overlays,
+      closeDrawers,
+      onSettled,
+      prefersReducedMotion: () => false,
+    });
+
+    overlays.open('journal');
+    const renderPreview = vi.fn((container: HTMLElement) => {
+      container.textContent = 'previewed';
+    });
+    reveal.open({ kind: 'chart', title: 'The Sanctuary Chart', renderPreview });
+
+    expect(closeDrawers).toHaveBeenCalledTimes(1);
+    expect(overlays.has('journal')).toBe(false);
+    expect(overlays.has('journal_reveal')).toBe(true);
+    expect(reveal.isOpen()).toBe(true);
+    expect(backdrop.classList.contains('is-open')).toBe(true);
+    expect(backdrop.getAttribute('aria-hidden')).toBe('false');
+    expect(kicker.textContent).toBe(m.journal_reveal_kicker());
+    expect(title.textContent).toBe('The Sanctuary Chart');
+    expect(preview.textContent).toBe('previewed');
+    expect(renderPreview).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(160);
+    expect(backdrop.classList.contains('is-settled')).toBe(true);
+
+    expect(reveal.close()).toBe(true);
+    expect(reveal.isClosing()).toBe(true);
+    expect(reveal.isOpen()).toBe(false);
+    expect(overlays.has('journal_reveal')).toBe(false);
+    expect(backdrop.getAttribute('aria-hidden')).toBe('true');
+
+    // Wrap center (200, 175) -> journal button center (418, 618)
+    expect(wrap.style.getPropertyValue('--tuck-dx')).toBe('218.0px');
+    expect(wrap.style.getPropertyValue('--tuck-dy')).toBe('443.0px');
+
+    // Second close before the animation settles is a no-op
+    expect(reveal.close()).toBe(false);
+
+    vi.advanceTimersByTime(470);
+    expect(reveal.isClosing()).toBe(false);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+
+    reveal.dispose();
+  });
+
+  it('settles journal reveals immediately under prefers-reduced-motion', () => {
+    vi.useFakeTimers();
+    const overlays = new OverlayManager();
+    const backdrop = makeEl();
+    const onSettled = vi.fn();
+    const reveal = new JournalRevealController({
+      dom: {
+        backdrop,
+        wrap: makeEl(),
+        sheet: makeEl(),
+        kicker: makeEl(),
+        title: makeEl(),
+        preview: makeEl(),
+        journalBtn: makeButton(),
+      },
+      overlays,
+      closeDrawers: () => {},
+      onSettled,
+      prefersReducedMotion: () => true,
+    });
+
+    reveal.open({ kind: 'notes', title: 'Field Notes', renderPreview: () => {} });
+    expect(backdrop.classList.contains('is-settled')).toBe(true);
+    expect(reveal.close()).toBe(true);
+    vi.runAllTimers();
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(reveal.isClosing()).toBe(false);
+    reveal.dispose();
+  });
+
+  it('never overlaps the bottle letter: queues the reveal while blocked and flushes it afterwards', () => {
+    vi.useFakeTimers();
+    const overlays = new OverlayManager();
+    let blocked = true;
+    const reveal = new JournalRevealController({
+      dom: {
+        backdrop: makeEl(),
+        wrap: makeEl(),
+        sheet: makeEl(),
+        kicker: makeEl(),
+        title: makeEl(),
+        preview: makeEl(),
+        journalBtn: makeButton(),
+      },
+      overlays,
+      closeDrawers: () => {},
+      onSettled: () => {},
+      isBlocked: () => blocked,
+      prefersReducedMotion: () => true,
+    });
+
+    reveal.open({ kind: 'arts', title: 'Pond Arts', renderPreview: () => {} });
+    expect(reveal.isOpen()).toBe(false);
+    expect(overlays.has('journal_reveal')).toBe(false);
+
+    // Flushing while still blocked keeps the payload queued
+    reveal.flushPending();
+    expect(reveal.isOpen()).toBe(false);
+
+    blocked = false;
+    reveal.flushPending();
+    expect(reveal.isOpen()).toBe(true);
+    expect(overlays.has('journal_reveal')).toBe(true);
+
+    // A second flush without a pending payload is a no-op
+    reveal.flushPending();
+    expect(reveal.isOpen()).toBe(true);
+    reveal.dispose();
   });
 
   it('keeps bottle_letter, journal, help, wardrobe, clock_popover and weather_popover sequences coherent', () => {

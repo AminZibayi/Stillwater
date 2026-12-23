@@ -3,7 +3,7 @@ import { CHIME_TIMBRES } from '@/content/chimeTimbres';
 import type { BottleId } from '@/content/cosmetics';
 import type { RGB, TimeOfDay, WeatherMode } from '@/content/palettes';
 import { m } from '@/platform/i18n';
-import type { StillwaterSaveV1, UnlockedTools } from '@/platform/persistence';
+import type { JournalTabId, StillwaterSaveV1, UnlockedTools } from '@/platform/persistence';
 import gsap from 'gsap';
 import { BottleLetterController } from './controllers/bottleLetterController';
 import { DrawerController } from './controllers/drawerController';
@@ -12,6 +12,10 @@ import { type HudDom, createHudDom, syncHudTopInset } from './controllers/hudDom
 import { registerHudDrawers } from './controllers/hudDrawerSetup';
 import type { HudRuntime } from './controllers/hudRuntime';
 import { JournalController } from './controllers/journalController';
+import {
+  JournalRevealController,
+  createJournalRevealPayload,
+} from './controllers/journalRevealController';
 import { PopoverController } from './controllers/popoverController';
 import { SettingsHelpController } from './controllers/settingsHelpController';
 import { TelemetryController } from './controllers/telemetryController';
@@ -21,6 +25,7 @@ import { WardrobeController } from './controllers/wardrobeController';
 import { WhisperController } from './controllers/whisperController';
 import {
   type HudCallbacks,
+  type JournalRevealKind,
   type MooringPierStatus,
   type PondJournalStats,
   type UnlockRitualPayload,
@@ -46,6 +51,7 @@ export class HudController {
   private readonly wardrobe: WardrobeController;
   private readonly journal: JournalController;
   private readonly bottleLetter: BottleLetterController;
+  private readonly journalReveal: JournalRevealController;
   private readonly whisper: WhisperController;
   private readonly telemetry: TelemetryController;
   private readonly vignette = new VignetteController();
@@ -95,7 +101,7 @@ export class HudController {
           this.dom.worldInstrumentWhisper?.setAttribute('aria-expanded', 'true');
         }
       },
-      onSelectTime: (time) => this.cb.onChangeTime(time),
+      onSelectTime: (time, local) => this.cb.onChangeTime(time, { fromWorldInstrument: local }),
       onSelectWeather: (weather) => this.cb.onChangeWeather(weather),
       onToggleDayCycle: (enabled) => this.cb.onToggleDayCycle(enabled),
       onSelectDiurnalPace: (pace) => this.cb.onChangeDiurnalPace?.(pace),
@@ -118,7 +124,27 @@ export class HudController {
       onSettled: () => {
         this.whisper.pulseJournalReceipt(true);
         this.scheduleUnlockRitualPump();
+        // A queued Journal fold-in reveal unfolds once the letter has fully tucked away.
+        this.journalReveal.flushPending();
       },
+    });
+    this.journalReveal = new JournalRevealController({
+      dom: {
+        backdrop: this.dom.journalRevealBackdrop,
+        wrap: this.dom.journalRevealWrap,
+        sheet: this.dom.journalRevealSheet,
+        kicker: this.dom.journalRevealKicker,
+        title: this.dom.journalRevealTitle,
+        preview: this.dom.journalRevealPreview,
+        journalBtn: this.dom.journalBtn,
+      },
+      overlays: this.overlays,
+      closeDrawers: () => this.closeDrawers(),
+      onSettled: () => {
+        this.whisper.pulseJournalReceipt(true);
+        this.scheduleUnlockRitualPump();
+      },
+      isBlocked: () => this.bottleLetter.isOpen() || this.bottleLetter.isClosing(),
     });
     this.journal = new JournalController(this.runtime);
     this.wardrobe = new WardrobeController(this.runtime);
@@ -252,6 +278,28 @@ export class HudController {
     return this.bottleLetter.close();
   }
 
+  /**
+   * Presents a newly unlocked Journal section with the fold-in ceremony. Queued behind an
+   * active bottle letter so the two ceremonies never overlap.
+   */
+  public openJournalReveal(kind: JournalRevealKind, save: StillwaterSaveV1): void {
+    this.runtime.state.journalDirty = true;
+    this.journalReveal.open(createJournalRevealPayload(kind, save));
+  }
+
+  public isJournalRevealOpen(): boolean {
+    return this.journalReveal.isOpen();
+  }
+
+  public closeJournalReveal(): boolean {
+    return this.journalReveal.close();
+  }
+
+  /** Records which Journal section unlocked most recently (drives drawer tab fallback). */
+  public markJournalTabUnlocked(tab: JournalTabId): void {
+    this.runtime.state.recentJournalTab = tab;
+  }
+
   public enqueueUnlockRitual(
     payload: UnlockRitualPayload,
     start: (complete: () => void, receive: () => void) => void,
@@ -272,7 +320,9 @@ export class HudController {
   }
 
   public isOverlayOpen(): boolean {
-    return this.overlays.isOpen() || this.bottleLetter.isClosing();
+    return (
+      this.overlays.isOpen() || this.bottleLetter.isClosing() || this.journalReveal.isClosing()
+    );
   }
 
   public updateVignette(rgb: RGB, strength: number): void {
@@ -357,6 +407,7 @@ export class HudController {
   public dispose(): void {
     this.hudControls.dispose();
     this.bottleLetter.dispose();
+    this.journalReveal.dispose();
     this.journal.dispose();
     this.wardrobe.dispose();
     this.settingsHelp.dispose();

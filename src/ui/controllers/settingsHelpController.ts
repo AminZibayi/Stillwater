@@ -11,13 +11,6 @@ interface GuideEntry {
   requiresTool?: keyof UnlockedTools;
 }
 
-interface GuideEntry {
-  label: () => string;
-  desktop: () => string;
-  touch: () => string;
-  requiresTool?: keyof UnlockedTools;
-}
-
 const GUIDE_ENTRIES: readonly GuideEntry[] = [
   {
     label: m.guide_row_steer,
@@ -181,7 +174,8 @@ export class SettingsHelpController implements UiController {
       dom.wishLanternBadge.classList.toggle('is-empty', count <= 0);
     }
     dom.journalBtn.classList.toggle('hidden', !tools.journalCompass);
-    dom.compassWrap.classList.toggle('hidden', !tools.journalCompass);
+    // The nautical Compass is its own unlock (first Drift Bottle), independent of the Journal.
+    dom.compassWrap.classList.toggle('hidden', !tools.compass);
     dom.inkClockWrap?.classList.toggle('hidden', !tools.portableClock);
     dom.weatherGlassWrap?.classList.toggle('hidden', !tools.portableWeatherGlass);
     this.renderGuideEntries();

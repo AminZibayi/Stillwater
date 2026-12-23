@@ -267,6 +267,263 @@
   }
 }
 
+/* Journal fold-in reveal: a newly unlocked section unfolds on parchment, then tucks into #journalBtn. */
+.journal-reveal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: transparent;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  cursor: pointer;
+  touch-action: pan-y;
+  transition: opacity 380ms ease, visibility 380ms ease;
+}
+
+.journal-reveal-backdrop.is-open,
+.journal-reveal-backdrop.is-closing {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.journal-reveal-backdrop.is-open {
+  opacity: 1;
+  transition: opacity 380ms ease, visibility 0s;
+}
+
+.journal-reveal-backdrop.is-closing {
+  opacity: 0;
+  transition: opacity 420ms ease;
+}
+
+.journal-reveal-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: min(90vw, 468px);
+  filter: drop-shadow(0 20px 38px rgba(6, 11, 16, 0.42))
+    drop-shadow(0 3px 9px rgba(6, 11, 16, 0.22));
+  transform-origin: center;
+  transition: transform 460ms cubic-bezier(0.32, 0.08, 0.24, 1), opacity 420ms ease;
+}
+
+.journal-reveal-backdrop.is-closing .journal-reveal-wrap {
+  opacity: 0;
+  transform: translate3d(var(--tuck-dx, 0px), var(--tuck-dy, 0px), 0) scale(0.14) rotate(-6deg);
+}
+
+.journal-reveal-sheet {
+  position: relative;
+  width: min(90vw, 468px);
+  max-height: min(82vh, 640px);
+  max-height: min(82dvh, 640px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 34px 32px 40px;
+  color: #231b15;
+  background: radial-gradient(ellipse at 28% 18%, rgba(255, 252, 240, 0.85), transparent 62%),
+    linear-gradient(180deg, #f5ecd6 0%, #efe3c6 58%, #e8dabc 100%);
+  /* Organic hand-torn deckled silhouette, mirroring the bottle letter parchment */
+  clip-path: polygon(
+    1.2% 0.8%,
+    14% 0.2%,
+    28% 1.0%,
+    44% 0.3%,
+    61% 0.9%,
+    78% 0.2%,
+    92% 0.9%,
+    98.8% 0.5%,
+    99.5% 13%,
+    98.9% 29%,
+    99.6% 46%,
+    98.8% 64%,
+    99.5% 81%,
+    98.9% 98.7%,
+    86% 99.5%,
+    71% 98.8%,
+    55% 99.6%,
+    38% 98.9%,
+    22% 99.5%,
+    8% 98.8%,
+    0.9% 99.2%,
+    0.4% 84%,
+    1.1% 67%,
+    0.3% 49%,
+    1.0% 31%,
+    0.4% 15%
+  );
+  opacity: 0;
+  transform: translateY(18px) scaleY(0.92) rotate(-0.7deg);
+  transform-origin: center;
+  outline: none;
+}
+
+.journal-reveal-backdrop.is-open .journal-reveal-sheet {
+  animation: journal-reveal-unfold 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes journal-reveal-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scaleY(0.92) rotate(-0.7deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1) rotate(0deg);
+  }
+}
+
+.journal-reveal-sheet::after {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 58%, rgba(52, 38, 22, 0.14) 100%),
+    linear-gradient(
+      180deg,
+      transparent 32.5%,
+      rgba(16, 22, 27, 0.045) 33%,
+      rgba(255, 255, 255, 0.11) 33.6%,
+      transparent 34.5%
+    ),
+    linear-gradient(
+      180deg,
+      transparent 65.5%,
+      rgba(16, 22, 27, 0.045) 66%,
+      rgba(255, 255, 255, 0.11) 66.6%,
+      transparent 67.5%
+    );
+}
+
+.journal-reveal-kicker,
+.journal-reveal-title,
+.journal-reveal-preview {
+  position: relative;
+  z-index: 1;
+}
+
+.journal-reveal-kicker {
+  margin-bottom: 10px;
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0.19em;
+  line-height: 1.5;
+  opacity: 0.6;
+  text-transform: uppercase;
+}
+
+.journal-reveal-title {
+  margin-bottom: 16px;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 1.54rem;
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.journal-reveal-preview {
+  min-height: 96px;
+}
+
+.journal-reveal-preview .chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.journal-reveal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.journal-reveal-card-img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border: 1px solid rgba(52, 38, 22, 0.28);
+  border-radius: 3px;
+  box-shadow: 0 6px 16px rgba(52, 38, 22, 0.22);
+}
+
+.journal-reveal-card-title {
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 1.02rem;
+  line-height: 1.3;
+}
+
+.journal-reveal-card-note {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  opacity: 0.78;
+}
+
+.journal-reveal-whisper {
+  margin: 0;
+  color: rgba(244, 238, 224, 0.72);
+  font-family: "Newsreader", Georgia, serif;
+  font-style: italic;
+  font-size: 0.84rem;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 10px rgba(6, 10, 14, 0.85);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 700ms ease 900ms;
+}
+
+.journal-reveal-backdrop.is-open .journal-reveal-whisper {
+  opacity: 0.76;
+}
+
+.journal-reveal-backdrop.is-closing .journal-reveal-whisper {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+@media (max-width: 520px) {
+  .journal-reveal-backdrop {
+    padding: 14px;
+  }
+
+  .journal-reveal-sheet {
+    padding: 28px 24px 36px;
+  }
+
+  .journal-reveal-title {
+    font-size: 1.36rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journal-reveal-backdrop,
+  .journal-reveal-wrap,
+  .journal-reveal-sheet,
+  .journal-reveal-whisper {
+    transition-duration: 1ms !important;
+  }
+
+  .journal-reveal-backdrop.is-open .journal-reveal-sheet {
+    animation: none !important;
+  }
+
+  .journal-reveal-sheet,
+  .journal-reveal-backdrop.is-open .journal-reveal-sheet {
+    opacity: 1;
+    transform: none;
+  }
+
+  .journal-reveal-backdrop.is-closing .journal-reveal-wrap {
+    opacity: 0;
+    transform: none;
+  }
+}
+
 /* Diegetic Journal receipt halo (mote ribbon itself renders natively inside PixiJS). */
 .journal-unread-pip.hidden {
   display: none;

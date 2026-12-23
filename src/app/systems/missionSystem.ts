@@ -16,6 +16,7 @@ import {
 } from '@/platform/i18n';
 import { saveState } from '@/platform/persistence';
 import { type MissionEventResult, isFinaleBottleAvailable } from '@/sim/missions/missionController';
+import { unlockJournalTab } from './journalUnlocks';
 import type {
   InputSlice,
   PersistenceSlice,
@@ -43,14 +44,20 @@ export class MissionSystem {
     private readonly rituals: UnlockRitualSystem,
   ) {}
 
-  public applyTimeOfDay(t: TimeOfDay, persist = true): void {
+  public applyTimeOfDay(t: TimeOfDay, persist = true, opts?: { fromSundial?: boolean }): void {
     this.services.setTargetTime(t);
     this.persistence.save.currentTime = t;
     const targetTheme = getThemeSpec(t);
     this.render.setTargetTheme(targetTheme);
     this.services.audio.setThemeMood(t, targetTheme.atmosphere.breezeFreq);
     this.ui.hud.setTimeButton(t);
-    if (persist) this.persistNow();
+    // Turning the Hour at an Outpost Pier Stone Sundial releases the onboarding arc.
+    // Debug setters and the natural day cycle never pass `fromSundial`.
+    const released = Boolean(opts?.fromSundial) && !this.persistence.save.onboardingReleased;
+    if (released) {
+      this.persistence.save.onboardingReleased = true;
+    }
+    if (persist || released) this.persistNow();
   }
 
   public applyWeather(w: WeatherMode, persist = true): void {
@@ -156,10 +163,16 @@ export class MissionSystem {
     }
 
     // Pond Arts stay distinct: quiet whisper + chord swell + petals (never Water-Reflection Stamp or mote)
+    let artsUnlocked = false;
     for (const ritualId of res.completedRituals) {
       audio.playChordSwell(wx, wz);
       vfx.spawnGoldenPetals(wx, wz);
       hud.showPondArtDiscovery(getRitualTitle(ritualId));
+      // The first hidden Pond Art earns the arts tab, presented without spoiling the others.
+      if (unlockJournalTab(save, 'arts')) {
+        artsUnlocked = true;
+        hud.markJournalTabUnlocked('arts');
+      }
     }
 
     for (const toolKey of res.unlockedTools) {
@@ -184,6 +197,9 @@ export class MissionSystem {
     this.checkUnlocks();
     hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
     hud.syncSaveView(save);
+    if (artsUnlocked) {
+      hud.openJournalReveal('arts', save);
+    }
     this.persistNow();
   }
 

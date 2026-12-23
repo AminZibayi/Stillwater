@@ -48,6 +48,7 @@ import { BoatPoseInterpolator } from './systems/boatPose';
 import { CameraSystem } from './systems/cameraSystem';
 import { FramePipeline } from './systems/framePipeline';
 import { InputSystem } from './systems/inputSystem';
+import { unlockJournalTab } from './systems/journalUnlocks';
 import { MissionSystem } from './systems/missionSystem';
 import { OriginShiftSystem } from './systems/originShiftSystem';
 import { PersistenceCoordinator } from './systems/persistenceCoordinator';
@@ -187,6 +188,12 @@ export async function createGameRuntime(): Promise<void> {
           audio.playSketchbookRustle(boat.x, boat.z);
           hud.showPhenomenonNote(getJournalNoteCopy(entry.id).title);
         }
+        // The first recorded sighting earns the Field Notes tab with its fold-in ceremony.
+        if (unlockJournalTab(save, 'notes')) {
+          hud.markJournalTabUnlocked('notes');
+          hud.syncSaveView(save);
+          hud.openJournalReveal('notes', save);
+        }
         mission.checkUnlocks();
         persistNow();
       }
@@ -273,7 +280,13 @@ export async function createGameRuntime(): Promise<void> {
       return boat.autoDrift;
     },
     onToggleAudio: () => audio.toggle(),
-    onChangeTime: (t) => mission.applyTimeOfDay(t, true),
+    onChangeTime: (t, origin) => {
+      // Only an Outpost Pier Stone Sundial dial turn releases the onboarding arc; the HUD
+      // Ink Clock popover and the natural day cycle never carry `fromWorldInstrument`.
+      const fromSundial =
+        Boolean(origin?.fromWorldInstrument) && simSlice.nearbyWorldInstrument?.kind === 'sundial';
+      mission.applyTimeOfDay(t, true, { fromSundial });
+    },
     onToggleDayCycle: (enabled) => {
       servicesSlice.setDayCycleEnabled(enabled);
     },
@@ -458,10 +471,15 @@ export async function createGameRuntime(): Promise<void> {
         save.tools.waterBell = true;
         save.tools.wishLanterns = true;
         save.tools.journalCompass = true;
+        save.tools.compass = true;
         save.tools.fixedSundials = true;
         save.tools.fixedWeatherVanes = true;
         save.tools.portableClock = true;
         save.tools.portableWeatherGlass = true;
+        save.unlockedJournalTabs.notes = true;
+        save.unlockedJournalTabs.postcards = true;
+        save.unlockedJournalTabs.arts = true;
+        save.unlockedJournalTabs.chart = true;
         save.carriedWishLanterns = 3;
         hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
         hud.syncSaveView(save);

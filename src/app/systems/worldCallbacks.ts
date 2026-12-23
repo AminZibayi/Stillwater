@@ -7,6 +7,7 @@ import { addUnique } from '@/platform/persistence';
 import type { PondVfx } from '@/render/vfx/pondVfx';
 import type { WorldCallbacks } from '@/render/world/worldTypes';
 import type { SimEvent } from '@/sim/world/worldEvents';
+import { unlockJournalTab } from './journalUnlocks';
 import type { MissionSystem } from './missionSystem';
 import type { PersistenceSlice, RenderSlice, ServicesSlice, SimSlice, UiSlice } from './slices';
 
@@ -81,17 +82,28 @@ export function handleSimEvent(
       hud.updateSanctuaries(world.litSanctuaries.size);
       addUnique(save.litSanctuaries, event.lanternId);
       const lanBiome = getBiomeAtWorld(event.x, event.z).id;
+      let chartUnlocked = false;
       if (world.getWaterAwakeningRatio(lanBiome) >= 1 && addUnique(save.awakenedWaters, lanBiome)) {
         audio.playChordSwell(event.x, event.z);
         if (save.awakenedWaters.length >= 2) {
           mission.unlockTool('fixedWeatherVanes', m.unlock_weather_vane());
         }
+        // Awakening the home cove earns the Sanctuary Chart with its fold-in ceremony.
+        if (lanBiome === 'lantern_cove') {
+          chartUnlocked = unlockJournalTab(save, 'chart');
+        }
+      }
+      if (chartUnlocked) {
+        hud.markJournalTabUnlocked('chart');
       }
       mission.handleMissionResult(
         missionController.onSanctuaryLit(save, event.lanternId, lanBiome),
         event.x,
         event.z,
       );
+      if (chartUnlocked) {
+        hud.openJournalReveal('chart', save);
+      }
       persistNow();
       break;
     }
@@ -142,6 +154,12 @@ export function handleSimEvent(
       vfx.spawnRipple(event.x, event.z, 48, 1.6, 1.4, 0.78, rgbToHex(palette.lanternGlow));
       audio.playChime(event.x, event.z, 6);
       if (col.added) {
+        // The first Drift Bottle earns the Postcards section and the nautical Compass; the
+        // bottle letter itself is the arrival ceremony (no separate fold-in reveal).
+        if (unlockJournalTab(save, 'postcards')) {
+          save.tools.compass = true;
+          hud.markJournalTabUnlocked('postcards');
+        }
         const entry = DRIFT_BOTTLE_CATALOG.find((b) => b.id === event.bottleId);
         if (entry) {
           hud.openBottleLetterModal(entry.id, entry.biomeId, services.targetTime);

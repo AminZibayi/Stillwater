@@ -1,6 +1,7 @@
 export type OverlayId =
   | 'none'
   | 'journal'
+  | 'journal_reveal'
   | 'wardrobe'
   | 'bottle_letter'
   | 'settings'

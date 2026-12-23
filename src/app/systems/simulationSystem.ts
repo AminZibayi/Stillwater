@@ -8,6 +8,7 @@ import {
 import { CHUNK_SIZE, rgbToHex } from '@/content/palettes';
 import { addUnique } from '@/core/math';
 import { getBiomeName, m } from '@/platform/i18n';
+import { unlockJournalTab } from './journalUnlocks';
 import type { MissionSystem } from './missionSystem';
 import type {
   InputSlice,
@@ -184,11 +185,19 @@ export class SimulationSystem {
       sim.setActiveBiome(biome.id);
       hud.showDiscovery(getBiomeName(biome.id));
       addUnique(save.discoveredBiomes, biome.id);
-      if (biome.id !== 'lantern_cove' && !save.tools.journalCompass) {
-        mission.unlockTool('journalCompass', m.unlock_journal_compass());
+      // Crossing out of Lantern Cove for the first time earns the Sanctuary Chart
+      // (fold-in ceremony), unless awakening the cove already granted it.
+      let chartUnlocked = false;
+      if (biome.id !== 'lantern_cove') {
+        chartUnlocked = unlockJournalTab(save, 'chart');
+        if (chartUnlocked) hud.markJournalTabUnlocked('chart');
       }
       mission.checkUnlocks();
       persistence.persistNow();
+      if (chartUnlocked) {
+        hud.syncSaveView(save);
+        hud.openJournalReveal('chart', save);
+      }
     }
 
     const windAngle = simElapsed * 0.11 + 0.35;

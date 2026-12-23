@@ -1,16 +1,38 @@
 import type { BiomeId } from '@/content/biomes';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import type { DiurnalPace } from '@/content/scenarios';
-import type { CraftType, StillwaterSaveV1, UnlockedTools } from '@/platform/persistence';
+import type {
+  CraftType,
+  JournalTabId,
+  StillwaterSaveV1,
+  UnlockedTools,
+} from '@/platform/persistence';
 
 /** Structural mirror of the audio engine's channel/timbre IDs so `src/ui/` stays isolated. */
 export type HudVolumeChannel = 'master' | 'water' | 'nature' | 'music';
 export type HudChimeTimbre = 'default_bell' | 'bamboo_chime' | 'singing_bowl' | 'warm_kalimba';
 
+/** Which Journal section a fold-in reveal ceremony presents. */
+export type JournalRevealKind = 'chart' | 'notes' | 'arts';
+
+/** Payload handed to `JournalRevealController.open` — title plus a section preview renderer. */
+export interface JournalRevealPayload {
+  kind: JournalRevealKind;
+  title: string;
+  /** Rendered inside the sheet before folding into #journalBtn. */
+  renderPreview: (container: HTMLElement) => void;
+}
+
+/** Origin hint for time changes so only Outpost Pier Sundial turns release onboarding. */
+export interface TimeChangeOrigin {
+  /** True when the turn happened through a world instrument dial (Stone Sundial). */
+  fromWorldInstrument?: boolean;
+}
+
 export interface HudCallbacks {
   onToggleAutoDrift: () => boolean;
   onToggleAudio: () => Promise<boolean>;
-  onChangeTime: (time: TimeOfDay) => void;
+  onChangeTime: (time: TimeOfDay, origin?: TimeChangeOrigin) => void;
   onToggleDayCycle: (enabled: boolean) => void;
   onChangeDiurnalPace?: (pace: DiurnalPace) => void;
   onChangeWeather: (weather: WeatherMode) => void;
@@ -69,6 +91,8 @@ export interface HudState {
   journalRenderedOnce: boolean;
   latestSave: StillwaterSaveV1 | null;
   currentTools: UnlockedTools;
+  /** Journal section unlocked most recently; used to auto-activate a sane tab. */
+  recentJournalTab: JournalTabId | null;
   mooredPier: MooringPierStatus | null;
   nearbyWorldInstrument: WorldInstrumentStatus | null;
   selectedBottleIdx: number;
@@ -83,6 +107,7 @@ export function createHudState(): HudState {
     journalDirty: false,
     journalRenderedOnce: false,
     latestSave: null,
+    recentJournalTab: null,
     currentTools: {
       waterBell: false,
       wishLanterns: false,

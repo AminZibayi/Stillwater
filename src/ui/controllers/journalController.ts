@@ -1,6 +1,5 @@
 import { getWaterChunks } from '@/content/biomes';
 import { DRIFT_BOTTLE_CATALOG, JOURNAL_NOTES, POND_ARTS_CATALOG } from '@/content/cosmetics';
-import { CHART_H, CHART_W, buildSanctuaryChartData } from '@/content/sanctuaryChart';
 import { assetCssUrl, assetUrl } from '@/platform/assetUrl';
 import {
   formatNumber,
@@ -10,14 +9,26 @@ import {
   getPondArtCopy,
   m,
 } from '@/platform/i18n';
-import type { StillwaterSaveV1 } from '@/platform/persistence';
+import type { JournalTabId, StillwaterSaveV1 } from '@/platform/persistence';
 import type { PondJournalStats } from '@/ui/hudTypes';
 import type { HudRuntime } from './hudRuntime';
+import { buildSanctuaryChartSvg } from './sanctuaryChartSvg';
 import type { UiController } from './types';
+
+/** Canonical tab order, matching the drawer markup. */
+const JOURNAL_TAB_ORDER: readonly JournalTabId[] = ['notes', 'postcards', 'arts', 'chart'];
+
+const JOURNAL_PANE_IDS: Readonly<Record<JournalTabId, string>> = {
+  notes: 'tabFieldNotes',
+  postcards: 'tabPostcards',
+  arts: 'tabPondArts',
+  chart: 'tabSanctuary',
+};
 
 /**
  * Owns the Field Journal drawer: field notes, drift-bottle postcard spread, pond arts seals,
- * fog-of-war sanctuary chart SVG, tabs, chart parchment toggle, and lazy first render.
+ * fog-of-war sanctuary chart SVG, piece-by-piece tab visibility, chart parchment toggle,
+ * and lazy first render.
  */
 export class JournalController implements UiController {
   private readonly disposers: Array<() => void> = [];
@@ -41,6 +52,10 @@ export class JournalController implements UiController {
       this.runtime.state.journalRenderedOnce = true;
       this.render(save);
     }
+    if (save) {
+      this.applyTabVisibility(save);
+      this.ensureActiveTabUnlocked(save);
+    }
     this.runtime.drawers.open('journal');
   }
 
@@ -57,6 +72,52 @@ export class JournalController implements UiController {
   public dispose(): void {
     for (const dispose of this.disposers) dispose();
     this.disposers.length = 0;
+  }
+
+  /** Hides every Journal tab whose section has not been unlocked yet (piece-by-piece reveal). */
+  private applyTabVisibility(save: StillwaterSaveV1): void {
+    const tabs = document.querySelectorAll<HTMLButtonElement>('#journalDrawer .journal-tab');
+    for (const tabBtn of tabs) {
+      const tabId = tabBtn.dataset.tab as JournalTabId | undefined;
+      if (!tabId || !JOURNAL_TAB_ORDER.includes(tabId)) continue;
+      tabBtn.classList.toggle('hidden', !save.unlockedJournalTabs[tabId]);
+    }
+  }
+
+  /** Activates one tab button and its pane exclusively. */
+  private activateTab(tabId: JournalTabId): void {
+    const tabs = document.querySelectorAll<HTMLButtonElement>('#journalDrawer .journal-tab');
+    for (const other of tabs) {
+      const active = other.dataset.tab === tabId;
+      other.classList.toggle('active', active);
+      other.setAttribute('aria-selected', String(active));
+    }
+    for (const candidate of JOURNAL_TAB_ORDER) {
+      document
+        .getElementById(JOURNAL_PANE_IDS[candidate])
+        ?.classList.toggle('active', candidate === tabId);
+    }
+  }
+
+  /**
+   * If the currently active tab is locked, fall back to the most recently unlocked section
+   * (or the first unlocked one in canonical order) so the drawer never opens on a locked pane.
+   */
+  private ensureActiveTabUnlocked(save: StillwaterSaveV1): void {
+    const activeBtn = document.querySelector<HTMLButtonElement>(
+      '#journalDrawer .journal-tab.active',
+    );
+    const activeId = activeBtn?.dataset.tab as JournalTabId | undefined;
+    if (activeId && JOURNAL_TAB_ORDER.includes(activeId) && save.unlockedJournalTabs[activeId]) {
+      return;
+    }
+    const recent = this.runtime.state.recentJournalTab;
+    if (recent && save.unlockedJournalTabs[recent]) {
+      this.activateTab(recent);
+      return;
+    }
+    const firstUnlocked = JOURNAL_TAB_ORDER.find((tabId) => save.unlockedJournalTabs[tabId]);
+    if (firstUnlocked) this.activateTab(firstUnlocked);
   }
 
   private wire(): void {
@@ -82,22 +143,11 @@ export class JournalController implements UiController {
     const journalTabs = document.querySelectorAll<HTMLButtonElement>('#journalDrawer .journal-tab');
     for (const tabBtn of journalTabs) {
       const onClick = (): void => {
-        const target = tabBtn.dataset.tab ?? 'notes';
-        const tabs = document.querySelectorAll<HTMLButtonElement>('#journalDrawer .journal-tab');
-        for (const other of tabs) {
-          const active = other === tabBtn;
-          other.classList.toggle('active', active);
-          other.setAttribute('aria-selected', String(active));
-        }
-        const panes: Record<string, HTMLElement | null> = {
-          notes: document.getElementById('tabFieldNotes'),
-          postcards: document.getElementById('tabPostcards'),
-          arts: document.getElementById('tabPondArts'),
-          chart: document.getElementById('tabSanctuary'),
-        };
-        for (const [k, pane] of Object.entries(panes)) {
-          pane?.classList.toggle('active', k === target);
-        }
+        const target = tabBtn.dataset.tab as JournalTabId | undefined;
+        if (!target || !JOURNAL_TAB_ORDER.includes(target)) return;
+        const save = this.runtime.state.latestSave;
+        if (save && !save.unlockedJournalTabs[target]) return;
+        this.activateTab(target);
       };
       tabBtn.addEventListener('click', onClick);
       this.disposers.push(() => tabBtn.removeEventListener('click', onClick));
@@ -117,6 +167,9 @@ export class JournalController implements UiController {
   }
 
   public render(save: StillwaterSaveV1): void {
+    this.applyTabVisibility(save);
+    this.ensureActiveTabUnlocked(save);
+
     // Tab 1: Field Notes (16 watercolor vignettes)
     this.runtime.dom.journalNotesGrid.replaceChildren();
     for (const entry of JOURNAL_NOTES) {
@@ -334,163 +387,8 @@ export class JournalController implements UiController {
       }
     }
 
-    // Tab 3: Accurate Fog-of-War Dead-Reckoning Sanctuary Chart (SVG cartography)
-    this.runtime.dom.sanctuaryMapOverlay.replaceChildren();
-    const chart = buildSanctuaryChartData(save);
-    const svgNs = 'http://www.w3.org/2000/svg';
-    const svgEl = <K extends keyof SVGElementTagNameMap>(
-      tag: K,
-      attrs: Record<string, string | number>,
-    ): SVGElementTagNameMap[K] => {
-      const node = document.createElementNS(svgNs, tag);
-      for (const [k, v] of Object.entries(attrs)) {
-        node.setAttribute(k, String(v));
-      }
-      return node;
-    };
-
-    const svg = svgEl('svg', {
-      class: 'chart-svg',
-      viewBox: `0 0 ${CHART_W} ${CHART_H}`,
-      'aria-hidden': 'true',
-    });
-
-    const defs = svgEl('defs', {});
-    const washFilter = svgEl('filter', {
-      id: 'chartWatercolorWash',
-      x: '-20%',
-      y: '-20%',
-      width: '140%',
-      height: '140%',
-    });
-    washFilter.appendChild(svgEl('feGaussianBlur', { stdDeviation: '8' }));
-
-    const glowFilter = svgEl('filter', {
-      id: 'chartLanternGlow',
-      x: '-70%',
-      y: '-70%',
-      width: '240%',
-      height: '240%',
-    });
-    glowFilter.appendChild(svgEl('feGaussianBlur', { stdDeviation: '3.2', result: 'blur' }));
-    const merge = svgEl('feMerge', {});
-    merge.append(
-      svgEl('feMergeNode', { in: 'blur' }),
-      svgEl('feMergeNode', { in: 'SourceGraphic' }),
-    );
-    glowFilter.appendChild(merge);
-    defs.append(washFilter, glowFilter);
-    svg.appendChild(defs);
-
-    // Layer 1: Soft feathered watercolor washes across discovered chunks only
-    const washGroup = svgEl('g', { filter: 'url(#chartWatercolorWash)' });
-    for (const cell of chart.cells) {
-      const [r, g, b] = cell.tintRgb;
-      washGroup.appendChild(
-        svgEl('rect', {
-          x: (cell.x - 3).toFixed(1),
-          y: (cell.y - 3).toFixed(1),
-          width: (cell.width + 6).toFixed(1),
-          height: (cell.height + 6).toFixed(1),
-          rx: '8',
-          fill: `rgb(${r}, ${g}, ${b})`,
-          'fill-opacity': '0.24',
-        }),
-      );
-    }
-    svg.appendChild(washGroup);
-
-    // Layer 2: Soft frontier edges & hand-inked curved biome borders
-    const borderGroup = svgEl('g', {});
-    for (const edge of chart.borders) {
-      const d = `M ${edge.x1.toFixed(1)} ${edge.y1.toFixed(1)} Q ${edge.cx.toFixed(1)} ${edge.cy.toFixed(1)} ${edge.x2.toFixed(1)} ${edge.y2.toFixed(1)}`;
-      borderGroup.appendChild(
-        svgEl('path', {
-          d,
-          fill: 'none',
-          stroke:
-            edge.kind === 'biome_border' ? 'rgba(34, 29, 24, 0.56)' : 'rgba(45, 38, 30, 0.16)',
-          'stroke-width': edge.kind === 'biome_border' ? '1.35' : '1',
-          'stroke-dasharray': edge.kind === 'biome_border' ? '5 3.5' : '2 5',
-          'stroke-linecap': 'round',
-        }),
-      );
-    }
-    svg.appendChild(borderGroup);
-
-    // Layer 3: Origin Boathouse & discovered Outpost Piers
-    const pierGroup = svgEl('g', {});
-    for (const pier of chart.piers) {
-      if (pier.kind === 'boathouse') {
-        const px = pier.x.toFixed(1);
-        pierGroup.appendChild(
-          svgEl('path', {
-            d: `M ${(pier.x - 6).toFixed(1)} ${(pier.y + 1).toFixed(1)} L ${px} ${(pier.y - 5).toFixed(1)} L ${(pier.x + 6).toFixed(1)} ${(pier.y + 1).toFixed(1)} L ${(pier.x + 4.5).toFixed(1)} ${(pier.y + 5).toFixed(1)} L ${(pier.x - 4.5).toFixed(1)} ${(pier.y + 5).toFixed(1)} Z`,
-            fill: '#8b6345',
-            stroke: '#10161b',
-            'stroke-width': '1.1',
-            'stroke-linejoin': 'round',
-          }),
-        );
-        const label = svgEl('text', {
-          x: px,
-          y: (pier.y - 10).toFixed(1),
-          class: 'chart-boathouse-text',
-          'text-anchor': 'middle',
-        });
-        label.textContent = m.journal_chart_boathouse();
-        pierGroup.appendChild(label);
-      } else {
-        const marker = svgEl('circle', {
-          cx: pier.x.toFixed(1),
-          cy: pier.y.toFixed(1),
-          r: '2.6',
-          fill: 'none',
-          stroke: '#5c4738',
-          'stroke-width': '1.2',
-        });
-        marker.appendChild(svgEl('title', {})).textContent = m.journal_chart_outpost_pier();
-        pierGroup.appendChild(marker);
-      }
-    }
-    svg.appendChild(pierGroup);
-
-    // Layer 4: Exact lit stone sanctuaries
-    const sanctuaryGroup = svgEl('g', {});
-    for (const s of chart.sanctuaries) {
-      const dot = svgEl('circle', {
-        cx: s.x.toFixed(1),
-        cy: s.y.toFixed(1),
-        r: '4.4',
-        fill: '#f2c27c',
-        stroke: '#10161b',
-        'stroke-width': '1.15',
-        filter: 'url(#chartLanternGlow)',
-      });
-      dot.appendChild(svgEl('title', {})).textContent = m.journal_chart_sanctuary_tooltip({
-        cx: formatNumber(s.cx),
-        cz: formatNumber(s.cz),
-      });
-      sanctuaryGroup.appendChild(dot);
-    }
-    svg.appendChild(sanctuaryGroup);
-
-    // Layer 5: Connected-component biome labels over their exact discovered territories
-    const labelGroup = svgEl('g', {});
-    for (const lbl of chart.labels) {
-      const text = svgEl('text', {
-        x: lbl.x.toFixed(1),
-        y: lbl.y.toFixed(1),
-        class: 'chart-biome-text',
-        'text-anchor': 'middle',
-        'dominant-baseline': 'middle',
-      });
-      text.textContent = getBiomeName(lbl.biomeId);
-      labelGroup.appendChild(text);
-    }
-    svg.appendChild(labelGroup);
-
-    this.runtime.dom.sanctuaryMapOverlay.appendChild(svg);
+    // Tab 4: Accurate Fog-of-War Dead-Reckoning Sanctuary Chart (shared SVG cartography)
+    this.runtime.dom.sanctuaryMapOverlay.replaceChildren(buildSanctuaryChartSvg(save));
   }
 
   public updateStats(stats: PondJournalStats): void {

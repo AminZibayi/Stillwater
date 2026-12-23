@@ -166,6 +166,10 @@
   "wardrobe_status_active": "Active",
 
   "journal_title": "Field Journal",
+  "journal_reveal_dialog_aria": "A new page in your Field Journal",
+  "journal_reveal_kicker": "A new page unfolds",
+  "journal_reveal_whisper": "Tap anywhere to tuck it away",
+  "journal_reveal_chart_title": "The Sanctuary Chart",
   "journal_tab_notes": "Field Notes",
   "journal_tab_postcards": "Postcards",
   "journal_tab_pond_arts": "Pond Arts",

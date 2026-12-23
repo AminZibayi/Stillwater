@@ -32,6 +32,12 @@ export interface HudDom {
   bottleLetterOrigin: HTMLElement;
   bottleLetterTitle: HTMLElement;
   bottleLetterBody: HTMLElement;
+  journalRevealBackdrop: HTMLElement;
+  journalRevealWrap: HTMLElement;
+  journalRevealSheet: HTMLElement;
+  journalRevealKicker: HTMLElement;
+  journalRevealTitle: HTMLElement;
+  journalRevealPreview: HTMLElement;
   journalNotesGrid: HTMLElement;
   journalTallyBar: HTMLElement;
   journalStampsGrid: HTMLElement;
@@ -131,6 +137,12 @@ export function createHudDom(): HudDom {
     bottleLetterOrigin: byId<HTMLElement>('bottleLetterOrigin'),
     bottleLetterTitle: byId<HTMLElement>('bottleLetterTitle'),
     bottleLetterBody: byId<HTMLElement>('bottleLetterBody'),
+    journalRevealBackdrop: byId<HTMLElement>('journalRevealBackdrop'),
+    journalRevealWrap: byId<HTMLElement>('journalRevealWrap'),
+    journalRevealSheet: byId<HTMLElement>('journalRevealSheet'),
+    journalRevealKicker: byId<HTMLElement>('journalRevealKicker'),
+    journalRevealTitle: byId<HTMLElement>('journalRevealTitle'),
+    journalRevealPreview: byId<HTMLElement>('journalRevealPreview'),
     journalNotesGrid: byId<HTMLElement>('journalNotesGrid'),
     journalTallyBar: byId<HTMLElement>('journalTallyBar'),
     journalStampsGrid: byId<HTMLElement>('journalStampsGrid'),

@@ -127,7 +127,8 @@ interface PopoverControllerDeps {
   onOpen?: (kind: DialPopoverKind, local: boolean) => void;
   onClose?: (kind: DialPopoverKind) => void;
   onBeforeOpen?: () => void;
-  onSelectTime?: (time: TimeOfDay) => void;
+  /** `local` is true when the dial was opened from a world instrument (Stone Sundial). */
+  onSelectTime?: (time: TimeOfDay, local: boolean) => void;
   onSelectWeather?: (weather: WeatherMode) => void;
   onToggleDayCycle?: (enabled: boolean) => void;
   onSelectDiurnalPace?: (pace: DiurnalPace) => void;
@@ -252,7 +253,7 @@ export class PopoverController implements UiController {
     this.setDayCycle(false, false);
     if (notify) {
       this.deps.onToggleDayCycle?.(false);
-      this.deps.onSelectTime?.(time);
+      this.deps.onSelectTime?.(time, this.localMode);
     }
   }
 

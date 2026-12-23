@@ -121,6 +121,9 @@ export class InputSystem {
       if (ui.hud.isBottleLetterOpen()) {
         ui.hud.closeBottleLetter();
       }
+      if (ui.hud.isJournalRevealOpen()) {
+        ui.hud.closeJournalReveal();
+      }
       sim.boat.cancelBottleApproach();
       this.disengageAutoDrift();
       input.setClickTarget(null);
@@ -167,7 +170,9 @@ export class InputSystem {
         ui.hud.toggleDrawer('help');
         break;
       case 'close_overlays':
-        if (!ui.hud.closeBottleLetter()) ui.hud.closeDrawers();
+        if (!ui.hud.closeBottleLetter()) {
+          if (!ui.hud.closeJournalReveal()) ui.hud.closeDrawers();
+        }
         break;
       case 'zoom_in':
         this.camera.setTargetZoom(stepCameraZoom(this.camera.targetZoom, KEYBOARD_ZOOM_STEP));
