@@ -186,6 +186,10 @@ export class DevPanelView {
 
   public setOpen(open: boolean): void {
     this.prefs.open = open;
+    if (!open) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && this.root.contains(active)) active.blur();
+    }
     this.savePrefs();
     this.syncVisibility();
   }
@@ -330,25 +334,37 @@ export class DevPanelView {
     );
     scenarioSec.appendChild(el('div', 'dev-subtitle', 'Global Phenomena'));
     const phenRow = row();
-    for (const id of PHENOMENA) {
-      phenRow.appendChild(
-        pillBtn(humanize(id), false, () => {
+    const phenSelect = selectEl(PHENOMENA.map(humanize), humanize(PHENOMENA[0]), () => {});
+    phenSelect.setAttribute('aria-label', 'Global phenomenon');
+    phenRow.append(
+      phenSelect,
+      pillBtn('Trigger Phenomenon', false, () => {
+        const id = PHENOMENA[phenSelect.selectedIndex];
+        if (id) {
           this.bridge.triggerPhenomenon(id);
           this.renderActiveTab();
-        }),
-      );
-    }
+        }
+      }),
+    );
     scenarioSec.appendChild(phenRow);
     scenarioSec.appendChild(el('div', 'dev-subtitle', 'Biome Moments'));
     const momentRow = row();
-    for (const id of BIOME_MOMENTS) {
-      momentRow.appendChild(
-        pillBtn(humanize(id), false, () => {
+    const momentSelect = selectEl(
+      BIOME_MOMENTS.map(humanize),
+      humanize(BIOME_MOMENTS[0]),
+      () => {},
+    );
+    momentSelect.setAttribute('aria-label', 'Biome moment');
+    momentRow.append(
+      momentSelect,
+      pillBtn('Trigger Biome Moment', false, () => {
+        const id = BIOME_MOMENTS[momentSelect.selectedIndex];
+        if (id) {
           this.bridge.triggerBiomeMoment(id);
           this.renderActiveTab();
-        }),
-      );
-    }
+        }
+      }),
+    );
     scenarioSec.appendChild(momentRow);
 
     const encSec = section('STILLNESS ENCOUNTERS');

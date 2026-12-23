@@ -288,7 +288,13 @@ describe('DevPanelView', () => {
     expect(bridge.setWeather).toHaveBeenCalledWith('rain');
     clickButton(root, 'Next Phase');
     expect(bridge.advanceTimePhase).toHaveBeenCalled();
-    clickButton(root, 'lantern tide');
+    const phenSelect = root.querySelector<HTMLSelectElement>(
+      'select[aria-label="Global phenomenon"]',
+    );
+    if (!phenSelect) throw new Error('phenomenon select missing');
+    phenSelect.value = 'lantern tide';
+    inputEvent(phenSelect, 'change');
+    clickButton(root, 'Trigger Phenomenon');
     expect(bridge.triggerPhenomenon).toHaveBeenCalledWith('lantern_tide');
     clickButton(root, 'golden koi');
     expect(bridge.triggerStillnessEncounter).toHaveBeenCalledWith('golden_koi');
