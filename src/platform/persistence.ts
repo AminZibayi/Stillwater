@@ -12,7 +12,6 @@ import type {
 import { z } from 'zod';
 
 export type { CraftType, StillwaterSaveV1, UnlockedTools };
-export type { JournalTabId, UnlockedJournalTabs };
 export { addUnique };
 
 export const SAVE_STORAGE_KEY = 'stillwater_save_v1';

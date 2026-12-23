@@ -1,9 +1,11 @@
 import { hasOutpostPier } from '@/content/biomes';
 
+import { type BiomeId, getChunkPierWorldPos } from '@/content/biomes';
 import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
 import { addUnique } from '@/core/math';
 import { m } from '@/platform/i18n';
 import type { WorldFrameInput } from '@/render/world/frameInput';
+import type { WorldSim } from '@/sim/world/worldSim';
 import type { CameraSystem } from './cameraSystem';
 import type { MissionSystem } from './missionSystem';
 import type {
@@ -14,7 +16,31 @@ import type {
   SimSlice,
   UiSlice,
 } from './slices';
-import { isSlackTideNow } from './worldQueries';
+import { isSlackTideNow, resolveSmartGuidanceTarget } from './worldQueries';
+
+/** Loads currently-streamed unlit shrines with their biome for guidance targeting. */
+function collectUnlitShrineCandidates(
+  worldSim: WorldSim,
+): { x: number; z: number; biomeId: BiomeId }[] {
+  const out: { x: number; z: number; biomeId: BiomeId }[] = [];
+  for (const ch of worldSim.chunkGameplay.values()) {
+    if (!ch.lantern.lit) {
+      out.push({ x: ch.lantern.x, z: ch.lantern.z, biomeId: ch.biomeId });
+    }
+  }
+  return out;
+}
+
+/** Loads currently-streamed Outpost Pier positions for guidance targeting. */
+function collectOutpostPierCandidates(worldSim: WorldSim): { x: number; z: number }[] {
+  const out: { x: number; z: number }[] = [];
+  for (const ch of worldSim.chunkGameplay.values()) {
+    if (ch.pier?.kind === 'outpost') {
+      out.push({ x: ch.pier.x, z: ch.pier.z });
+    }
+  }
+  return out;
+}
 
 /**
  * Per-frame world/boat/VFX rendering stage: streams viewport chunks, blends themes,
@@ -23,9 +49,6 @@ import { isSlackTideNow } from './worldQueries';
 export class RenderSystem {
   private openingWhisperShown: boolean;
   private openingElapsedSec = 0;
-  private openingPullCharge = 3;
-  private openingPullCooldown = 3.2;
-  private openingPullRefillTimer = 0;
 
   constructor(
     private readonly renderSlice: RenderSlice,
@@ -249,41 +272,6 @@ export class RenderSystem {
       waterAwakening,
     );
 
-    // Diegetic opening pull motes toward Lantern Cove's first Stone Shrine before Water Bell unlocks
-    if (!save.tools.waterBell && save.litSanctuaries.length === 0 && !ui.splashActive) {
-      const firstShrine = sim.firstShrine;
-      const toShrineX = firstShrine.x - pose.x;
-      const toShrineZ = firstShrine.z - pose.z;
-      const distToShrine = Math.hypot(toShrineX, toShrineZ);
-      const boatSpeed = Math.hypot(boat.vx, boat.vz);
-      const dotToward =
-        distToShrine > 1 && boatSpeed > 8
-          ? (boat.vx * toShrineX + boat.vz * toShrineZ) / (distToShrine * boatSpeed)
-          : 0;
-      const rowingTowardShrine = dotToward > 0.55;
-
-      // Slowly refill 1 charge every 14s when below max
-      if (this.openingPullCharge < 3) {
-        this.openingPullRefillTimer += dt;
-        if (this.openingPullRefillTimer >= 14) {
-          this.openingPullRefillTimer = 0;
-          this.openingPullCharge += 1;
-        }
-      }
-
-      // Pause emission if player is already close or rowing steadily toward the shrine
-      if (!rowingTowardShrine && distToShrine > 130 && this.openingPullCharge > 0) {
-        this.openingPullCooldown -= dt;
-        if (this.openingPullCooldown <= 0) {
-          vfx.spawnOpeningPullMote(pose.x, pose.z, firstShrine.x, firstShrine.z);
-          this.openingPullCharge -= 1;
-          // Progressive breathing interval as charges deplete: 3.4s -> 5.2s -> 7.5s
-          this.openingPullCooldown =
-            this.openingPullCharge === 2 ? 3.4 : this.openingPullCharge === 1 ? 5.2 : 7.5;
-        }
-      }
-    }
-
     // Calm Beat 1: Wait until the player has taken a stroke (+2.4s settle) or drifted 7.5s
     if (
       !this.openingWhisperShown &&
@@ -301,8 +289,19 @@ export class RenderSystem {
       }
     }
 
-    const fireflyTarget = lens.fireflyAmbientActive
-      ? world.getNearestUnlitLantern(boat.x, boat.z)
+    // Smart sparse environmental guidance: one prioritized objective that ordinary
+    // fireflies (and later daytime petals) gently bias toward — never an escort swarm.
+    const guidanceTarget = lens.fireflyAmbientActive
+      ? resolveSmartGuidanceTarget({
+          save,
+          boatX: boat.x,
+          boatZ: boat.z,
+          firstShrine: sim.firstShrine,
+          boathouse: getChunkPierWorldPos(0, 0),
+          unlitShrines: collectUnlitShrineCandidates(sim.world.sim),
+          bottleTargets: sim.bottlePlacementMap,
+          outpostPiers: collectOutpostPierCandidates(sim.world.sim),
+        })
       : null;
     const fireflyAnchors = world.getFireflyAnchors(boat.x, boat.z);
     const speed = Math.hypot(boat.vx, boat.vz);
@@ -327,7 +326,7 @@ export class RenderSystem {
       services.weather,
       palette,
       (rx, rz) => audio.playRaindropPlink(rx, rz),
-      fireflyTarget,
+      guidanceTarget,
       camera.zoom,
       services.targetTime,
       silentGlideAlpha,

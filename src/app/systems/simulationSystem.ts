@@ -150,22 +150,6 @@ export class SimulationSystem {
       const originPier = getChunkPierWorldPos(0, 0);
       if (toroidalDistance(boat.x, boat.z, originPier.x, originPier.z) <= 210) {
         mission.unlockTool('wishLanterns', m.unlock_wish_lanterns());
-        if (save.bottlesFound.length === 0) {
-          let targetBottle = sim.bottlePlacementMap.get('bottle_01_flute');
-          if (!targetBottle) {
-            let bestDist = Number.POSITIVE_INFINITY;
-            for (const candidate of sim.bottlePlacementMap.values()) {
-              const d = toroidalDistance(originPier.x, originPier.z, candidate.x, candidate.z);
-              if (d < bestDist) {
-                bestDist = d;
-                targetBottle = candidate;
-              }
-            }
-          }
-          if (targetBottle) {
-            vfx.spawnAwakeningThread(originPier.x, originPier.z, targetBottle.x, targetBottle.z);
-          }
-        }
       }
     }
 

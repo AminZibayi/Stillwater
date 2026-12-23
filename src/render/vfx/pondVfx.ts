@@ -11,7 +11,11 @@ import { clamp } from '@/core/math';
 import { createRadialGlowTexture } from '@/render/textures';
 import { SILENT_OAR_SILVER, lerpHexColor } from '@/render/vfx/color';
 import { EddySystem } from '@/render/vfx/eddies';
-import { type FireflyAnchor, FireflySystem } from '@/render/vfx/fireflies';
+import {
+  type FireflyAnchor,
+  FireflySystem,
+  type SmartGuidanceTarget,
+} from '@/render/vfx/fireflies';
 import { LanternGlowSystem } from '@/render/vfx/lanternGlow';
 import { RippleSystem, type SoftWaterRingOptions } from '@/render/vfx/ripples';
 import { StampReflectionSystem } from '@/render/vfx/stampReflection';
@@ -43,7 +47,6 @@ export class PondVfx {
   private readonly waterStampLayer = new Container();
   private readonly overGfx = new Graphics();
   private readonly overMistLayer = new Container();
-  private readonly awakeningLayer = new Container();
   private readonly convergenceLayer = new Container();
   private readonly fireflyHaloLayer = new Container();
   private readonly fireflyBodyGfx = new Graphics();
@@ -65,7 +68,6 @@ export class PondVfx {
     this.overLayer.addChild(
       this.overMistLayer,
       this.overGfx,
-      this.awakeningLayer,
       this.convergenceLayer,
       this.fireflyHaloLayer,
       this.fireflyBodyGfx,
@@ -90,7 +92,6 @@ export class PondVfx {
     });
     this.lanternGlow = new LanternGlowSystem({
       glowTex: this.glowTex,
-      awakeningLayer: this.awakeningLayer,
       convergenceLayer: this.convergenceLayer,
       screenMoteLayer: this.screenMoteLayer,
       waterStampLayer: this.waterStampLayer,
@@ -221,10 +222,6 @@ export class PondVfx {
     this.fireflies.scatterFirefliesNear(wx, wz, radius);
   }
 
-  public spawnOpeningPullMote(fromX: number, fromZ: number, toX: number, toZ: number): void {
-    this.lanternGlow.spawnOpeningPullMote(fromX, fromZ, toX, toZ);
-  }
-
   /** Five soft gravity-arc droplets and one widening ring for the bottle's water lift. */
   public spawnBottlePickupSplash(wx: number, wz: number): void {
     this.ripples.spawnBottlePickupSplash(wx, wz);
@@ -238,13 +235,9 @@ export class PondVfx {
     this.lanternGlow.spawnChimePulse(wx, wz, colorHex);
   }
 
-  public spawnAwakeningThread(
-    fromX: number,
-    fromZ: number,
-    targetX: number,
-    targetZ: number,
-  ): void {
-    this.lanternGlow.spawnAwakeningThread(fromX, fromZ, targetX, targetZ);
+  /** Water Bell call-and-response: nearby sparse guides brighten and drift toward the guidance target. */
+  public triggerGuidanceBellNudge(boatX: number, boatZ: number): void {
+    this.fireflies.triggerBellNudge(boatX, boatZ);
   }
 
   public spawnConvergenceWave(wx: number, wz: number): void {
@@ -297,7 +290,7 @@ export class PondVfx {
     weather: WeatherMode,
     palette: PondPalette,
     onRaindropPlink?: (wx: number, wz: number) => void,
-    fireflyTarget?: { x: number; z: number } | null,
+    guidanceTarget?: SmartGuidanceTarget | null,
     cameraZoom = 1.0,
     timeOfDay: TimeOfDay = 'dusk',
     silentGlideAlpha = 0,
@@ -387,13 +380,12 @@ export class PondVfx {
       worldViewH,
       timeOfDay,
       weather,
-      fireflyTarget,
+      guidanceTarget,
       fireflyAnchors,
       fireflyHex,
     );
 
-    // 8.5 Awakening ribbons, Stamp 10 convergence burst & screen-space journal mote ribbon
-    this.lanternGlow.updateAwakeningMotes(dt, nowSec);
+    // 8.5 Stamp 10 convergence burst & screen-space journal mote ribbon
     this.lanternGlow.updateConvergenceMotes(dt, nowSec);
     this.lanternGlow.updateScreenMotes(dt);
   }

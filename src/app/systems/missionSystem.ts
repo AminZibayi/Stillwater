@@ -248,6 +248,7 @@ export class MissionSystem {
     const lens = scenarioDirector.getLensModifiers(targetTime, weather, activeBiome.id);
     hud.pulseChimeButton();
     vfx.spawnChimePulse(boat.x, boat.z, rgbToHex(palette.lanternGlow));
+    vfx.triggerGuidanceBellNudge(boat.x, boat.z);
     audio.playChime(boat.x, boat.z);
     if (scenarioDirector.notifyChime(targetTime, weather)) {
       this.checkUnlocks();

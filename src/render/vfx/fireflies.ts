@@ -10,6 +10,16 @@ export interface FireflyAnchor {
   kind: 'shrine' | 'reed' | 'willow' | 'bank';
 }
 
+/** World-space prioritized objective that sparse environmental guides softly bias toward. */
+export interface SmartGuidanceTarget {
+  /** World-space X coordinate of the prioritized objective. */
+  x: number;
+  /** World-space Z coordinate of the prioritized objective. */
+  z: number;
+  /** Passive bias strength in [0, 1] (higher during onboarding, gentler post-release). */
+  passiveStrength: number;
+}
+
 interface FireflyTrailPoint {
   x: number;
   z: number;
@@ -45,7 +55,7 @@ interface AutonomousFirefly {
 const FIREFLY_COUNT = 34;
 const FIREFLY_RECYCLE_DIST = 980;
 const FIREFLY_RISE_SEC = 0.18;
-export const FIREFLY_PEAK_CHARTREUSE = 0xe8f078;
+const FIREFLY_PEAK_CHARTREUSE = 0xe8f078;
 const FIREFLY_WARM_GOLD = 0xf4cf76;
 const FIREFLY_SUMI_CORE = 0x10161b;
 
@@ -58,6 +68,9 @@ export class FireflySystem {
   private fireflyTrailTimer = 0;
   private readonly shrineFireflyCharge = new Map<string, number>();
   private lastShrineAnchors: readonly FireflyAnchor[] = [];
+  private bellNudgeTimer = 0;
+  private bellNudgeX = 0;
+  private bellNudgeZ = 0;
 
   constructor(
     private readonly glowTex: Texture,
@@ -164,6 +177,16 @@ export class FireflySystem {
         }
       }
     }
+  }
+
+  /**
+   * Water Bell call-and-response: for ~3s, nearby fireflies brighten and drift
+   * coherently toward the current guidance target before resuming idle wander.
+   */
+  public triggerBellNudge(boatX: number, boatZ: number): void {
+    this.bellNudgeTimer = 3.0;
+    this.bellNudgeX = boatX;
+    this.bellNudgeZ = boatZ;
   }
 
   /** Scatters nearby world-space fireflies upward and outward when oars splash or disturb the water. */
@@ -327,12 +350,45 @@ export class FireflySystem {
     worldViewH: number,
     timeOfDay: TimeOfDay,
     weather: WeatherMode,
-    fireflyTarget: { x: number; z: number } | null | undefined,
+    guidanceTarget: SmartGuidanceTarget | null | undefined,
     fireflyAnchors: readonly FireflyAnchor[] | undefined,
     fireflyHex: number,
   ): void {
     // Deplete/refill per-shrine firefly charge pools based on boat proximity & disturbance
     this.updateShrineFireflyPools(dt, boatX, boatZ, fireflyAnchors);
+
+    // Water Bell resonance window decay
+    if (this.bellNudgeTimer > 0) {
+      this.bellNudgeTimer = Math.max(0, this.bellNudgeTimer - dt);
+    }
+    const bellActive =
+      this.bellNudgeTimer > 0 && guidanceTarget !== null && guidanceTarget !== undefined;
+
+    // Passive smart drift: 1–3 ordinary fireflies nearest the boat→target corridor
+    // gently bias their wander toward the prioritized objective (never orbiting the bow).
+    let guidedIdx: ReadonlySet<number> | null = null;
+    if (guidanceTarget) {
+      const tdx = toroidalDeltaX(boatX, guidanceTarget.x);
+      const tdz = toroidalDeltaZ(boatZ, guidanceTarget.z);
+      const tdist = Math.hypot(tdx, tdz);
+      if (tdist > 60) {
+        const dirX = tdx / tdist;
+        const dirZ = tdz / tdist;
+        const candidates: { idx: number; score: number }[] = [];
+        for (let i = 0; i < this.fireflies.length; i++) {
+          const ff = this.fireflies[i];
+          const fdx = toroidalDeltaX(boatX, ff.x);
+          const fdz = toroidalDeltaZ(boatZ, ff.z);
+          const d = Math.hypot(fdx, fdz);
+          if (d > 520) continue;
+          const along = fdx * dirX + fdz * dirZ;
+          if (along < -40) continue;
+          candidates.push({ idx: i, score: d - along * 0.5 });
+        }
+        candidates.sort((a, b) => a.score - b.score);
+        guidedIdx = new Set(candidates.slice(0, 3).map((c) => c.idx));
+      }
+    }
 
     // World-space autonomous fireflies: anchored to shrines, reeds, willows & banks (zero camera lock)
     const targetFireflyAlpha =
@@ -494,15 +550,26 @@ export class FireflySystem {
         }
       }
 
-      // Subtle world-space curiosity toward fireflyTarget when already nearby (never camera-locked)
-      if (fireflyTarget) {
-        const tdx = toroidalDeltaX(ff.x, fireflyTarget.x);
-        const tdz = toroidalDeltaZ(ff.z, fireflyTarget.z);
-        const tdist = Math.hypot(tdx, tdz);
-        if (tdist > 36 && tdist < 320) {
-          const tWeight = (1 - tdist / 320) * 9;
-          ax += (tdx / tdist) * tWeight;
-          az += (tdz / tdist) * tWeight;
+      // Smart sparse guidance: subtle drift toward the prioritized objective,
+      // amplified during the Water Bell call-and-response window near the boat.
+      if (guidedIdx?.has(idx) && guidanceTarget) {
+        const gdx = toroidalDeltaX(ff.x, guidanceTarget.x);
+        const gdz = toroidalDeltaZ(ff.z, guidanceTarget.z);
+        const gdist = Math.hypot(gdx, gdz);
+        if (gdist > 24) {
+          const nX = gdx / gdist;
+          const nZ = gdz / gdist;
+          const bdx = toroidalDeltaX(this.bellNudgeX, ff.x);
+          const bdz = toroidalDeltaZ(this.bellNudgeZ, ff.z);
+          const nearBoat = Math.hypot(bdx, bdz) <= 480;
+          const nudge = bellActive && nearBoat;
+          const accel = nudge ? 90 : 30 + 26 * guidanceTarget.passiveStrength;
+          ax += nX * accel;
+          az += nZ * accel;
+          if (nudge && ff.flashState === 'rest' && Math.random() < dt * 2.4) {
+            ff.flashState = 'rise';
+            ff.flashAge = 0;
+          }
         }
       }
 

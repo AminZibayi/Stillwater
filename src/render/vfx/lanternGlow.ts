@@ -1,28 +1,8 @@
-import { toroidalDeltaX, toroidalDeltaZ } from '@/content/biomes';
 import { ISO_SQUASH, worldToIso } from '@/content/palettes';
 import { clamp } from '@/core/math';
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import type { EddySystem } from './eddies';
-import { FIREFLY_PEAK_CHARTREUSE } from './fireflies';
 import type { RippleSystem, SoftWaterRingOptions } from './ripples';
-
-interface AwakeningMote {
-  sprite: Sprite;
-  startX: number;
-  startZ: number;
-  ctrlX: number;
-  ctrlZ: number;
-  targetX: number;
-  targetZ: number;
-  delay: number;
-  age: number;
-  duration: number;
-  baseScale: number;
-  swayAmp: number;
-  swayPhase: number;
-  peakHeight: number;
-  tint: number;
-}
 
 interface ConvergenceMote {
   sprite: Sprite;
@@ -74,7 +54,6 @@ interface ScreenJournalMote {
 
 interface LanternGlowDeps {
   glowTex: Texture;
-  awakeningLayer: Container;
   convergenceLayer: Container;
   screenMoteLayer: Container;
   waterStampLayer: Container;
@@ -84,7 +63,6 @@ interface LanternGlowDeps {
 
 /** Luminous ritual ribbons, chime pulses, convergence bursts, journal motes and the water headphone cue. */
 export class LanternGlowSystem {
-  private readonly awakeningMotes: AwakeningMote[] = [];
   private readonly convergenceMotes: ConvergenceMote[] = [];
   private readonly screenMotes: ScreenJournalMote[] = [];
   private waterHeadphoneCue: WaterHeadphoneCue | null = null;
@@ -94,127 +72,6 @@ export class LanternGlowSystem {
   public spawnChimePulse(wx: number, wz: number, colorHex: number): void {
     this.deps.ripples.spawnRipple(wx, wz, 160, 2.7, 1.7, 0.78, colorHex);
     this.deps.ripples.spawnRipple(wx, wz, 102, 2.1, 1.15, 0.55, colorHex);
-  }
-
-  /**
-   * Spawns 1–2 gentle golden drifting motes + a soft guiding water ripple
-   * drifting from the boat toward Lantern Cove's first unlit Shrine.
-   */
-  public spawnOpeningPullMote(fromX: number, fromZ: number, toX: number, toZ: number): void {
-    const dx = toroidalDeltaX(fromX, toX);
-    const dz = toroidalDeltaZ(fromZ, toZ);
-    const dist = Math.hypot(dx, dz);
-    const dirX = dist > 0.001 ? dx / dist : 1;
-    const dirZ = dist > 0.001 ? dz / dist : 0;
-    const perpX = -dirZ;
-    const perpZ = dirX;
-    const travelDist = clamp(dist * 0.58, 120, 360);
-    const endX = fromX + dirX * travelDist;
-    const endZ = fromZ + dirZ * travelDist;
-
-    this.deps.ripples.spawnSoftWaterRing(fromX + dirX * 26, fromZ + dirZ * 26, {
-      startRadius: 10,
-      endRadius: 58,
-      duration: 2.3,
-      maxAlpha: 0.36,
-      color: 0xf4d88c,
-      width: 1.15,
-    });
-
-    const bowSign = Math.random() < 0.5 ? 1 : -1;
-    const moteCount = 2;
-    for (let i = 0; i < moteCount; i++) {
-      const sprite = new Sprite(this.deps.glowTex);
-      sprite.anchor.set(0.5);
-      sprite.blendMode = 'screen';
-      const tint = i === 0 ? 0xf8e29c : FIREFLY_PEAK_CHARTREUSE;
-      sprite.tint = tint;
-      sprite.alpha = 0;
-      this.deps.awakeningLayer.addChild(sprite);
-
-      const bow = (24 + i * 16) * (i === 0 ? bowSign : -bowSign * 0.65);
-      this.awakeningMotes.push({
-        sprite,
-        startX: fromX + dirX * (10 + i * 8) + perpX * (i === 0 ? -5 : 7),
-        startZ: fromZ + dirZ * (10 + i * 8) + perpZ * (i === 0 ? -4 : 6),
-        ctrlX: fromX + dirX * travelDist * 0.52 + perpX * bow,
-        ctrlZ: fromZ + dirZ * travelDist * 0.52 + perpZ * bow,
-        targetX: endX + perpX * (i === 0 ? 0 : bow * 0.35),
-        targetZ: endZ + perpZ * (i === 0 ? 0 : bow * 0.35),
-        delay: i * 0.24,
-        age: 0,
-        duration: 3.4 + i * 0.45,
-        baseScale: i === 0 ? 0.56 : 0.4,
-        swayAmp: 9 + i * 5,
-        swayPhase: i * 1.45,
-        peakHeight: 24 - i * 4,
-        tint,
-      });
-    }
-  }
-
-  /**
-   * Spawns a luminous curved ribbon of 20 golden fireflies & water motes flowing
-   * gracefully toward the nearest darkened neighboring Water over ~5.0 seconds.
-   */
-  public spawnAwakeningThread(
-    fromX: number,
-    fromZ: number,
-    targetX: number,
-    targetZ: number,
-  ): void {
-    const dx = toroidalDeltaX(fromX, targetX);
-    const dz = toroidalDeltaZ(fromZ, targetZ);
-    const dist = Math.hypot(dx, dz);
-    const cappedDist = Math.min(Math.max(dist, 160), 1180);
-    const dirX = dist > 0.001 ? dx / dist : 1;
-    const dirZ = dist > 0.001 ? dz / dist : 0;
-    const perpX = -dirZ;
-    const perpZ = dirX;
-    const endX = fromX + dirX * cappedDist;
-    const endZ = fromZ + dirZ * cappedDist;
-    const bow = Math.min(220, cappedDist * 0.24) * (Math.random() < 0.5 ? 1 : -1);
-    const ctrlX = fromX + dirX * cappedDist * 0.48 + perpX * bow;
-    const ctrlZ = fromZ + dirZ * cappedDist * 0.48 + perpZ * bow;
-
-    this.deps.ripples.spawnSoftWaterRing(fromX, fromZ, {
-      startRadius: 16,
-      endRadius: 118,
-      duration: 2.2,
-      maxAlpha: 0.46,
-      color: 0xf6d992,
-      width: 1.5,
-    });
-
-    const moteCount = 20;
-    for (let i = 0; i < moteCount; i++) {
-      const sprite = new Sprite(this.deps.glowTex);
-      sprite.anchor.set(0.5);
-      sprite.blendMode = 'screen';
-      const tint = i === 0 ? 0xfff5d4 : i % 3 === 0 ? 0xf6d992 : i % 3 === 1 ? 0xeec46c : 0xe4eef4;
-      sprite.tint = tint;
-      sprite.alpha = 0;
-      this.deps.awakeningLayer.addChild(sprite);
-
-      const jitter = (Math.random() - 0.5) * 18;
-      this.awakeningMotes.push({
-        sprite,
-        startX: fromX + (Math.random() - 0.5) * 20,
-        startZ: fromZ + (Math.random() - 0.5) * 14,
-        ctrlX: ctrlX + perpX * jitter * 2.2,
-        ctrlZ: ctrlZ + perpZ * jitter * 1.6,
-        targetX: endX + perpX * jitter * 1.4,
-        targetZ: endZ + perpZ * jitter,
-        delay: i * 0.082,
-        age: 0,
-        duration: 3.35 + (i % 5) * 0.08,
-        baseScale: i === 0 ? 0.85 : 0.42 + (i % 4) * 0.08,
-        swayAmp: 12 + (i % 3) * 8,
-        swayPhase: i * 0.92,
-        peakHeight: 28 + (i % 5) * 8,
-        tint,
-      });
-    }
   }
 
   /**
@@ -577,39 +434,6 @@ export class LanternGlowSystem {
     cue.labelText.alpha = 0.78 * envelope * shimmer;
   }
 
-  public updateAwakeningMotes(dt: number, nowSec: number): void {
-    for (let i = this.awakeningMotes.length - 1; i >= 0; i--) {
-      const am = this.awakeningMotes[i];
-      if (am.delay > 0) {
-        am.delay -= dt;
-        continue;
-      }
-      am.age += dt;
-      const t = clamp(am.age / am.duration, 0, 1);
-      const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-      const u = 1 - eased;
-      const sway = Math.sin(t * Math.PI * 2.5 + am.swayPhase) * am.swayAmp * Math.sin(t * Math.PI);
-      const wx = u * u * am.startX + 2 * u * eased * am.ctrlX + eased * eased * am.targetX + sway;
-      const wz = u * u * am.startZ + 2 * u * eased * am.ctrlZ + eased * eased * am.targetZ;
-      const height =
-        8 + Math.sin(t * Math.PI) * am.peakHeight + Math.sin(nowSec * 3.1 + am.swayPhase) * 4;
-      const fadeIn = clamp(t * 5.0, 0, 1);
-      const fadeOut = clamp((1 - t) * 3.0, 0, 1);
-      const twinkle = 0.78 + 0.22 * Math.sin(nowSec * 6.0 + am.swayPhase);
-      const sc = am.baseScale * (0.85 + Math.sin(t * Math.PI) * 0.35);
-      const iso = worldToIso(wx, wz);
-      am.sprite.position.set(iso.x, iso.y - height);
-      am.sprite.scale.set(sc, sc);
-      am.sprite.alpha = Math.min(fadeIn, fadeOut) * twinkle * 0.92;
-
-      if (t >= 1) {
-        this.deps.awakeningLayer.removeChild(am.sprite);
-        am.sprite.destroy();
-        this.awakeningMotes.splice(i, 1);
-      }
-    }
-  }
-
   public updateConvergenceMotes(dt: number, nowSec: number): void {
     for (let i = this.convergenceMotes.length - 1; i >= 0; i--) {
       const cm = this.convergenceMotes[i];
@@ -677,14 +501,6 @@ export class LanternGlowSystem {
     if (this.waterHeadphoneCue) {
       this.waterHeadphoneCue.wx += shiftX;
       this.waterHeadphoneCue.wz += shiftZ;
-    }
-    for (const am of this.awakeningMotes) {
-      am.startX += shiftX;
-      am.startZ += shiftZ;
-      am.ctrlX += shiftX;
-      am.ctrlZ += shiftZ;
-      am.targetX += shiftX;
-      am.targetZ += shiftZ;
     }
     for (const cm of this.convergenceMotes) {
       cm.x += shiftX;

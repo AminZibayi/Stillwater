@@ -1,5 +1,5 @@
 import type { PondAudioEngine } from '@/audio';
-import { getBiomeAtWorld, getChunkPierWorldPos } from '@/content/biomes';
+import { getBiomeAtWorld } from '@/content/biomes';
 import { DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
 import { rgbToHex } from '@/content/palettes';
 import { m } from '@/platform/i18n';
@@ -80,20 +80,9 @@ export function handleSimEvent(
       audio.playChime(event.x, event.z, event.pitchIdx);
       hud.updateSanctuaries(world.litSanctuaries.size);
       addUnique(save.litSanctuaries, event.lanternId);
-      if (
-        (event.lanternId === 'lan:0,0' || save.litSanctuaries.length === 1) &&
-        !save.tools.wishLanterns
-      ) {
-        const boathousePos = getChunkPierWorldPos(0, 0);
-        vfx.spawnAwakeningThread(event.x, event.z, boathousePos.x, boathousePos.z);
-      }
       const lanBiome = getBiomeAtWorld(event.x, event.z).id;
       if (world.getWaterAwakeningRatio(lanBiome) >= 1 && addUnique(save.awakenedWaters, lanBiome)) {
         audio.playChordSwell(event.x, event.z);
-        const nextDark = world.getNearestDarkenedWaterCenter(event.x, event.z, save.awakenedWaters);
-        if (nextDark) {
-          vfx.spawnAwakeningThread(event.x, event.z, nextDark.x, nextDark.z);
-        }
         if (save.awakenedWaters.length >= 2) {
           mission.unlockTool('fixedWeatherVanes', m.unlock_weather_vane());
         }
