@@ -290,19 +290,19 @@ export class RenderSystem {
     }
 
     // Smart sparse environmental guidance: one prioritized objective that ordinary
-    // fireflies (and later daytime petals) gently bias toward — never an escort swarm.
-    const guidanceTarget = lens.fireflyAmbientActive
-      ? resolveSmartGuidanceTarget({
-          save,
-          boatX: boat.x,
-          boatZ: boat.z,
-          firstShrine: sim.firstShrine,
-          boathouse: getChunkPierWorldPos(0, 0),
-          unlitShrines: collectUnlitShrineCandidates(sim.world.sim),
-          bottleTargets: sim.bottlePlacementMap,
-          outpostPiers: collectOutpostPierCandidates(sim.world.sim),
-        })
-      : null;
+    // fireflies (dusk/midnight) and daytime petals/glints (dawn/jade) gently bias
+    // toward — never an escort swarm. Resolved every frame so it stays ready across
+    // Hour transitions; each layer applies its own daylight crossfade.
+    const guidanceTarget = resolveSmartGuidanceTarget({
+      save,
+      boatX: boat.x,
+      boatZ: boat.z,
+      firstShrine: sim.firstShrine,
+      boathouse: getChunkPierWorldPos(0, 0),
+      unlitShrines: collectUnlitShrineCandidates(sim.world.sim),
+      bottleTargets: sim.bottlePlacementMap,
+      outpostPiers: collectOutpostPierCandidates(sim.world.sim),
+    });
     const fireflyAnchors = world.getFireflyAnchors(boat.x, boat.z);
     const speed = Math.hypot(boat.vx, boat.vz);
     const mag = input.steering.mag;

@@ -4,12 +4,14 @@ import {
   type PondPalette,
   type TimeOfDay,
   type WeatherMode,
+  getDaylightFactor,
   rgbToHex,
   worldToIso,
 } from '@/content/palettes';
 import { clamp } from '@/core/math';
 import { createRadialGlowTexture } from '@/render/textures';
 import { SILENT_OAR_SILVER, lerpHexColor } from '@/render/vfx/color';
+import { DaytimePetalsLayer } from '@/render/vfx/daytimePetals';
 import { EddySystem } from '@/render/vfx/eddies';
 import {
   type FireflyAnchor,
@@ -54,6 +56,7 @@ export class PondVfx {
 
   private readonly ripples = new RippleSystem();
   private readonly eddies = new EddySystem();
+  private readonly daytimePetals = new DaytimePetalsLayer();
   private readonly wakeSystem = new WakeSystem();
   private readonly stamps: StampReflectionSystem;
   private readonly fireflies: FireflySystem;
@@ -238,6 +241,7 @@ export class PondVfx {
   /** Water Bell call-and-response: nearby sparse guides brighten and drift toward the guidance target. */
   public triggerGuidanceBellNudge(boatX: number, boatZ: number): void {
     this.fireflies.triggerBellNudge(boatX, boatZ);
+    this.daytimePetals.triggerBellNudge(boatX, boatZ);
   }
 
   public spawnConvergenceWave(wx: number, wz: number): void {
@@ -271,6 +275,7 @@ export class PondVfx {
     this.eddies.shiftOrigin(shiftX, shiftZ);
     this.weather.shiftOrigin(shiftX, shiftZ);
     this.fireflies.shiftOrigin(shiftX, shiftZ);
+    this.daytimePetals.shiftOrigin(shiftX, shiftZ);
   }
 
   public updateAndRender(
@@ -383,6 +388,21 @@ export class PondVfx {
       guidanceTarget,
       fireflyAnchors,
       fireflyHex,
+    );
+
+    // 8.2 Daytime guidance: sparse wind-borne petals & sunlit surface glints (dawn/jade)
+    this.daytimePetals.updateAndRender(
+      dt,
+      nowSec,
+      boatX,
+      boatZ,
+      camX,
+      camZ,
+      worldViewW,
+      worldViewH,
+      getDaylightFactor(timeOfDay),
+      guidanceTarget,
+      og,
     );
 
     // 8.5 Stamp 10 convergence burst & screen-space journal mote ribbon
