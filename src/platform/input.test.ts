@@ -13,6 +13,7 @@ import {
   computeWheelZoom,
   getPointerHitScale,
   isButtonActivationTarget,
+  isDevPanelTarget,
   isTextInputOrSliderTarget,
   resolveMovementKey,
   resolveOverlayShortcutAction,
@@ -310,5 +311,21 @@ describe('WheelGestureArbiter', () => {
     expect(arbiter.resolve({ deltaX: 0, deltaY: 0 })).toBe('ignore');
     expect(arbiter.resolve({ deltaX: Number.NaN, deltaY: 100 })).toBe('ignore');
     expect(arbiter.resolve({ deltaX: 0, deltaY: Number.POSITIVE_INFINITY })).toBe('ignore');
+  });
+});
+
+describe('isDevPanelTarget', () => {
+  it('detects elements inside the developer panel via closest()', () => {
+    const inside = { closest: (selector: string) => (selector === '[data-dev-panel]' ? {} : null) };
+    const outside = { closest: () => null };
+    expect(isDevPanelTarget(inside)).toBe(true);
+    expect(isDevPanelTarget(outside)).toBe(false);
+  });
+
+  it('returns false for null, primitives, and targets without closest()', () => {
+    expect(isDevPanelTarget(null)).toBe(false);
+    expect(isDevPanelTarget(undefined)).toBe(false);
+    expect(isDevPanelTarget('button')).toBe(false);
+    expect(isDevPanelTarget({ tagName: 'BUTTON' })).toBe(false);
   });
 });

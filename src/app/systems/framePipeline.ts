@@ -29,6 +29,10 @@ export const FRAME_SYSTEM_ORDER: readonly FrameSystemName[] = [
   'persistence',
 ];
 
+const STEP_ONCE_DT = 1 / 60;
+const MIN_TIME_SCALE = 0.05;
+const MAX_TIME_SCALE = 4;
+
 /**
  * Orchestrates one frame in the canonical Stillwater update order:
  * input -> fixed-step simulation -> origin shift -> world/boat/VFX render -> audio
@@ -37,35 +41,76 @@ export const FRAME_SYSTEM_ORDER: readonly FrameSystemName[] = [
  */
 export class FramePipeline {
   private readonly simLoop = new FixedStepLoop();
+  private paused = false;
+  private timeScale = 1;
 
   constructor(
     private readonly systems: FramePipelineSystems,
     private readonly fixedStepEnabled = true,
   ) {}
 
+  public setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (!paused) this.simLoop.reset();
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
+  public setTimeScale(scale: number): void {
+    this.timeScale = Number.isFinite(scale)
+      ? Math.max(MIN_TIME_SCALE, Math.min(MAX_TIME_SCALE, scale))
+      : 1;
+  }
+
+  public getTimeScale(): number {
+    return this.timeScale;
+  }
+
+  /** Advances exactly one fixed 1/60s simulation step (used while paused for frame-by-frame debugging). */
+  public stepOnce(): void {
+    const fixedDt = STEP_ONCE_DT;
+    this.systems.input(fixedDt);
+    this.systems.simulation(fixedDt);
+    this.systems.originShift(fixedDt);
+    this.systems.render(fixedDt, 0);
+    this.systems.audio(fixedDt);
+    this.systems.hud(fixedDt);
+    this.systems.persistence(fixedDt);
+  }
+
   public tick(rawDtSec: number): { steps: number; alpha: number } {
     const dt = Number.isFinite(rawDtSec) && rawDtSec > 0 ? Math.min(rawDtSec, MAX_FRAME_DT_SEC) : 0;
 
-    if (!this.fixedStepEnabled) {
-      this.systems.input(dt);
-      this.systems.simulation(dt);
-      this.systems.originShift(dt);
-      this.systems.render(dt, 1);
-      this.systems.audio(dt);
-      this.systems.hud(dt);
-      this.systems.persistence(dt);
-      return { steps: dt > 0 ? 1 : 0, alpha: 0 };
+    if (this.paused) {
+      this.systems.render(0, 0);
+      return { steps: 0, alpha: 0 };
     }
 
-    this.systems.input(dt);
-    const res = this.simLoop.advance(dt, (stepDt) => {
+    const scaledDt = dt * this.timeScale;
+
+    if (!this.fixedStepEnabled) {
+      this.systems.input(scaledDt);
+      this.systems.simulation(scaledDt);
+      this.systems.originShift(scaledDt);
+      this.systems.render(scaledDt, 1);
+      this.systems.audio(scaledDt);
+      this.systems.hud(scaledDt);
+      this.systems.persistence(scaledDt);
+      return { steps: scaledDt > 0 ? 1 : 0, alpha: 0 };
+    }
+
+    this.systems.input(scaledDt);
+    const res = this.simLoop.advance(scaledDt, (stepDt) => {
       this.systems.simulation(stepDt);
     });
-    this.systems.originShift(dt);
-    this.systems.render(dt, res.alpha);
-    this.systems.audio(dt);
-    this.systems.hud(dt);
-    this.systems.persistence(dt);
+    this.systems.originShift(scaledDt);
+    this.systems.render(scaledDt, res.alpha);
+    this.systems.audio(scaledDt);
+    this.systems.hud(scaledDt);
+    this.systems.persistence(scaledDt);
     return res;
   }
 

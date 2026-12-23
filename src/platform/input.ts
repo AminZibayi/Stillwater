@@ -225,6 +225,13 @@ export function isButtonActivationTarget(target: unknown): boolean {
   return Boolean(el.closest?.(BUTTON_OR_LINK_SELECTOR));
 }
 
+/** Returns true when an event target lives inside the developer control panel. */
+export function isDevPanelTarget(target: unknown): boolean {
+  const el = asTargetLike(target);
+  if (!el) return false;
+  return typeof el.closest === 'function' && Boolean(el.closest('[data-dev-panel]'));
+}
+
 /**
  * Resolves a KeyboardEvent to a canonical movement key using physical `code` first
  * (layout- and IME-independent) and falling back to `key` when `code` is missing.

@@ -8,6 +8,7 @@ import {
   computeWheelZoom,
   getPointerHitScale,
   isButtonActivationTarget,
+  isDevPanelTarget,
   isTextInputOrSliderTarget,
   resolveOverlayShortcutAction,
   resolveOverlayWheelAction,
@@ -100,6 +101,7 @@ export class InputSystem {
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
     const { input, mission, sim, ui, services, persistence } = this;
+    if (isDevPanelTarget(e.target)) return;
     if (ui.splashActive) return;
     if (
       e.code === 'Space' &&
@@ -199,6 +201,7 @@ export class InputSystem {
 
   private readonly handleWheel = (e: WheelEvent): void => {
     const { ui, camera } = this;
+    if (isDevPanelTarget(e.target)) return;
     // Hold the camera while the splash curtain is up
     if (ui.splashActive) return;
     if (ui.hud.isOverlayOpen()) {
@@ -245,6 +248,7 @@ export class InputSystem {
 
   private readonly handleCanvasPointerDown = (e: PointerEvent): void => {
     const { input, sim, ui, services, render } = this;
+    if (isDevPanelTarget(e.target)) return;
     // Hold the audio unlock while the splash curtain is up
     if (ui.splashActive) return;
     this.audio.ensureUnlocked();

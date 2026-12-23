@@ -12,6 +12,9 @@ export class CameraSystem {
   private unwrappedCamZ = 0;
   private camZoom = DEFAULT_CAMERA_ZOOM;
   private targetZoomValue = DEFAULT_CAMERA_ZOOM;
+  /** Developer tuning multipliers applied to follow rigidity and velocity look-ahead. */
+  public followStiffnessMul = 1;
+  public lookAheadMul = 1;
 
   constructor(
     private readonly render: RenderSlice,
@@ -83,8 +86,17 @@ export class CameraSystem {
     }
     const targetX = pose?.x ?? boat.x;
     const targetZ = pose?.z ?? boat.z;
-    const nextCamX = lerp(this.camX, targetX + boat.vx * 0.35, Math.min(1, dt * 3.8));
-    const nextCamZ = lerp(this.camZ, targetZ + boat.vz * 0.35, Math.min(1, dt * 3.8));
+    const stiffness = Math.max(0, dt * 3.8 * this.followStiffnessMul);
+    const nextCamX = lerp(
+      this.camX,
+      targetX + boat.vx * 0.35 * this.lookAheadMul,
+      Math.min(1, stiffness),
+    );
+    const nextCamZ = lerp(
+      this.camZ,
+      targetZ + boat.vz * 0.35 * this.lookAheadMul,
+      Math.min(1, stiffness),
+    );
     this.unwrappedCamX += nextCamX - this.camX;
     this.unwrappedCamZ += nextCamZ - this.camZ;
     this.camX = nextCamX;
@@ -119,11 +131,29 @@ export class CameraSystem {
     };
   }
 
-  /** DEV-only immediate zoom setter matching the legacy debug bridge. */
-  public setDebugZoom(zoom: number): number {
-    this.targetZoomValue = clampCameraZoom(zoom);
-    this.camZoom = this.targetZoomValue;
-    this.ui.hud.showZoomWhisper(this.targetZoomValue);
+  /** Immediately snaps camera position without lerp lag (used by dev teleport). */
+  public snapTo(x: number, z: number): void {
+    const { app, worldRoot } = this.render;
+    this.unwrappedCamX += x - this.camX;
+    this.unwrappedCamZ += z - this.camZ;
+    this.camX = x;
+    this.camZ = z;
+    const camIso = worldToIso(this.camX, this.camZ);
+    worldRoot.scale.set(this.camZoom, this.camZoom);
+    worldRoot.position.set(
+      Math.round(app.screen.width * 0.5 - camIso.x * this.camZoom),
+      Math.round(app.screen.height * 0.5 - camIso.y * this.camZoom),
+    );
+  }
+
+  /** DEV-only immediate zoom setter; `bypassPlayerBounds` allows the wider dev range (35%–300%). */
+  public setDebugZoom(zoom: number, bypassPlayerBounds = false): number {
+    const next = bypassPlayerBounds
+      ? Math.max(0.35, Math.min(3.0, Number.isFinite(zoom) ? zoom : DEFAULT_CAMERA_ZOOM))
+      : clampCameraZoom(zoom);
+    this.targetZoomValue = next;
+    this.camZoom = next;
+    this.ui.hud.showZoomWhisper(this.camZoom);
     return this.camZoom;
   }
 }
