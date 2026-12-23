@@ -87,6 +87,7 @@ export function createHudState(): HudState {
       waterBell: false,
       wishLanterns: false,
       journalCompass: false,
+      compass: false,
       fixedSundials: false,
       fixedWeatherVanes: false,
       portableClock: false,

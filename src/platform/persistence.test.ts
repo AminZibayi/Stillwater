@@ -63,11 +63,19 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
       waterBell: false,
       wishLanterns: false,
       journalCompass: false,
+      compass: false,
       fixedSundials: false,
       fixedWeatherVanes: false,
       portableClock: false,
       portableWeatherGlass: false,
     });
+    expect(save.unlockedJournalTabs).toEqual({
+      notes: false,
+      postcards: false,
+      arts: false,
+      chart: false,
+    });
+    expect(save.onboardingReleased).toBe(false);
     expect(save.carriedWishLanterns).toBe(0);
     expect(save.awakenedWaters).toEqual([]);
     expect(save.bloomedLotusAltars).toEqual([]);
@@ -88,6 +96,64 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     // Mutating one instance must not affect subsequent defaults.
     save.unlockedCostumes.push('rain_cloak');
     expect(createDefaultSave().unlockedCostumes).toEqual(['classic_rower']);
+  });
+
+  it('migrates legacy v1 saves by inferring Journal tabs, Compass, and onboarding release', () => {
+    const storage = createMockStorage({
+      [SAVE_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        timestamp: 7,
+        litSanctuaries: ['lan:0,0'],
+        discoveredBiomes: ['lantern_cove', 'whispering_reeds'],
+        bottlesFound: ['bottle_01_flute'],
+        journalSightings: ['azure_dragonfly'],
+        completedRituals: ['still_water'],
+        tools: {
+          waterBell: false,
+          wishLanterns: false,
+          journalCompass: true,
+          fixedSundials: false,
+          fixedWeatherVanes: false,
+          portableClock: false,
+          portableWeatherGlass: false,
+        },
+      }),
+    });
+    const save = loadSave(storage);
+
+    expect(save.unlockedJournalTabs).toEqual({
+      chart: true,
+      postcards: true,
+      notes: true,
+      arts: true,
+    });
+    expect(save.tools.compass).toBe(true);
+    // No fixed sundials and no completed bottles yet: onboarding has not released.
+    expect(save.onboardingReleased).toBe(false);
+  });
+
+  it('marks onboarding released for legacy saves with sundials or completed bottles', () => {
+    const storage = createMockStorage({
+      [SAVE_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        bottlesFound: ['bottle_01_flute'],
+        bottlesCompleted: ['bottle_01_flute'],
+        tools: {
+          waterBell: false,
+          wishLanterns: false,
+          journalCompass: false,
+          fixedSundials: false,
+          fixedWeatherVanes: false,
+          portableClock: false,
+          portableWeatherGlass: false,
+        },
+      }),
+    });
+    const save = loadSave(storage);
+
+    expect(save.onboardingReleased).toBe(true);
+    expect(save.tools.compass).toBe(true);
+    expect(save.unlockedJournalTabs.postcards).toBe(true);
   });
 
   it('round-trips full save state through mock Storage and updates timestamp', () => {
@@ -117,6 +183,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
         waterBell: true,
         wishLanterns: true,
         journalCompass: true,
+        compass: true,
         fixedSundials: true,
         fixedWeatherVanes: false,
         portableClock: true,
@@ -265,6 +332,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
       waterBell: true,
       wishLanterns: true,
       journalCompass: true,
+      compass: true,
       fixedSundials: true,
       fixedWeatherVanes: true,
       portableClock: true,

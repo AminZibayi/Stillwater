@@ -3,11 +3,23 @@ export type CraftType = 'skiff' | 'quiet_launch';
 export interface UnlockedTools {
   waterBell: boolean;
   wishLanterns: boolean;
+  /** True once the Field Journal has at least one unlocked section. */
   journalCompass: boolean;
+  /** True once the nautical Compass unlocks (paired with the first Drift Bottle). */
+  compass: boolean;
   fixedSundials: boolean;
   fixedWeatherVanes: boolean;
   portableClock: boolean;
   portableWeatherGlass: boolean;
+}
+
+export type JournalTabId = 'notes' | 'postcards' | 'arts' | 'chart';
+
+export interface UnlockedJournalTabs {
+  notes: boolean;
+  postcards: boolean;
+  arts: boolean;
+  chart: boolean;
 }
 
 export interface StillwaterStats {
@@ -55,6 +67,9 @@ export interface StillwaterSaveV1 {
   unlockedChimes: string[];
   equippedChime: string;
   tools: UnlockedTools;
+  unlockedJournalTabs: UnlockedJournalTabs;
+  /** Set true once the player turns the Hour at their first Outpost Pier Sundial. */
+  onboardingReleased: boolean;
   carriedWishLanterns: number;
   awakenedWaters: (
     | 'whispering_reeds'
