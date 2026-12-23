@@ -1,0 +1,365 @@
+[data-dev-panel] {
+  position: fixed;
+  top: 12px;
+  z-index: 9999;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #e2e8f0;
+  user-select: none;
+  text-align: left;
+}
+
+[data-dev-panel],
+[data-dev-panel] * {
+  box-sizing: border-box;
+}
+
+[data-dev-panel] [hidden] {
+  display: none !important;
+}
+
+[data-dev-panel].is-right {
+  right: 12px;
+}
+
+[data-dev-panel].is-left {
+  left: 12px;
+}
+
+[data-dev-panel] input,
+[data-dev-panel] textarea,
+[data-dev-panel] select {
+  user-select: text;
+}
+
+.dev-panel-pill {
+  background: rgba(15, 23, 30, 0.86);
+  color: #f59e0b;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.dev-panel-drawer {
+  width: 340px;
+  max-height: calc(100vh - 24px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(15, 23, 30, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+}
+
+.dev-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  flex: 0 0 auto;
+}
+
+.dev-panel-title {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f8fafc;
+}
+
+.dev-panel-status {
+  margin-right: auto;
+  font-size: 11px;
+  color: #4ade80;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-icon-btn {
+  background: transparent;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+  border-radius: 4px;
+  width: 24px;
+  height: 22px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.dev-icon-btn:hover {
+  color: #f8fafc;
+  border-color: rgba(148, 163, 184, 0.5);
+}
+
+.dev-panel-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  flex: 0 0 auto;
+}
+
+.dev-tab-btn {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: #94a3b8;
+  padding: 7px 4px;
+  cursor: pointer;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.dev-tab-btn:hover {
+  color: #e2e8f0;
+}
+
+.dev-tab-btn.is-active {
+  color: #f59e0b;
+  border-bottom-color: #f59e0b;
+}
+
+.dev-panel-body {
+  padding: 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dev-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dev-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.dev-section-title {
+  margin: 0;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.dev-mini-btn {
+  background: transparent;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #f59e0b;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 10px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.dev-mini-btn:hover {
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.dev-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dev-subtitle {
+  margin-top: 4px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.dev-substatus {
+  font-size: 11px;
+  color: #94a3b8;
+  word-break: break-word;
+}
+
+.dev-pill-btn {
+  background: rgba(30, 41, 59, 0.9);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 5px;
+  padding: 4px 8px;
+  cursor: pointer;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.dev-pill-btn:hover {
+  border-color: rgba(148, 163, 184, 0.5);
+}
+
+.dev-pill-btn.is-active {
+  background: #f59e0b;
+  color: #0f172a;
+  border-color: #f59e0b;
+  font-weight: 700;
+}
+
+.dev-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  cursor: pointer;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.dev-check-row input[type="checkbox"] {
+  accent-color: #f59e0b;
+  margin: 0;
+}
+
+.dev-select {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f8fafc;
+  border-radius: 5px;
+  padding: 4px 6px;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.dev-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.dev-slider-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.dev-slider-row input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: #f59e0b;
+}
+
+.dev-input {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f8fafc;
+  border-radius: 5px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.dev-input:focus,
+.dev-textarea:focus,
+.dev-select:focus {
+  outline: 1px solid rgba(245, 158, 11, 0.65);
+  outline-offset: 0;
+}
+
+.dev-input-coord {
+  width: 68px;
+  margin-bottom: 0;
+}
+
+.dev-teleport-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.dev-list-heading {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #64748b;
+  margin-top: 4px;
+}
+
+.dev-list-item {
+  text-align: left;
+  background: rgba(30, 41, 59, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+  border-radius: 5px;
+  padding: 5px 8px;
+  cursor: pointer;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.dev-list-item:hover {
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fef3c7;
+}
+
+.dev-empty {
+  font-size: 11px;
+  color: #64748b;
+  padding: 6px 0;
+}
+
+.dev-telemetry-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  font-size: 11px;
+}
+
+.dev-telemetry-key {
+  color: #94a3b8;
+}
+
+.dev-telemetry-val {
+  color: #4ade80;
+  text-align: right;
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
+}
+
+.dev-textarea {
+  width: 100%;
+  resize: vertical;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+  border-radius: 5px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.dev-toast {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  color: #fbbf24;
+  font-size: 11px;
+  background: rgba(15, 23, 30, 0.9);
+}
+
+.dev-toast:empty {
+  display: none;
+}
