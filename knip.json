@@ -1,4 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["scripts/check-message-keys.mjs", "scripts/serve-dist.mjs", "scripts/subpath-smoke.mjs"]
+  "entry": [
+    "scripts/check-message-keys.mjs",
+    "scripts/serve-dist.mjs",
+    "scripts/subpath-smoke.mjs",
+    "scripts/verify-paraglide-output.mjs"
+  ],
+  "ignoreDependencies": ["@inlang/plugin-m-function-matcher", "@inlang/plugin-message-format"]
 }
