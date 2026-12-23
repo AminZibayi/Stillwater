@@ -20,7 +20,7 @@
     "build": "pnpm i18n:compile && tsc --noEmit && vite build",
     "preview": "vite preview",
     "i18n:check": "node scripts/check-message-keys.mjs",
-    "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./generated/paraglide --strategy localStorage baseLocale --emit-ts-declarations",
+    "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./generated/paraglide --strategy localStorage baseLocale --emit-ts-declarations && node scripts/verify-paraglide-output.mjs",
     "arch:check": "depcruise src --config .dependency-cruiser.cjs",
     "deadcode": "knip",
     "smoke:subpath": "node scripts/subpath-smoke.mjs",
@@ -48,6 +48,8 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@inlang/paraglide-js": "^3.5.1",
+    "@inlang/plugin-m-function-matcher": "2.4.6",
+    "@inlang/plugin-message-format": "4.6.4",
     "@playwright/test": "^1.66.1",
     "@vitest/coverage-v8": "^3.2.7",
     "dependency-cruiser": "^18.9.1",
