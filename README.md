@@ -47,6 +47,26 @@ Optional build-time settings (see `.env.example`):
 | --- | --- |
 | `VITE_SITE_URL` | Absolute `http(s)` public origin used to build `og:image` and `twitter:image` URLs in `index.html`. When unset or invalid, social image meta tags are omitted so deployments never emit relative scraper URLs. |
 | `SOURCEMAP` | Set to `1` to emit production `.map` files. Source maps are disabled by default. |
+| `VITE_DEV_PANEL` | Set to `1` during a staging/preview build (`VITE_DEV_PANEL=1 pnpm build`) to include the Developer Control Panel outside `pnpm dev`. Omitted in default production builds so dev code is tree-shaken out of `dist/`. |
+
+## Developer Mode
+
+Stillwater includes a dev-only **Developer Control Panel** for teleporting across the 16×8 toroidal pond, tuning physics/camera/shader variables live, inspecting debug overlays, and switching time, weather, or progression state.
+
+### Activation
+
+- **Local development (`pnpm dev`)**: Available automatically (`import.meta.env.DEV === true`).
+- **Production builds (`pnpm build`)**: Stripped completely at compile time; zero dev JS/CSS ships in `dist/`.
+- **Staging/preview opt-in**: Build with `VITE_DEV_PANEL=1 pnpm build` to include the panel in a preview bundle (never enable on public production deployments).
+
+### Controls & Entrypoints
+
+- **Toggle panel**: Press `` ` `` (`Backquote`, keyboard-layout independent) or `Ctrl+Shift+D` after the splash screen.
+- **Auto-open on boot**: Append `?dev=1` to the URL (also enables toggling during the splash screen).
+- **Pointer access**: Click the collapsed `DEV | FPS` corner pill.
+- **Console / Playwright**: Call `window.__stillwater.dev.togglePanel()` (or any method on `window.__stillwater.dev`).
+
+Panel tabs cover **World** (time, weather, stillness encounters), **Teleport** (biomes, piers/sundials, weather vanes, drift bottles, click-to-teleport), **Vars** (live physics/camera/shader/audio sliders with JSON override export), **Debug** (pause, single-step `+1f`, time scale, chunk/collider/vector/current overlays, telemetry), and **State** (tool unlocks, lantern refills, sanctuary/chart toggles, save quick-slots).
 
 ## Brand & Web Metadata
 
