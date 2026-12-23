@@ -373,27 +373,31 @@ export class RenderSystem {
     camera.update(dt, boat, pose);
 
     if (this.debugOverlay) {
+      const overlayEnabled = this.debugOverlay.hasAnyEnabled();
       const activeChunks: { cx: number; cz: number; biomeId: string }[] = [];
       const colliders: DebugColliderCircle[] = [];
       const bottles: DebugRadiusCircle[] = [];
       const slips: DebugRadiusCircle[] = [];
-      for (const ch of world.chunks.values()) {
-        activeChunks.push({ cx: ch.cx, cz: ch.cz, biomeId: ch.biomeId });
-        for (const isl of ch.islands) {
-          colliders.push({ x: isl.x, z: isl.z, r: isl.r, kind: 'island' });
-        }
-        for (const col of ch.signatureProp?.colliders ?? []) {
-          colliders.push({ x: col.x, z: col.z, r: col.r, kind: 'prop' });
-        }
-        colliders.push({ x: ch.lantern.x, z: ch.lantern.z, r: ch.lantern.r, kind: 'lantern' });
-        if (ch.pier) {
-          for (const col of ch.pier.colliders) {
-            colliders.push({ x: col.x, z: col.z, r: col.r, kind: 'pier' });
+      // Skip per-frame chunk/collider collection entirely while every overlay flag is off.
+      if (overlayEnabled) {
+        for (const ch of world.chunks.values()) {
+          activeChunks.push({ cx: ch.cx, cz: ch.cz, biomeId: ch.biomeId });
+          for (const isl of ch.islands) {
+            colliders.push({ x: isl.x, z: isl.z, r: isl.r, kind: 'island' });
           }
-          slips.push({ x: ch.pier.slipX, z: ch.pier.slipZ, r: ch.pier.slipRadius });
-        }
-        if (ch.driftBottle) {
-          bottles.push({ x: ch.driftBottle.x, z: ch.driftBottle.z, r: BOTTLE_HIT_RADIUS });
+          for (const col of ch.signatureProp?.colliders ?? []) {
+            colliders.push({ x: col.x, z: col.z, r: col.r, kind: 'prop' });
+          }
+          colliders.push({ x: ch.lantern.x, z: ch.lantern.z, r: ch.lantern.r, kind: 'lantern' });
+          if (ch.pier) {
+            for (const col of ch.pier.colliders) {
+              colliders.push({ x: col.x, z: col.z, r: col.r, kind: 'pier' });
+            }
+            slips.push({ x: ch.pier.slipX, z: ch.pier.slipZ, r: ch.pier.slipRadius });
+          }
+          if (ch.driftBottle) {
+            bottles.push({ x: ch.driftBottle.x, z: ch.driftBottle.z, r: BOTTLE_HIT_RADIUS });
+          }
         }
       }
       this.debugOverlay.draw({
