@@ -989,6 +989,7 @@ export class SkyCanopyFilter extends Filter {
     timeOfDay: TimeOfDay,
     weather: WeatherMode,
     awakenedRatio = 1,
+    starAlphaMul = 1,
   ): void {
     const target = resolveSkyState(timeOfDay, weather);
     const targetMist = weather === 'mist' ? 1 : 0;
@@ -1027,7 +1028,8 @@ export class SkyCanopyFilter extends Filter {
     zc[0] = this.state.zenith[0] / 255;
     zc[1] = this.state.zenith[1] / 255;
     zc[2] = this.state.zenith[2] / 255;
-    zc[3] = this.state.starIntensity;
+    const starMul = Number.isFinite(starAlphaMul) ? Math.max(0, starAlphaMul) : 1;
+    zc[3] = Math.max(0, Math.min(1, this.state.starIntensity * starMul));
 
     const mc = u.uMidColor as Float32Array;
     mc[0] = this.state.mid[0] / 255;

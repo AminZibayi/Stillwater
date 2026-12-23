@@ -1,8 +1,15 @@
-import { hasOutpostPier } from '@/content/biomes';
+import { getBiomeCurrentAt, hasOutpostPier } from '@/content/biomes';
 
 import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
+import { type AtmosphereTuningOverrides, DEFAULT_ATMOSPHERE_TUNING } from '@/core/devTypes';
 import { addUnique } from '@/core/math';
 import { m } from '@/platform/i18n';
+import { BOTTLE_HIT_RADIUS } from '@/platform/input';
+import type {
+  DebugColliderCircle,
+  DebugOverlayLayer,
+  DebugRadiusCircle,
+} from '@/render/debug/debugOverlayLayer';
 import type { WorldFrameInput } from '@/render/world/frameInput';
 import type { CameraSystem } from './cameraSystem';
 import type { MissionSystem } from './missionSystem';
@@ -26,6 +33,8 @@ export class RenderSystem {
   private openingPullCharge = 3;
   private openingPullCooldown = 3.2;
   private openingPullRefillTimer = 0;
+  private debugOverlay?: DebugOverlayLayer;
+  private atmosphereTuning?: AtmosphereTuningOverrides;
 
   constructor(
     private readonly renderSlice: RenderSlice,
@@ -80,9 +89,19 @@ export class RenderSystem {
     );
   }
 
+  /** DEV-only hook: enables world-space debug overlay drawing and live atmosphere multipliers. */
+  public attachDevTools(
+    debugOverlay: DebugOverlayLayer,
+    atmosphereTuning: AtmosphereTuningOverrides,
+  ): void {
+    this.debugOverlay = debugOverlay;
+    this.atmosphereTuning = atmosphereTuning;
+  }
+
   /** Runs one render frame; `alpha` is the fixed-step interpolation remainder. */
   public render(dt: number, alpha: number): void {
     const { renderSlice: render, sim, services, ui, input, persistence, camera } = this;
+    const atmoTune = this.atmosphereTuning ?? DEFAULT_ATMOSPHERE_TUNING;
     const {
       app,
       save,
@@ -141,7 +160,7 @@ export class RenderSystem {
     if (skyBackdrop.height !== skyHeightPx) skyBackdrop.height = skyHeightPx;
     hud.updateVignette(
       currentTheme.atmosphere.vignetteTint,
-      currentTheme.atmosphere.vignetteStrength,
+      currentTheme.atmosphere.vignetteStrength * atmoTune.vignetteMul,
     );
 
     const biome = world.getBiomeAtBoat(boat.x, boat.z);
@@ -181,7 +200,8 @@ export class RenderSystem {
         hoverWorld: input.hoverWorld,
         wake: vfx.wake,
         palette,
-        lanternGlowMul: currentTheme.atmosphere.lanternGlowMul * lens.lanternRadiusMul,
+        lanternGlowMul:
+          currentTheme.atmosphere.lanternGlowMul * lens.lanternRadiusMul * atmoTune.lanternGlowMul,
         fishVisibilityMul: lens.fishVisibilityMul,
         fishBreachFreqMul: lens.fishBreachFreqMul,
         motorActive: boat.motorActive,
@@ -212,16 +232,30 @@ export class RenderSystem {
     boatRenderer.render(boat, palette, elapsed, lanternWarmth, pose);
 
     // Update theme-specific atmospheric details & GPU water shader (using continuous unwrapped camera)
+    // Dev tuning multipliers clone the live theme so base theme blending stays untouched.
+    const tunedAtmosphere = {
+      ...currentTheme.atmosphere,
+      mistAlpha: currentTheme.atmosphere.mistAlpha * atmoTune.mistAlphaMul,
+      starAlpha: currentTheme.atmosphere.starAlpha * atmoTune.starAlphaMul,
+      lanternGlowMul: currentTheme.atmosphere.lanternGlowMul * atmoTune.lanternGlowMul,
+    };
     atmosphere.update(
       dt,
       elapsed,
       app.screen.width,
       app.screen.height,
-      currentTheme.atmosphere,
+      tunedAtmosphere,
       palette,
       services.weather,
       services.targetTime,
     );
+    const tunedWater = {
+      ...currentTheme.water,
+      waveSpeed: currentTheme.water.waveSpeed * atmoTune.waveSpeedMul,
+      waveScale: currentTheme.water.waveScale * atmoTune.waveScaleMul,
+      causticStrength: currentTheme.water.causticStrength * atmoTune.causticMul,
+      sheenIntensity: currentTheme.water.sheenIntensity * atmoTune.sheenMul,
+    };
     const camIsoForShader = worldToIso(camera.unwrappedX, camera.unwrappedZ);
     waterFilter.update(
       elapsed,
@@ -231,7 +265,7 @@ export class RenderSystem {
       app.screen.height,
       palette.water,
       palette.patchDark,
-      currentTheme.water,
+      tunedWater,
       camera.zoom,
       palette.skyHorizon,
       waterAwakening,
@@ -247,6 +281,7 @@ export class RenderSystem {
       services.targetTime,
       services.weather,
       waterAwakening,
+      atmoTune.starAlphaMul,
     );
 
     // Diegetic opening pull motes toward Lantern Cove's first Stone Shrine before Water Bell unlocks
@@ -336,5 +371,46 @@ export class RenderSystem {
 
     // Smooth camera follow + continuous unwrapped delta tracking + smooth zoom (75%-200%)
     camera.update(dt, boat, pose);
+
+    if (this.debugOverlay) {
+      const activeChunks: { cx: number; cz: number; biomeId: string }[] = [];
+      const colliders: DebugColliderCircle[] = [];
+      const bottles: DebugRadiusCircle[] = [];
+      const slips: DebugRadiusCircle[] = [];
+      for (const ch of world.chunks.values()) {
+        activeChunks.push({ cx: ch.cx, cz: ch.cz, biomeId: ch.biomeId });
+        for (const isl of ch.islands) {
+          colliders.push({ x: isl.x, z: isl.z, r: isl.r, kind: 'island' });
+        }
+        for (const col of ch.signatureProp?.colliders ?? []) {
+          colliders.push({ x: col.x, z: col.z, r: col.r, kind: 'prop' });
+        }
+        colliders.push({ x: ch.lantern.x, z: ch.lantern.z, r: ch.lantern.r, kind: 'lantern' });
+        if (ch.pier) {
+          for (const col of ch.pier.colliders) {
+            colliders.push({ x: col.x, z: col.z, r: col.r, kind: 'pier' });
+          }
+          slips.push({ x: ch.pier.slipX, z: ch.pier.slipZ, r: ch.pier.slipRadius });
+        }
+        if (ch.driftBottle) {
+          bottles.push({ x: ch.driftBottle.x, z: ch.driftBottle.z, r: BOTTLE_HIT_RADIUS });
+        }
+      }
+      this.debugOverlay.draw({
+        boatX: pose.x,
+        boatZ: pose.z,
+        boatVx: boat.vx,
+        boatVz: boat.vz,
+        heading: pose.heading,
+        bladeX: boat.rig.worldBladeX,
+        bladeZ: boat.rig.worldBladeZ,
+        clickTarget: input.clickTarget,
+        activeChunks,
+        colliders,
+        bottles,
+        slips,
+        sampleCurrent: (wx, wz) => getBiomeCurrentAt(wx, wz, sim.simElapsed),
+      });
+    }
   }
 }
