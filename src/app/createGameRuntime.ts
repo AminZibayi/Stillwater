@@ -517,6 +517,7 @@ export async function createGameRuntime(): Promise<void> {
       };
       if (!stillwaterWindow.__stillwater) stillwaterWindow.__stillwater = {};
       stillwaterWindow.__stillwater.dev = devPanel.bridge;
+      stillwaterWindow.__stillwater.getSimElapsed = () => simSlice.simElapsed;
     });
   }
 
