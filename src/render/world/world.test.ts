@@ -36,6 +36,7 @@ import {
   computeChunkStreamWindow,
   resolveChunkTopology,
 } from '@/sim/world/chunkTopology';
+import { evaluateShrineIslandRelation } from '@/sim/world/spatialRules';
 import type { SimEvent } from '@/sim/world/worldEvents';
 import type { WorldFrameInput } from './frameInput';
 import { computeBottleHeave, resolveBottleVisualVariant } from './proceduralArt';
@@ -528,6 +529,61 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       );
       expect(originCh.lantern.lightPool.visible).toBe(true);
       expect(originCh.lantern.lightPool.alpha).toBeGreaterThan(0.15);
+    }
+  });
+});
+
+describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
+  it('guarantees zero shrine-island rim conflicts, zero pads/fish on land, and strict layer separation across all 128 chunks', () => {
+    const world = new WorldView();
+    const colliders = new NullStaticColliders();
+    try {
+      for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+        for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+          const wx = cx * CHUNK_SIZE + CHUNK_SIZE * 0.5;
+          const wz = cz * CHUNK_SIZE + CHUNK_SIZE * 0.5;
+          world.ensureChunks(wx, wz, colliders, () => {});
+          const ch = world.chunks.get(`${cx},${cz}`);
+          expect(ch).toBeDefined();
+          if (!ch) continue;
+
+          // 1. Shrines live in entityLayer, islands live in terrainLayer, pads live in surfaceLayer
+          expect(ch.lantern.container.parent).toBe(world.entityLayer);
+          for (const isl of ch.islands) {
+            expect(isl.container.parent).toBe(world.terrainLayer);
+            const rel = evaluateShrineIslandRelation(ch.lantern.x, ch.lantern.z, ch.lantern.r, isl);
+            expect(rel).not.toBe('rim_conflict');
+            if (rel === 'mounted') {
+              expect(ch.lantern.mountedOnIsland).toBe(true);
+            }
+          }
+
+          // 2. Lily pads & lotuses never spawn on islands or water-anchored shrines
+          for (const pad of ch.pads) {
+            expect(pad.container.parent).toBe(world.surfaceLayer);
+            for (const isl of ch.islands) {
+              const dx = pad.x - isl.x;
+              const dz = pad.z - isl.z;
+              const norm =
+                (dx * dx) / ((isl.rx + pad.r) * (isl.rx + pad.r)) +
+                (dz * dz) / ((isl.rz + pad.r) * (isl.rz + pad.r));
+              expect(norm).toBeGreaterThanOrEqual(1);
+            }
+          }
+
+          // 3. Pond fish never spawn inside islands
+          for (const f of ch.fish) {
+            for (const isl of ch.islands) {
+              const dx = f.x - isl.x;
+              const dz = f.z - isl.z;
+              const norm = (dx * dx) / (isl.rx * isl.rx) + (dz * dz) / (isl.rz * isl.rz);
+              expect(norm).toBeGreaterThanOrEqual(1);
+            }
+          }
+        }
+      }
+    } finally {
+      world.dispose(colliders);
     }
   });
 });

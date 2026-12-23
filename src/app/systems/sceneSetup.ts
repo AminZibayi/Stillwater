@@ -37,13 +37,17 @@ export function setupScene(
   // 1. Water layer (cached organic depth clouds + parallax wave strokes)
   worldRoot.addChild(vfx.shimmerLayer);
   worldRoot.addChild(world.waterLayer);
-  // 2. Surface layer (underwater fish, drifting leaves, crescent wake, eddies, ripples, click target)
+  // 2. Subsurface layer (underwater pond fish & golden koi — cleanly beneath lotus pads & boats)
+  worldRoot.addChild(world.subsurfaceLayer);
+  // 3. Water-surface layer (drifting leaves, pier slips, lotus altars, flat lily pads & lotuses, wake)
   worldRoot.addChild(world.surfaceLayer);
   worldRoot.addChild(vfx.underLayer);
-  // 3. Entity layer (per-entity Z-sorted islands, pads, reeds, stone lanterns, breaching fish, boat)
+  // 4. Terrain layer (opaque island banks/moss & boathouse islet — always above fish/pads, below shrines)
+  worldRoot.addChild(world.terrainLayer);
+  // 5. Entity layer (Z-sorted standing actors: shrines, piers, cabins, reeds, solid props, bottles, breaching fish, boat)
   worldRoot.addChild(world.entityLayer);
   world.entityLayer.addChild(boatContainer);
-  // 4. Air & additive light layer (parabolic droplets, world ripples, fireflies, dragonflies, lantern pools)
+  // 6. Air & additive light layer (lantern pools, droplets, fireflies, overhead canopies/lintels, dragonflies, birds)
   worldRoot.addChild(world.lightLayer);
   worldRoot.addChild(vfx.overLayer);
   worldRoot.addChild(world.airLayer);

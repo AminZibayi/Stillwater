@@ -79,7 +79,9 @@ export class WorldView {
   public readonly horizonLayer = new Container();
   public readonly graphicsContextRegistry = new GraphicsContextRegistry();
   public readonly waterLayer = new Container();
+  public readonly subsurfaceLayer = new Container();
   public readonly surfaceLayer = new Container();
+  public readonly terrainLayer = new Container();
   public readonly entityLayer = new Container();
   public readonly airLayer = new Container();
   public readonly lightLayer = new Container();
@@ -96,6 +98,7 @@ export class WorldView {
   private readonly horizonGfx = new Graphics();
   private readonly depthGroup = new Container();
   private readonly waveStrokesGfx = new Graphics();
+  private readonly subsurfaceGfx = new Graphics();
   private readonly surfaceGfx = new Graphics();
   private readonly dragonflyGfx = new Graphics();
   private readonly glowPoolTex: Texture;
@@ -124,7 +127,11 @@ export class WorldView {
     this.horizonLayer.addChild(this.horizonGfx);
     this.waterLayer.addChild(this.depthGroup);
     this.waterLayer.addChild(this.waveStrokesGfx);
+    this.subsurfaceLayer.addChild(this.subsurfaceGfx);
+    this.surfaceLayer.sortableChildren = true;
+    this.surfaceGfx.zIndex = 0;
     this.surfaceLayer.addChild(this.surfaceGfx);
+    this.terrainLayer.sortableChildren = true;
     this.entityLayer.sortableChildren = true;
     this.airLayer.addChild(this.dragonflyGfx);
     for (const bird of this.ambientBirds) {
@@ -148,6 +155,7 @@ export class WorldView {
 
     this.chunkView = new ChunkView({
       depthGroup: this.depthGroup,
+      terrainLayer: this.terrainLayer,
       entityLayer: this.entityLayer,
       surfaceLayer: this.surfaceLayer,
       airLayer: this.airLayer,
@@ -266,7 +274,7 @@ export class WorldView {
       this.goldenKoi,
       this.sim,
       this.glowPoolTex,
-      this.surfaceLayer,
+      this.subsurfaceLayer,
       boatX,
       boatZ,
     );
@@ -545,10 +553,13 @@ export class WorldView {
       this.boathouseRestored = options.boathouseRestored;
     }
 
+    const solids = this.getActiveIslands();
     const ctx = buildWorldPassContext(input, {
       sim: this.sim,
       cb,
+      subsurfaceGfx: this.subsurfaceGfx,
       surfaceGfx: this.surfaceGfx,
+      solids,
       triggerFrogLeap: (pad, dx, dz, frogCb) => this.triggerFrogLeap(pad, dx, dz, frogCb),
     });
     this.sim.setWorldInstrumentContext(ctx.showWeatherVanes, options?.awakenedWaters ?? []);
@@ -556,7 +567,8 @@ export class WorldView {
     // 1. Delicate hand-drawn water strokes (upper sky canopy is GPU-rendered by SkyCanopyFilter)
     this.renderWaterStrokes(ctx);
 
-    // 2. Surface layer (readable underwater fish silhouettes + tiny drifting leaves)
+    // 2. Subsurface (underwater fish & golden koi) & surface (leaves, slips, lotus pads)
+    this.subsurfaceGfx.clear();
     this.surfaceGfx.clear();
 
     const bottleHooks: driftBottles.DriftBottleViewHooks = {
@@ -608,7 +620,6 @@ export class WorldView {
     renderGoldenKoiPass(ctx, this.goldenKoi);
 
     // 3. Floating Paper Wish Lanterns — simulated by WorldSim, rendered as pure views
-    const solids = this.getActiveIslands();
     this.sim.stepWishLanterns({
       dt: ctx.dt,
       nowSec: ctx.nowSec,

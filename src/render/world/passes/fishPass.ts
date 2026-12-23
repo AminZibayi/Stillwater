@@ -26,7 +26,8 @@ export function renderFish(ctx: WorldPassContext, ch: PondChunk, flora: ChunkFlo
     isVisible,
     hex,
     palette,
-    surfaceGfx: sg,
+    subsurfaceGfx: sg,
+    solids,
   } = ctx;
   const waterWildlifeScale = lerp(0.35, 1.0, flora.chunkAwakeRatio);
   for (const f of ch.fish) {
@@ -40,6 +41,7 @@ export function renderFish(ctx: WorldPassContext, ch: PondChunk, flora: ChunkFlo
       fishBreachFreqMul,
       waterWildlifeScale,
       visible: isVisible(f.x, f.z),
+      solids,
     });
     if (fishEvents.breachStarted) {
       sim.events.push({ kind: 'fishBreached', x: f.x, z: f.z });

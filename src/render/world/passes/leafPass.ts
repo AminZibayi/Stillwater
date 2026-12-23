@@ -6,9 +6,9 @@ const INK = 0x10161b;
 
 /** Drifting leaves carried gently by the biome current. */
 export function renderDriftingLeaves(ctx: WorldPassContext, ch: PondChunk): void {
-  const { dt, nowSec, isVisible, surfaceGfx: sg, hex, sim } = ctx;
+  const { dt, nowSec, isVisible, surfaceGfx: sg, hex, sim, solids } = ctx;
   for (const lf of ch.leaves) {
-    sim.stepLeaf(lf, dt, nowSec);
+    sim.stepLeaf(lf, dt, nowSec, solids);
     if (!isVisible(lf.x, lf.z)) continue;
     const iso = worldToIso(lf.x, lf.z);
     const ca = Math.cos(lf.rot);

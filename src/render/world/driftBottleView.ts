@@ -2,6 +2,7 @@ import { rgbToHex } from '@/content/palettes';
 import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import { getBottleTexture } from '@/render/textures';
+import { pushPointOutsideSolids } from '@/sim/world/spatialRules';
 import type { WorldSim } from '@/sim/world/worldSim';
 import type { WorldPassContext } from './passes/passContext';
 import { computeBottleHeave, mixColor, resolveBottleVisualVariant } from './proceduralArt';
@@ -85,23 +86,16 @@ export function renderDriftBottle(
       db.vx *= 0.5;
       db.vz *= 0.5;
     }
-    if (driftLen > 0.01 || Math.abs(db.vx) > 0.01 || Math.abs(db.vz) > 0.01) {
-      const bxNow = db.x + db.driftOx;
-      const bzNow = db.z + db.driftOz;
-      for (const otherChunk of hooks.chunks.values()) {
-        for (const isl of otherChunk.islands) {
-          const diX = bxNow - isl.x;
-          const diZ = bzNow - isl.z;
-          const di = Math.hypot(diX, diZ);
-          const minClear = isl.r + 16;
-          if (di < minClear && di > 0.01) {
-            const push = minClear - di;
-            db.driftOx += (diX / di) * push;
-            db.driftOz += (diZ / di) * push;
-            db.vx *= 0.5;
-            db.vz *= 0.5;
-          }
-        }
+    if (
+      ctx.solids.length > 0 &&
+      (driftLen > 0.01 || Math.abs(db.vx) > 0.01 || Math.abs(db.vz) > 0.01)
+    ) {
+      const clamped = pushPointOutsideSolids(db.x + db.driftOx, db.z + db.driftOz, 16, ctx.solids);
+      if (clamped.pushed) {
+        db.driftOx = clamped.x - db.x;
+        db.driftOz = clamped.z - db.z;
+        db.vx *= 0.5;
+        db.vz *= 0.5;
       }
     }
   }

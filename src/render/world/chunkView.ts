@@ -18,6 +18,15 @@ import {
   type ChunkTopology,
   SIGNATURE_PROP_PHYSICS,
 } from '@/sim/world/chunkTopology';
+import {
+  type SpatialFootprint,
+  computeIslandExtents,
+  computeNeighborLandmarkFootprints,
+  evaluateShrineIslandRelation,
+  isPointClearOfFootprints,
+  nudgePointToOpenWater,
+  shouldMountShrineOnIsland,
+} from '@/sim/world/spatialRules';
 import type { WorldSim } from '@/sim/world/worldSim';
 import alea from 'alea';
 import { GlowFilter } from 'pixi-filters/glow';
@@ -153,6 +162,7 @@ export function unloadChunkView(
 
 interface ChunkViewDeps {
   depthGroup: Container;
+  terrainLayer: Container;
   entityLayer: Container;
   surfaceLayer: Container;
   airLayer: Container;
@@ -378,9 +388,117 @@ export class ChunkView {
     depthContainer.cacheAsTexture(true);
     this.deps.depthGroup.addChild(depthContainer);
 
-    // 2. Organic mossy islands (+ guaranteed scenic origin sanctuary at (340, -210))
+    // 2. Deterministic spatial reservation pass: fixed landmarks first, then terrain, then flora/fauna
+    const footprints: SpatialFootprint[] = computeNeighborLandmarkFootprints(cx, cz);
+    const lanX = lanPos.x;
+    const lanZ = lanPos.z;
+    const lanR = 16;
+    const sigPos = getChunkSignaturePropWorldPos(cx, cz);
+
+    // 2a. Reserve Origin Boathouse & Old Pier at (0,0)
+    if (isOrigin) {
+      for (const col of BOATHOUSE_LAYOUT.colliders) {
+        footprints.push({ x: col.x, z: col.z, rx: col.r, rz: col.r, kind: 'pier', solid: true });
+      }
+      footprints.push({
+        x: BOATHOUSE_LAYOUT.slipX,
+        z: BOATHOUSE_LAYOUT.slipZ,
+        rx: BOATHOUSE_LAYOUT.slipRadius,
+        rz: BOATHOUSE_LAYOUT.slipRadius,
+        kind: 'slip',
+        solid: false,
+      });
+    }
+
+    // 2b. Biome signature landmark prop (reserved before islands, pads, reeds, and fish)
+    const signatureProp = this.createSignatureProp(
+      biome.signatureProp,
+      ox,
+      oz,
+      isOrigin,
+      lanX,
+      lanZ,
+      [],
+      rng,
+      colliders,
+      sigPos,
+      canonicalCx,
+      canonicalCz,
+    );
+    if (signatureProp) {
+      if (
+        signatureProp.type === 'giant_lotus_altar' &&
+        this.deps.sim.bloomedLotusIds.has(canonKey)
+      ) {
+        signatureProp.lotusAwakenedCount = 5;
+      }
+      for (const col of signatureProp.colliders) {
+        footprints.push({
+          x: col.x,
+          z: col.z,
+          rx: col.r,
+          rz: col.r,
+          kind: 'solid_prop',
+          solid: true,
+        });
+      }
+      if (signatureProp.type === 'giant_lotus_altar') {
+        footprints.push({
+          x: signatureProp.x,
+          z: signatureProp.z,
+          rx: 58,
+          rz: 58,
+          kind: 'soft_prop',
+          solid: false,
+        });
+      } else if (signatureProp.colliders.length === 0) {
+        footprints.push({
+          x: signatureProp.x,
+          z: signatureProp.z,
+          rx: 30,
+          rz: 30,
+          kind: 'soft_prop',
+          solid: false,
+        });
+      }
+    }
+
+    // 2c. Origin Boathouse or Outpost Mooring Pier (reserved before random islands & flora)
+    const pier = isOrigin
+      ? this.createOriginBoathouse(colliders)
+      : hasPier
+        ? this.createOutpostPier(
+            canonKey,
+            biome.id,
+            ox,
+            oz,
+            lanX,
+            lanZ,
+            [],
+            signatureProp,
+            rng,
+            colliders,
+            hasPierSundial(canonicalCx, canonicalCz),
+          )
+        : undefined;
+    if (pier && pier.kind === 'outpost') {
+      for (const col of pier.colliders) {
+        footprints.push({ x: col.x, z: col.z, rx: col.r, rz: col.r, kind: 'pier', solid: true });
+      }
+      footprints.push({
+        x: pier.slipX,
+        z: pier.slipZ,
+        rx: pier.slipRadius,
+        rz: pier.slipRadius,
+        kind: 'slip',
+        solid: false,
+      });
+    }
+
+    // 3. Organic mossy islands on `terrainLayer` (above fish & lotus pads, strictly below shrines)
     const islands: Island[] = [];
-    const makeIsland = (x: number, z: number, r: number): void => {
+    const makeIsland = (x: number, z: number, r: number, excludeCenterR = 0): void => {
+      const extents = computeIslandExtents(biome.id, r);
       const pts: { x: number; y: number }[] = [];
       const xStretch = biome.id === 'whispering_reeds' ? 1.42 : 1;
       const zStretch = biome.id === 'whispering_reeds' ? 0.68 : 1;
@@ -393,18 +511,22 @@ export class ChunkView {
           y: Math.sin(a) * r * ISO_SQUASH * zStretch * wob,
         });
       }
-      const rocks = Array.from({ length: 2 + Math.floor(rng() * 2) }, () => ({
-        dx: (rng() - 0.5) * r * 0.85,
-        dy: (rng() - 0.5) * r * ISO_SQUASH * 0.65,
-        rx: 5 + rng() * 6,
-        ry: 3.2 + rng() * 4,
-      }));
-      const tufts = Array.from({ length: 3 + Math.floor(rng() * 3) }, () => ({
-        dx: (rng() - 0.5) * r * 0.98,
-        dy: (rng() - 0.5) * r * ISO_SQUASH * 0.7,
-        h: 11 + rng() * 12,
-        phase: rng() * Math.PI * 2,
-      }));
+      const rocks: { dx: number; dy: number; rx: number; ry: number }[] = [];
+      const rockCount = 2 + Math.floor(rng() * 2);
+      for (let i = 0; i < rockCount; i++) {
+        const dx = (rng() - 0.5) * r * 0.85;
+        const dy = (rng() - 0.5) * r * ISO_SQUASH * 0.65;
+        if (excludeCenterR > 0 && Math.hypot(dx, dy / ISO_SQUASH) < excludeCenterR) continue;
+        rocks.push({ dx, dy, rx: 5 + rng() * 6, ry: 3.2 + rng() * 4 });
+      }
+      const tufts: { dx: number; dy: number; h: number; phase: number }[] = [];
+      const tuftCount = 3 + Math.floor(rng() * 3);
+      for (let i = 0; i < tuftCount; i++) {
+        const dx = (rng() - 0.5) * r * 0.98;
+        const dy = (rng() - 0.5) * r * ISO_SQUASH * 0.7;
+        if (excludeCenterR > 0 && Math.hypot(dx, dy / ISO_SQUASH) < excludeCenterR) continue;
+        tufts.push({ dx, dy, h: 11 + rng() * 12, phase: rng() * Math.PI * 2 });
+      }
 
       const colliderHandle = colliders.addBall(x, z, r * 0.94);
 
@@ -412,19 +534,60 @@ export class ChunkView {
       const gfx = new Graphics();
       container.addChild(gfx);
       container.zIndex = Math.round(z);
-      this.deps.entityLayer.addChild(container);
-      islands.push({ x, z, r, pts, rocks, tufts, colliderHandle, container, gfx });
+      this.deps.terrainLayer.addChild(container);
+      islands.push({
+        x,
+        z,
+        r,
+        rx: extents.rx,
+        rz: extents.rz,
+        maxVisualR: extents.maxVisualR,
+        pts,
+        rocks,
+        tufts,
+        colliderHandle,
+        container,
+        gfx,
+      });
+      footprints.push({
+        x,
+        z,
+        rx: extents.rx,
+        rz: extents.rz,
+        kind: 'island',
+        solid: true,
+      });
     };
 
-    if (cx === 0 && cz === 0) {
-      makeIsland(340, -210, 58);
+    // 3a. Shrine mounting decision: either centered on a safe interior island plateau OR water-anchored
+    let mountedOnIsland = false;
+    if (shouldMountShrineOnIsland(canonicalCx, canonicalCz, biome.id)) {
+      const mountR = isOrigin
+        ? 58
+        : biome.id === 'whispering_reeds'
+          ? 62 + rng() * 6
+          : 54 + rng() * 8;
+      const mountExtents = computeIslandExtents(biome.id, mountR);
+      const canMount =
+        isOrigin ||
+        (Math.hypot(lanX, lanZ) >= 240 &&
+          isPointClearOfFootprints(lanX, lanZ, mountExtents.maxVisualR + 36, footprints));
+      if (canMount) {
+        makeIsland(lanX, lanZ, mountR, 26);
+        mountedOnIsland = true;
+      }
     }
-    const sigPos = getChunkSignaturePropWorldPos(cx, cz);
+    if (!mountedOnIsland) {
+      footprints.push({ x: lanX, z: lanZ, rx: lanR, rz: lanR, kind: 'shrine', solid: true });
+    }
+
+    // 3b. Additional biome-weighted scenic islands — strictly clear of shrines, piers, props & seams
     const islandCount = Math.max(1, Math.round(2 * weights.islands));
     for (let i = 0; i < islandCount; i++) {
       const x = ox + 150 + rng() * (CHUNK_SIZE - 300);
       const z = oz + 150 + rng() * (CHUNK_SIZE - 300);
       const r = 40 + rng() * 26;
+      const candExtents = computeIslandExtents(biome.id, r);
       if (Math.hypot(x, z) < 240) continue;
       if (
         cx === 0 &&
@@ -434,12 +597,78 @@ export class ChunkView {
         continue;
       }
       if (cx === 0 && cz === 0 && Math.hypot(x - 340, z + 210) < 180) continue;
-      if (Math.hypot(x - sigPos.x, z - sigPos.z) < r + 100) continue;
-      if (islands.some((isl) => Math.hypot(x - isl.x, z - isl.z) < isl.r + 125)) continue;
+      // Never allow an island edge or body to collide with the chunk's Stone Lantern Shrine
+      if (
+        evaluateShrineIslandRelation(lanX, lanZ, lanR, {
+          x,
+          z,
+          r,
+          rx: candExtents.rx,
+          rz: candExtents.rz,
+          safePlateauRx: candExtents.safePlateauRx,
+          safePlateauRz: candExtents.safePlateauRz,
+        }) !== 'clear'
+      ) {
+        continue;
+      }
+      if (Math.hypot(x - sigPos.x, z - sigPos.z) < candExtents.maxVisualR + 100) continue;
+      if (
+        !isPointClearOfFootprints(
+          x,
+          z,
+          candExtents.maxVisualR + 48,
+          footprints,
+          (fp) => fp.kind !== 'island',
+        )
+      ) {
+        continue;
+      }
+      if (
+        islands.some(
+          (isl) => Math.hypot(x - isl.x, z - isl.z) < isl.maxVisualR + candExtents.maxVisualR + 55,
+        )
+      ) {
+        continue;
+      }
       makeIsland(x, z, r);
     }
 
-    // 3. Biome-weighted notched lily pad clusters
+    // 4. Multi-tier stone tōrō lantern sanctuary (`entityLayer` — always renders above `terrainLayer`)
+    const glow = new GlowFilter({ distance: 14, outerStrength: 0, color: 0xf2c27c });
+    const lanContainer = new Container();
+    const lanGfx = new Graphics();
+    const lanBulbGfx = new Graphics();
+    const lanFrameGfx = new Graphics();
+    // Apply glow filter strictly to the lantern bulb — stone/metal frame stays crisp & unlit
+    lanBulbGfx.filters = [glow];
+    lanContainer.addChild(lanGfx);
+    lanContainer.addChild(lanBulbGfx);
+    lanContainer.addChild(lanFrameGfx);
+
+    const hasWeatherVane = hasFixedWeatherVane(canonicalCx, canonicalCz);
+    let weatherVaneGfx: Graphics | undefined;
+    if (hasWeatherVane) {
+      weatherVaneGfx = new Graphics();
+      weatherVaneGfx.position.set(28, -4);
+      weatherVaneGfx.visible = false;
+      lanContainer.addChild(weatherVaneGfx);
+    }
+
+    lanContainer.zIndex = Math.round(lanZ + 8);
+    this.deps.entityLayer.addChild(lanContainer);
+
+    const lanColliderHandle: ColliderHandle | undefined = mountedOnIsland
+      ? undefined
+      : colliders.addBall(lanX, lanZ, lanR);
+
+    const lightPool = new Sprite(this.deps.glowPoolTex);
+    lightPool.anchor.set(0.5);
+    lightPool.blendMode = 'add';
+    lightPool.scale.set(2.2, 1.45);
+    lightPool.alpha = 0;
+    this.deps.lightLayer.addChild(lightPool);
+
+    // 5. Biome-weighted notched lily pad & lotus clusters (`surfaceLayer`: above fish, below terrain/boat)
     const pads: LilyPad[] = [];
     const padClusterCount = Math.max(1, Math.round(4 * weights.lilyPads));
     const frogChance = clamp(0.42 * weights.frogs, 0.05, 0.85);
@@ -450,7 +679,8 @@ export class ChunkView {
       for (let i = 0; i < n; i++) {
         const px = cxp + (rng() - 0.5) * 68;
         const pz = czp + (rng() - 0.5) * 56;
-        if (islands.some((isl) => Math.hypot(px - isl.x, pz - isl.z) < isl.r + 28)) continue;
+        const padR = 14 + rng() * 8;
+        if (!isPointClearOfFootprints(px, pz, padR + 18, footprints)) continue;
         if (
           cx === 0 &&
           cz === 0 &&
@@ -460,11 +690,16 @@ export class ChunkView {
           continue;
         }
 
+        const wantsLotus = rng() < weights.lotusChance;
+        const hasLotus =
+          wantsLotus &&
+          !pads.some((other) => other.hasLotus && Math.hypot(px - other.x, pz - other.z) < 18);
+
         const container = new Container();
         const gfx = new Graphics();
         container.addChild(gfx);
-        container.zIndex = Math.round(pz);
-        this.deps.entityLayer.addChild(container);
+        container.zIndex = 1000 + Math.round(pz);
+        this.deps.surfaceLayer.addChild(container);
 
         const hasFrog = i === 1 && rng() < frogChance;
         pads.push({
@@ -474,9 +709,9 @@ export class ChunkView {
           oz: 0,
           vx: 0,
           vz: 0,
-          r: 14 + rng() * 8,
+          r: padR,
           notchAngle: rng() * Math.PI * 2,
-          hasLotus: rng() < weights.lotusChance,
+          hasLotus,
           frog: hasFrog
             ? {
                 present: true,
@@ -505,7 +740,7 @@ export class ChunkView {
       }
     }
 
-    // 4. Biome-weighted swaying cattail reed clusters
+    // 6. Biome-weighted swaying cattail reed clusters (`entityLayer`, clear of all solids & slips)
     const reeds: ReedCluster[] = [];
     const reedCount = Math.round(5 * weights.reeds);
     for (let r = 0; r < reedCount; r++) {
@@ -519,7 +754,7 @@ export class ChunkView {
       ) {
         continue;
       }
-      if (islands.some((isl) => Math.hypot(rx - isl.x, rz - isl.z) < isl.r + 18)) continue;
+      if (!isPointClearOfFootprints(rx, rz, 20, footprints)) continue;
       const count = 3 + Math.floor(rng() * 3);
       const stalks = Array.from({ length: count }, (_, idx) => ({
         dx: (idx - count * 0.5) * 4.8 + (rng() - 0.5) * 2.2,
@@ -535,53 +770,21 @@ export class ChunkView {
       reeds.push({ x: rx, z: rz, bend: 0, bendVel: 0, stalks, rustleCooldown: 0, container, gfx });
     }
 
-    // 5. Multi-tier stone tōrō lantern sanctuary with smooth continuous radial glow pool
-    const lanX = lanPos.x;
-    const lanZ = lanPos.z;
-    const glow = new GlowFilter({ distance: 14, outerStrength: 0, color: 0xf2c27c });
-    const lanContainer = new Container();
-    const lanGfx = new Graphics();
-    const lanBulbGfx = new Graphics();
-    const lanFrameGfx = new Graphics();
-    // Apply glow filter strictly to the lantern bulb — stone/metal frame stays crisp & unlit
-    lanBulbGfx.filters = [glow];
-    lanContainer.addChild(lanGfx);
-    lanContainer.addChild(lanBulbGfx);
-    lanContainer.addChild(lanFrameGfx);
-
-    const hasWeatherVane = hasFixedWeatherVane(canonicalCx, canonicalCz);
-    let weatherVaneGfx: Graphics | undefined;
-    if (hasWeatherVane) {
-      weatherVaneGfx = new Graphics();
-      weatherVaneGfx.position.set(28, -4);
-      weatherVaneGfx.visible = false;
-      lanContainer.addChild(weatherVaneGfx);
-    }
-
-    lanContainer.zIndex = Math.round(lanZ + 8);
-    this.deps.entityLayer.addChild(lanContainer);
-
-    const lanR = 16;
-    let lanColliderHandle: ColliderHandle | undefined;
-    const insideIsland = islands.some(
-      (isl) => Math.hypot(lanX - isl.x, lanZ - isl.z) < isl.r * 0.8,
-    );
-    if (!insideIsland) {
-      lanColliderHandle = colliders.addBall(lanX, lanZ, lanR);
-    }
-
-    const lightPool = new Sprite(this.deps.glowPoolTex);
-    lightPool.anchor.set(0.5);
-    lightPool.blendMode = 'add';
-    lightPool.scale.set(2.2, 1.45);
-    lightPool.alpha = 0;
-    this.deps.lightLayer.addChild(lightPool);
-
-    // 6. Biome-weighted silhouetted pond fish
+    // 7. Biome-weighted silhouetted pond fish (strictly spawned in open water outside solids)
     const fishCount = Math.max(2, Math.round(6 * weights.fish));
+    const isSolidFootprint = (fp: SpatialFootprint): boolean => fp.solid;
     const fish: PondFish[] = Array.from({ length: fishCount }, () => {
-      const fx = ox + 100 + rng() * (CHUNK_SIZE - 200);
-      const fz = oz + 100 + rng() * (CHUNK_SIZE - 200);
+      let fx = ox + 100 + rng() * (CHUNK_SIZE - 200);
+      let fz = oz + 100 + rng() * (CHUNK_SIZE - 200);
+      for (let attempt = 0; attempt < 12; attempt++) {
+        if (isPointClearOfFootprints(fx, fz, 22, footprints, isSolidFootprint)) break;
+        fx = ox + 100 + rng() * (CHUNK_SIZE - 200);
+        fz = oz + 100 + rng() * (CHUNK_SIZE - 200);
+      }
+      const openWater = nudgePointToOpenWater(fx, fz, 22, footprints);
+      fx = openWater.x;
+      fz = openWater.z;
+
       const a = rng() * Math.PI * 2;
       const fc = new Container();
       const fg = new Graphics();
@@ -607,19 +810,24 @@ export class ChunkView {
       };
     });
 
-    // 7. Biome-weighted drifting leaves
+    // 8. Biome-weighted drifting leaves (nudged clear of solid terrain at spawn)
     const leafCount = Math.max(2, Math.round(4 * weights.leaves));
-    const leaves: DriftingLeaf[] = Array.from({ length: leafCount }, () => ({
-      x: ox + rng() * CHUNK_SIZE,
-      z: oz + rng() * CHUNK_SIZE,
-      vx: 2.8 + rng() * 3.5,
-      vz: (rng() - 0.5) * 2.5,
-      rot: rng() * Math.PI * 2,
-      rotSpeed: (rng() - 0.5) * 0.5,
-      size: 2.8 + rng() * 1.8,
-    }));
+    const leaves: DriftingLeaf[] = Array.from({ length: leafCount }, () => {
+      const rawX = ox + rng() * CHUNK_SIZE;
+      const rawZ = oz + rng() * CHUNK_SIZE;
+      const open = nudgePointToOpenWater(rawX, rawZ, 10, footprints);
+      return {
+        x: open.x,
+        z: open.z,
+        vx: 2.8 + rng() * 3.5,
+        vz: (rng() - 0.5) * 2.5,
+        rot: rng() * Math.PI * 2,
+        rotSpeed: (rng() - 0.5) * 0.5,
+        size: 2.8 + rng() * 1.8,
+      };
+    });
 
-    // 8. Chunk-resident calm dragonflies (never perched on a pad occupied by a frog!)
+    // 9. Chunk-resident calm dragonflies (never perched on a pad occupied by a frog!)
     const lotusIndices = pads
       .map((p, idx) => (p.hasLotus && !p.frog?.present ? idx : -1))
       .filter((idx) => idx >= 0);
@@ -660,49 +868,7 @@ export class ChunkView {
       };
     });
 
-    // 9. Biome signature landmark prop (with static collider & navigation parity)
-    const signatureProp = this.createSignatureProp(
-      biome.signatureProp,
-      ox,
-      oz,
-      isOrigin,
-      lanX,
-      lanZ,
-      islands,
-      rng,
-      colliders,
-      sigPos,
-      canonicalCx,
-      canonicalCz,
-    );
-    if (
-      signatureProp &&
-      signatureProp.type === 'giant_lotus_altar' &&
-      this.deps.sim.bloomedLotusIds.has(canonKey)
-    ) {
-      signatureProp.lotusAwakenedCount = 5;
-    }
-
-    // 10. Origin Boathouse & Old Pier at (0,0) or deterministic Outpost Mooring Pier
-    const pier = isOrigin
-      ? this.createOriginBoathouse(colliders)
-      : hasPier
-        ? this.createOutpostPier(
-            canonKey,
-            biome.id,
-            ox,
-            oz,
-            lanX,
-            lanZ,
-            islands,
-            signatureProp,
-            rng,
-            colliders,
-            hasPierSundial(canonicalCx, canonicalCz),
-          )
-        : undefined;
-
-    // 11. Drift-Bottle Story Relic (Finale Bottle #10 `bottle_02_bells` is gated behind finaleBottleUnlocked)
+    // 10. Drift-Bottle Story Relic (validated to open water outside all solid footprints)
     let driftBottle: DriftBottleActor | undefined;
     const bottlePlan = this.deps.bottlePlanByChunk.get(canonKey);
     if (
@@ -710,10 +876,11 @@ export class ChunkView {
       this.deps.sim.finaleBottleUnlocked &&
       !this.deps.sim.collectedBottles.has('bottle_02_bells')
     ) {
+      const open = nudgePointToOpenWater(ox - 110, oz - 120, 18, footprints);
       driftBottle = this.createDriftBottleActor(
         'bottle_02_bells',
-        ox - 110,
-        oz - 120,
+        open.x,
+        open.z,
         rng() * Math.PI * 2,
         biome.id,
       );
@@ -722,12 +889,13 @@ export class ChunkView {
       bottlePlan.bottleId !== 'bottle_02_bells' &&
       !this.deps.sim.collectedBottles.has(bottlePlan.bottleId)
     ) {
-      const bx = ox + (bottlePlan.x - canonicalCx * CHUNK_SIZE);
-      const bz = oz + (bottlePlan.z - canonicalCz * CHUNK_SIZE);
+      const rawBx = ox + (bottlePlan.x - canonicalCx * CHUNK_SIZE);
+      const rawBz = oz + (bottlePlan.z - canonicalCz * CHUNK_SIZE);
+      const open = nudgePointToOpenWater(rawBx, rawBz, 18, footprints);
       driftBottle = this.createDriftBottleActor(
         bottlePlan.bottleId,
-        bx,
-        bz,
+        open.x,
+        open.z,
         rng() * Math.PI * 2,
         biome.id,
       );
@@ -757,6 +925,7 @@ export class ChunkView {
         shrineAct: getBiomeShrineAct(biome.id),
         stillnessT: 0,
         hasWeatherVane,
+        mountedOnIsland,
         colliderHandle: lanColliderHandle,
         container: lanContainer,
         gfx: lanGfx,
@@ -798,8 +967,8 @@ export class ChunkView {
     const isletContainer = new Container();
     const isletGfx = new Graphics();
     isletContainer.addChild(isletGfx);
-    isletContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.isletZ - 24);
-    this.deps.entityLayer.addChild(isletContainer);
+    isletContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.isletZ);
+    this.deps.terrainLayer.addChild(isletContainer);
 
     const cabinContainer = new Container();
     const cabinGfx = new Graphics();

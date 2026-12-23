@@ -59,6 +59,9 @@ export interface Island {
   x: number;
   z: number;
   r: number;
+  rx: number;
+  rz: number;
+  maxVisualR: number;
   pts: { x: number; y: number }[];
   rocks: { dx: number; dy: number; rx: number; ry: number }[];
   tufts: { dx: number; dy: number; h: number; phase: number }[];
@@ -78,6 +81,7 @@ export interface StoneLantern {
   shrineAct: ShrineActType;
   stillnessT: number;
   hasWeatherVane: boolean;
+  mountedOnIsland: boolean;
   colliderHandle?: ColliderHandle;
   container: Container;
   gfx: Graphics;

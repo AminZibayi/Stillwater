@@ -5,6 +5,7 @@ import { clamp } from '@/core/math';
 import type { WorldFrameInput } from '@/render/world/frameInput';
 import { mixColor } from '@/render/world/proceduralArt';
 import type { PondChunk, WakeSample, WorldCallbacks } from '@/render/world/worldTypes';
+import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import type { SimPadLeapState } from '@/sim/world/simChunkGameplay';
 import type { WorldSim } from '@/sim/world/worldSim';
 import type { Graphics } from 'pixi.js';
@@ -123,7 +124,9 @@ export interface WorldPassContext {
   palette: PondPalette;
   sim: WorldSim;
   cb: WorldCallbacks;
+  subsurfaceGfx: Graphics;
   surfaceGfx: Graphics;
+  solids: readonly IslandObstacle[];
   hoverWorld: { x: number; z: number } | null;
   wake: WakeSample[];
   lanternGlowMul: number;
@@ -146,7 +149,9 @@ export interface WorldPassContext {
 export interface WorldPassContextDeps {
   sim: WorldSim;
   cb: WorldCallbacks;
+  subsurfaceGfx: Graphics;
   surfaceGfx: Graphics;
+  solids: readonly IslandObstacle[];
   triggerFrogLeap: (pad: SimPadLeapState, dx: number, dz: number, cb?: WorldCallbacks) => void;
 }
 
@@ -199,7 +204,9 @@ export function buildWorldPassContext(
     palette: environment.palette,
     sim: deps.sim,
     cb: deps.cb,
+    subsurfaceGfx: deps.subsurfaceGfx,
     surfaceGfx: deps.surfaceGfx,
+    solids: deps.solids,
     hoverWorld: environment.hoverWorld,
     wake: environment.wake,
     lanternGlowMul: environment.lanternGlowMul,

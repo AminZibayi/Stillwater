@@ -22,10 +22,13 @@ export function computeActiveIslands(chunks: Map<string, PondChunk>): IslandObst
   const out: IslandObstacle[] = [];
   for (const ch of chunks.values()) {
     for (const isl of ch.islands) {
-      out.push({ x: isl.x, z: isl.z, r: isl.r });
+      out.push({ x: isl.x, z: isl.z, r: Math.max(isl.r, isl.maxVisualR * 0.92) });
     }
-    // Stone lanterns are solid objects — include them in steering/target avoidance
-    out.push({ x: ch.lantern.x, z: ch.lantern.z, r: ch.lantern.r });
+    // Water-anchored stone lanterns are standalone solid obstacles; island-mounted shrines
+    // are already enclosed by their host island obstacle.
+    if (!ch.lantern.mountedOnIsland) {
+      out.push({ x: ch.lantern.x, z: ch.lantern.z, r: ch.lantern.r });
+    }
     if (ch.signatureProp) {
       for (const col of ch.signatureProp.colliders) {
         out.push({ x: col.x, z: col.z, r: col.r });
