@@ -14,10 +14,40 @@ import {
   DEFAULT_ATMOSPHERE_TUNING,
   type DevBridge,
 } from '@/core/devTypes';
-import { isDevPanelTarget, isTextInputOrSliderTarget } from '@/platform/input';
+import { isDevPanelTarget } from '@/platform/input';
 import { DebugOverlayLayer } from '@/render/debug/debugOverlayLayer';
 import { DevPanelView } from '@/ui/dev/devPanelView';
 import { createDevBridge } from './devBridge';
+
+/**
+ * Input types that never involve typing text. Checkboxes, radios, ranges, and buttons keep
+ * keyboard focus inside the panel, but the toggle hotkey must still fire from them — only
+ * genuine text/number/search entry, textareas, selects, and contenteditable blocks the hotkey.
+ */
+const NON_TEXT_INPUT_TYPES = new Set([
+  'checkbox',
+  'radio',
+  'range',
+  'color',
+  'file',
+  'hidden',
+  'image',
+  'button',
+  'submit',
+  'reset',
+]);
+
+function isTextEntryTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = (target as HTMLInputElement).type?.toLowerCase() ?? 'text';
+    return !NON_TEXT_INPUT_TYPES.has(type);
+  }
+  return false;
+}
 
 interface MountDevPanelDeps {
   sim: SimSlice;
@@ -55,7 +85,7 @@ export function mountDevPanel(deps: MountDevPanelDeps): MountedDevPanel {
   view = new DevPanelView(bridge, autoOpen);
 
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (isTextInputOrSliderTarget(e.target)) return;
+    if (isTextEntryTarget(e.target)) return;
     if (e.code === 'Escape' && bridge.isPickTeleportMode()) {
       bridge.setPickTeleportMode(false);
       view?.refreshActiveTab();
