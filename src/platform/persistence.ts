@@ -486,9 +486,7 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
   };
 }
 
-export type SaveJsonParseResult =
-  | { ok: true; save: StillwaterSaveV1 }
-  | { ok: false; error: string };
+type SaveJsonParseResult = { ok: true; save: StillwaterSaveV1 } | { ok: false; error: string };
 
 /**
  * Strictly parses and sanitizes imported save JSON without touching real storage.

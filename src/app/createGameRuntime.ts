@@ -496,6 +496,30 @@ export async function createGameRuntime(): Promise<void> {
     isFixedStepFlagEnabled(),
   );
 
+  // Dev control panel is tree-shaken from default production builds; opt-in staging via VITE_DEV_PANEL=1.
+  const DEV_PANEL_ENABLED = import.meta.env.DEV || import.meta.env.VITE_DEV_PANEL === '1';
+  if (DEV_PANEL_ENABLED) {
+    void import('./dev/mountDevPanel').then(({ mountDevPanel }) => {
+      const devPanel = mountDevPanel({
+        sim: simSlice,
+        input: inputSlice,
+        render: renderSlice,
+        services: servicesSlice,
+        ui: uiSlice,
+        persistence: persistenceSlice,
+        camera,
+        mission,
+        pipeline,
+      });
+      renderer.attachDevTools(devPanel.debugOverlay, devPanel.atmosphereTuning);
+      const stillwaterWindow = window as unknown as {
+        __stillwater?: Record<string, unknown>;
+      };
+      if (!stillwaterWindow.__stillwater) stillwaterWindow.__stillwater = {};
+      stillwaterWindow.__stillwater.dev = devPanel.bridge;
+    });
+  }
+
   let splashReadySignaled = false;
   const enterFromSplash = (): void => {
     if (!uiSlice.splashActive) return;

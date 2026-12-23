@@ -45,7 +45,7 @@ import { projectTargetOutOfIslands } from '@/sim/physics/rowingSim';
 import { RendererType } from 'pixi.js';
 import { createDevVarRegistry } from './devVarRegistry';
 
-export interface DevBridgeDeps {
+interface DevBridgeDeps {
   sim: SimSlice;
   input: InputSlice;
   render: RenderSlice;

@@ -6,14 +6,14 @@ import type {
   DevVarDescriptor,
 } from '@/core/devTypes';
 
-export interface DevVarRegistryDeps {
+interface DevVarRegistryDeps {
   boatTuning: BoatTuningOverrides;
   atmosphereTuning: AtmosphereTuningOverrides;
   camera: CameraSystem;
   audio: PondAudioEngine;
 }
 
-export interface DevVarRegistry {
+interface DevVarRegistry {
   readonly vars: readonly DevVarDescriptor[];
   resetGroup: (group: string) => void;
   resetAll: () => void;

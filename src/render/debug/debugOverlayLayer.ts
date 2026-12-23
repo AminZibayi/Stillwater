@@ -16,7 +16,7 @@ export interface DebugRadiusCircle {
   r: number;
 }
 
-export interface DebugOverlayFrameData {
+interface DebugOverlayFrameData {
   boatX: number;
   boatZ: number;
   boatVx: number;
