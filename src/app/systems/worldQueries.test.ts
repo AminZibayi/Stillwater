@@ -20,9 +20,11 @@ function createGuidanceInput(overrides: Partial<SmartGuidanceInput> = {}): Smart
       { x: 120, z: -80, biomeId: 'lantern_cove' },
       { x: 900, z: 400, biomeId: 'mossy_shallows' },
     ],
+    // Distinct pickup spot (x, z) vs Signature Prop puzzle target (targetX, targetZ) so the
+    // guidance stage that reads each pair is unambiguous.
     bottleTargets: new Map([
-      ['bottle_01_flute', { x: 1500, z: 200 }],
-      ['bottle_06_downstream', { x: -600, z: 900 }],
+      ['bottle_01_flute', { x: 1500, z: 200, targetX: 1800, targetZ: 500 }],
+      ['bottle_06_downstream', { x: -600, z: 900, targetX: -900, targetZ: 1200 }],
     ]),
     outpostPiers: [{ x: 2200, z: -300 }],
     ...overrides,
@@ -76,7 +78,7 @@ describe('src/app/systems/worldQueries', () => {
       passiveStrength: 0.65,
     });
 
-    // Stage 4: Cove awakened, no bottles found -> bottle_01_flute position
+    // Stage 4: Cove awakened, no bottles found -> bottle_01_flute's floating pickup spot (x, z)
     const stage4 = createGuidanceInput();
     stage4.save.tools.waterBell = true;
     stage4.save.tools.wishLanterns = true;
@@ -87,7 +89,8 @@ describe('src/app/systems/worldQueries', () => {
       passiveStrength: 0.6,
     });
 
-    // Stage 5: Active tracked bottle -> its target
+    // Stage 5: Active tracked bottle -> its Signature Prop puzzle target (targetX, targetZ),
+    // NOT the pickup spot the boat already drained.
     const stage5 = createGuidanceInput();
     stage5.save.tools.waterBell = true;
     stage5.save.tools.wishLanterns = true;
@@ -95,8 +98,8 @@ describe('src/app/systems/worldQueries', () => {
     stage5.save.bottlesFound = ['bottle_01_flute'];
     stage5.save.activeBottleId = 'bottle_06_downstream';
     expect(resolveSmartGuidanceTarget(stage5)).toMatchObject({
-      x: -600,
-      z: 900,
+      x: -900,
+      z: 1200,
       passiveStrength: 0.55,
     });
 
@@ -118,19 +121,28 @@ describe('src/app/systems/worldQueries', () => {
     released.save.onboardingReleased = true;
     released.save.activeBottleId = 'bottle_01_flute';
 
-    // Tracked bottle within 1.6 chunks -> gentle 0.35 bias
+    // Tracked bottle puzzle target within 1.6 chunks -> gentle 0.35 bias toward the target,
+    // even though the drained pickup spot is far away.
     const near = createGuidanceInput({
       ...released,
       save: { ...released.save },
-      bottleTargets: new Map([['bottle_01_flute', { x: CHUNK_SIZE, z: 0 }]]),
+      bottleTargets: new Map([
+        ['bottle_01_flute', { x: 99999, z: 99999, targetX: CHUNK_SIZE, targetZ: 0 }],
+      ]),
     });
-    expect(resolveSmartGuidanceTarget(near)).toMatchObject({ passiveStrength: 0.35 });
+    expect(resolveSmartGuidanceTarget(near)).toMatchObject({
+      x: CHUNK_SIZE,
+      z: 0,
+      passiveStrength: 0.35,
+    });
 
-    // Far tracked bottle + nearby unlit shrine -> 0.30 shrine bias
+    // Far tracked bottle target + nearby unlit shrine -> 0.30 shrine bias
     const far = createGuidanceInput({
       ...released,
       save: { ...released.save },
-      bottleTargets: new Map([['bottle_01_flute', { x: 99999, z: 99999 }]]),
+      bottleTargets: new Map([
+        ['bottle_01_flute', { x: 99999, z: 99999, targetX: 99999, targetZ: 99999 }],
+      ]),
       unlitShrines: [{ x: 200, z: 100, biomeId: 'mossy_shallows' }],
     });
     expect(resolveSmartGuidanceTarget(far)).toMatchObject({
@@ -147,6 +159,34 @@ describe('src/app/systems/worldQueries', () => {
       unlitShrines: [],
     });
     expect(resolveSmartGuidanceTarget(empty)).toBeNull();
+  });
+
+  it('resolveSmartGuidanceTarget uses the pickup spot only before collection and the puzzle target after', () => {
+    // Uncollected (Stage 4): aim at the bottle's floating pickup spot (x, z).
+    const uncollected = createGuidanceInput();
+    uncollected.save.tools.waterBell = true;
+    uncollected.save.tools.wishLanterns = true;
+    uncollected.save.awakenedWaters = ['lantern_cove'];
+    expect(resolveSmartGuidanceTarget(uncollected)).toMatchObject({ x: 1500, z: 200 });
+
+    // Tracked (Stage 5): aim at the Signature Prop puzzle target (targetX, targetZ), agreeing
+    // with the compass clue star / spatial beacon rather than pulling back to empty water.
+    const tracked = createGuidanceInput();
+    tracked.save.tools.waterBell = true;
+    tracked.save.tools.wishLanterns = true;
+    tracked.save.awakenedWaters = ['lantern_cove'];
+    tracked.save.bottlesFound = ['bottle_01_flute'];
+    tracked.save.activeBottleId = 'bottle_01_flute';
+    expect(resolveSmartGuidanceTarget(tracked)).toMatchObject({ x: 1800, z: 500 });
+
+    // Post-release tracked bottle also aims at the puzzle target.
+    const released = createGuidanceInput();
+    released.save.onboardingReleased = true;
+    released.save.activeBottleId = 'bottle_01_flute';
+    released.bottleTargets = new Map([
+      ['bottle_01_flute', { x: 1500, z: 200, targetX: 1200, targetZ: 300 }],
+    ]);
+    expect(resolveSmartGuidanceTarget(released)).toMatchObject({ x: 1200, z: 300 });
   });
 
   it('findLotusTriangleCornerIndex detects all 3 vertices around a giant_lotus_altar', () => {

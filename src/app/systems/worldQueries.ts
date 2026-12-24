@@ -23,8 +23,12 @@ export interface SmartGuidanceInput {
   boathouse: { x: number; z: number };
   /** Currently loaded unlit shrine candidates with their biome. */
   unlitShrines: readonly { x: number; z: number; biomeId: BiomeId }[];
-  /** Drift bottle placement targets keyed by bottle id. */
-  bottleTargets: ReadonlyMap<string, { x: number; z: number }>;
+  /**
+   * Drift bottle placements keyed by bottle id. `x`/`z` is the floating bottle's
+   * pickup spot; `targetX`/`targetZ` is its Signature Prop puzzle location (where the
+   * compass clue star and spatial beacon point once the bottle is tracked).
+   */
+  bottleTargets: ReadonlyMap<string, { x: number; z: number; targetX: number; targetZ: number }>;
   /** Currently loaded Outpost Pier positions (sundial hosts). */
   outpostPiers: readonly { x: number; z: number }[];
 }
@@ -73,11 +77,14 @@ export function resolveSmartGuidanceTarget(input: SmartGuidanceInput): SmartGuid
     }
     if (save.bottlesFound.length === 0) {
       const bottle = input.bottleTargets.get('bottle_01_flute');
-      if (bottle) return { ...bottle, passiveStrength: 0.6 };
+      // Not collected yet: guide to the bottle's floating pickup spot, not its puzzle target.
+      if (bottle) return { x: bottle.x, z: bottle.z, passiveStrength: 0.6 };
     }
     if (save.activeBottleId !== null) {
       const tracked = input.bottleTargets.get(save.activeBottleId);
-      if (tracked) return { ...tracked, passiveStrength: 0.55 };
+      // Tracked: guide to the Signature Prop puzzle target so fireflies agree with the
+      // compass clue star and spatial beacon instead of pulling back to empty pickup water.
+      if (tracked) return { x: tracked.targetX, z: tracked.targetZ, passiveStrength: 0.55 };
     }
     const pier = nearestOf(boatX, boatZ, input.outpostPiers);
     if (pier) return { ...pier, passiveStrength: 0.55 };
@@ -87,8 +94,11 @@ export function resolveSmartGuidanceTarget(input: SmartGuidanceInput): SmartGuid
   // Post-release: gentle, local, opt-in guidance only
   if (save.activeBottleId !== null) {
     const tracked = input.bottleTargets.get(save.activeBottleId);
-    if (tracked && toroidalDistance(boatX, boatZ, tracked.x, tracked.z) <= 1.6 * CHUNK_SIZE) {
-      return { ...tracked, passiveStrength: 0.35 };
+    if (
+      tracked &&
+      toroidalDistance(boatX, boatZ, tracked.targetX, tracked.targetZ) <= 1.6 * CHUNK_SIZE
+    ) {
+      return { x: tracked.targetX, z: tracked.targetZ, passiveStrength: 0.35 };
     }
   }
   const nearbyShrine = nearestOf(
