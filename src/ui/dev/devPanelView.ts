@@ -121,6 +121,9 @@ export class DevPanelView {
   private toastTimer = 0;
   private instantSnap = true;
   private drag: DragState | null = null;
+  private selectedPhenomenon: (typeof PHENOMENA)[number] = PHENOMENA[0];
+  private selectedBiomeMoment: (typeof BIOME_MOMENTS)[number] = BIOME_MOMENTS[0];
+  private scenarioStatusNode: HTMLElement | null = null;
 
   constructor(
     private readonly bridge: DevBridge,
@@ -345,6 +348,12 @@ export class DevPanelView {
       'scenario',
       `${snap.scenarioPhase}${snap.activeSpotlight ? ` · ${snap.activeSpotlight}` : ''}`,
     );
+    if (this.scenarioStatusNode) {
+      setText(
+        this.scenarioStatusNode,
+        `Phase: ${snap.scenarioPhase}${snap.activeSpotlight ? ` · ${snap.activeSpotlight}` : ''}`,
+      );
+    }
   }
 
   private renderActiveTab(): void {
@@ -424,16 +433,22 @@ export class DevPanelView {
     weatherSec.appendChild(weatherRow);
 
     const scenarioSec = section('SCENARIO DIRECTOR');
-    scenarioSec.appendChild(
-      el(
-        'div',
-        'dev-substatus',
-        `Phase: ${snap.scenarioPhase}${snap.activeSpotlight ? ` · ${snap.activeSpotlight}` : ''}`,
-      ),
+    this.scenarioStatusNode = el(
+      'div',
+      'dev-substatus',
+      `Phase: ${snap.scenarioPhase}${snap.activeSpotlight ? ` · ${snap.activeSpotlight}` : ''}`,
     );
+    scenarioSec.appendChild(this.scenarioStatusNode);
     scenarioSec.appendChild(el('div', 'dev-subtitle', 'Global Phenomena'));
     const phenRow = row();
-    const phenSelect = selectEl(PHENOMENA.map(humanize), humanize(PHENOMENA[0]), () => {});
+    const phenSelect = selectEl(
+      PHENOMENA.map(humanize),
+      humanize(this.selectedPhenomenon),
+      (value) => {
+        const id = PHENOMENA.find((candidate) => humanize(candidate) === value);
+        if (id) this.selectedPhenomenon = id;
+      },
+    );
     phenSelect.setAttribute('aria-label', 'Global phenomenon');
     phenRow.append(
       phenSelect,
@@ -441,7 +456,9 @@ export class DevPanelView {
         const id = PHENOMENA[phenSelect.selectedIndex];
         if (id) {
           this.bridge.triggerPhenomenon(id);
-          this.renderActiveTab();
+          this.selectedPhenomenon = id;
+          this.announce(`Triggered ${humanize(id)} · ${snap.weather ?? 'world changing'}`);
+          this.refreshTelemetry();
         }
       }),
     );
@@ -450,8 +467,11 @@ export class DevPanelView {
     const momentRow = row();
     const momentSelect = selectEl(
       BIOME_MOMENTS.map(humanize),
-      humanize(BIOME_MOMENTS[0]),
-      () => {},
+      humanize(this.selectedBiomeMoment),
+      (value) => {
+        const id = BIOME_MOMENTS.find((candidate) => humanize(candidate) === value);
+        if (id) this.selectedBiomeMoment = id;
+      },
     );
     momentSelect.setAttribute('aria-label', 'Biome moment');
     momentRow.append(
@@ -460,7 +480,9 @@ export class DevPanelView {
         const id = BIOME_MOMENTS[momentSelect.selectedIndex];
         if (id) {
           this.bridge.triggerBiomeMoment(id);
-          this.renderActiveTab();
+          this.selectedBiomeMoment = id;
+          this.announce(`Triggered ${humanize(id)} · traveling to its biome`);
+          this.refreshTelemetry();
         }
       }),
     );

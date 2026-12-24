@@ -343,6 +343,18 @@ describe('DevPanelView', () => {
     inputEvent(phenSelect, 'change');
     clickButton(root, 'Trigger Phenomenon');
     expect(bridge.triggerPhenomenon).toHaveBeenCalledWith('lantern_tide');
+    expect(
+      root.querySelector<HTMLSelectElement>('select[aria-label="Global phenomenon"]')?.value,
+    ).toBe('lantern tide');
+    const momentSelect = root.querySelector<HTMLSelectElement>('select[aria-label="Biome moment"]');
+    if (!momentSelect) throw new Error('moment select missing');
+    momentSelect.value = 'tidal resonance';
+    inputEvent(momentSelect, 'change');
+    clickButton(root, 'Trigger Biome Moment');
+    expect(bridge.triggerBiomeMoment).toHaveBeenCalledWith('tidal_resonance');
+    expect(root.querySelector<HTMLSelectElement>('select[aria-label="Biome moment"]')?.value).toBe(
+      'tidal resonance',
+    );
     clickButton(root, 'golden koi');
     expect(bridge.triggerStillnessEncounter).toHaveBeenCalledWith('golden_koi');
 
