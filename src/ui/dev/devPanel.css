@@ -19,12 +19,18 @@
   display: none !important;
 }
 
-[data-dev-panel].is-right {
+[data-dev-panel].is-floating {
   right: 12px;
+  left: auto;
 }
 
-[data-dev-panel].is-left {
-  left: 12px;
+[data-dev-panel].is-dragging {
+  opacity: 0.96;
+  cursor: grabbing;
+}
+
+[data-dev-panel].is-dragging .dev-panel-header {
+  cursor: grabbing;
 }
 
 [data-dev-panel] input,
@@ -63,6 +69,8 @@
   padding: 8px 10px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
   flex: 0 0 auto;
+  cursor: grab;
+  touch-action: none;
 }
 
 .dev-panel-title {

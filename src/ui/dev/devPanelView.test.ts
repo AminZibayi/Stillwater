@@ -255,6 +255,53 @@ describe('DevPanelView', () => {
     expect(document.querySelector('[data-dev-panel]')).toBeNull();
   });
 
+  it('supports dragging and persists the floating position', () => {
+    window.localStorage.clear();
+    const { bridge } = createMockBridge();
+    const view = new DevPanelView(bridge, true);
+    const root = document.querySelector<HTMLElement>('[data-dev-panel]');
+    const header = root?.querySelector<HTMLElement>('.dev-panel-header');
+    if (!root || !header) throw new Error('panel missing');
+
+    const before = root.getBoundingClientRect();
+    header.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        pointerId: 7,
+        pointerType: 'mouse',
+        button: 0,
+        clientX: before.left + 20,
+        clientY: before.top + 10,
+      }),
+    );
+    header.dispatchEvent(
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        pointerId: 7,
+        pointerType: 'mouse',
+        button: 0,
+        clientX: before.left + 120,
+        clientY: before.top + 70,
+      }),
+    );
+    header.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        pointerId: 7,
+        pointerType: 'mouse',
+        button: 0,
+        clientX: before.left + 120,
+        clientY: before.top + 70,
+      }),
+    );
+
+    const stored = JSON.parse(window.localStorage.getItem('stillwater:dev:panel:v1') ?? '{}');
+    expect(stored.position).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+    expect(root.style.left).not.toBe('');
+    expect(root.style.top).not.toBe('');
+    view.dispose();
+  });
+
   it('stops pointerdown and wheel propagation at the panel root', () => {
     window.localStorage.clear();
     const { bridge } = createMockBridge();
@@ -423,7 +470,7 @@ describe('DevPanelView', () => {
       'stillwater:dev:panel:v1',
       JSON.stringify({
         open: true,
-        dockSide: 'left',
+        position: { x: 64, y: 48 },
         activeTab: 'debug',
         overlayFlags: { chunkGrid: true, colliders: false },
       }),
@@ -434,7 +481,9 @@ describe('DevPanelView', () => {
     expect(bridge.setOverlayFlag).toHaveBeenCalledWith('colliders', false);
     const root = document.querySelector<HTMLElement>('[data-dev-panel]');
     if (!root) throw new Error('panel missing');
-    expect(root.classList.contains('is-left')).toBe(true);
+    expect(root.classList.contains('is-floating')).toBe(true);
+    expect(root.style.left).toBe('64px');
+    expect(root.style.top).toBe('48px');
     expect(root.querySelector('.dev-tab-btn.is-active')?.textContent).toBe('Debug');
     expect(root.querySelector<HTMLElement>('.dev-panel-drawer')?.hidden).toBe(false);
     const chunkGridRow = Array.from(root.querySelectorAll('label')).find(

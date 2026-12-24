@@ -22,12 +22,29 @@ import {
 import './devPanel.css';
 
 const STORAGE_KEY = 'stillwater:dev:panel:v1';
+const PANEL_WIDTH_PX = 340;
+const PANEL_FALLBACK_HEIGHT_PX = 520;
+const VIEWPORT_MARGIN_PX = 12;
+
+interface PanelPosition {
+  x: number;
+  y: number;
+}
 
 interface PersistedPanelPrefs {
   open: boolean;
-  dockSide: 'right' | 'left';
+  /** Custom floating position; null means the default top-right corner. */
+  position: PanelPosition | null;
   activeTab: DevTabId;
   overlayFlags: Partial<DevOverlayFlags>;
+}
+
+interface DragState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  originX: number;
+  originY: number;
 }
 
 const TABS: readonly DevTabId[] = ['world', 'teleport', 'vars', 'debug', 'state'];
@@ -103,13 +120,14 @@ export class DevPanelView {
   private telemetryTimer = 0;
   private toastTimer = 0;
   private instantSnap = true;
+  private drag: DragState | null = null;
 
   constructor(
     private readonly bridge: DevBridge,
     autoOpen = false,
   ) {
     this.prefs = this.loadPrefs(autoOpen);
-    this.root = el('aside', `dev-panel-root is-${this.prefs.dockSide}`);
+    this.root = el('aside', 'dev-panel-root is-floating');
     this.root.setAttribute('data-dev-panel', 'true');
     this.root.setAttribute('dir', 'ltr');
 
@@ -135,13 +153,13 @@ export class DevPanelView {
     const header = el('div', 'dev-panel-header');
     this.statusBadge = el('span', 'dev-panel-status', '-- FPS | (0,0)');
 
-    const dockBtn = el('button', 'dev-icon-btn', '⇄');
+    const dockBtn = el('button', 'dev-icon-btn', '⌖');
     dockBtn.type = 'button';
-    dockBtn.title = 'Switch dock side';
-    dockBtn.setAttribute('aria-label', 'Switch dock side');
+    dockBtn.title = 'Reset floating position';
+    dockBtn.setAttribute('aria-label', 'Reset floating position');
     this.listen(dockBtn, 'click', () => {
-      this.prefs.dockSide = this.prefs.dockSide === 'right' ? 'left' : 'right';
-      this.root.className = `dev-panel-root is-${this.prefs.dockSide}`;
+      this.prefs.position = null;
+      this.applyPosition();
       this.savePrefs();
     });
 
@@ -152,6 +170,13 @@ export class DevPanelView {
     this.listen(closeBtn, 'click', () => this.setOpen(false));
 
     header.append(el('span', 'dev-panel-title', 'DEV PANEL'), this.statusBadge, dockBtn, closeBtn);
+    header.setAttribute('aria-label', 'Drag developer panel');
+    header.style.touchAction = 'none';
+    header.style.cursor = 'grab';
+    this.listen(header, 'pointerdown', (event) => this.beginDrag(event));
+    this.listen(header, 'pointermove', (event) => this.moveDrag(event));
+    this.listen(header, 'pointerup', (event) => this.endDrag(event));
+    this.listen(header, 'pointercancel', (event) => this.endDrag(event));
 
     const tabs = el('div', 'dev-panel-tabs');
     for (const tab of TABS) {
@@ -174,6 +199,7 @@ export class DevPanelView {
     document.body.appendChild(this.root);
 
     this.applyPersistedOverlayFlags();
+    this.applyPosition();
     this.syncVisibility();
     this.refreshTelemetry();
     this.renderActiveTab();
@@ -206,6 +232,79 @@ export class DevPanelView {
   private syncVisibility(): void {
     this.drawer.hidden = !this.prefs.open;
     this.pill.hidden = this.prefs.open;
+  }
+
+  private beginDrag(event: Event): void {
+    if (!(event instanceof PointerEvent) || (event.pointerType === 'mouse' && event.button !== 0))
+      return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('button')) return;
+    const rect = this.root.getBoundingClientRect();
+    this.drag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: rect.left,
+      originY: rect.top,
+    };
+    this.root.classList.add('is-dragging');
+    try {
+      const handle = event.currentTarget as HTMLElement | null;
+      handle?.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Pointer capture can be unavailable in synthetic DOM test environments.
+    }
+  }
+
+  private moveDrag(event: Event): void {
+    if (!(event instanceof PointerEvent) || !this.drag || event.pointerId !== this.drag.pointerId)
+      return;
+    const dx = event.clientX - this.drag.startX;
+    const dy = event.clientY - this.drag.startY;
+    this.setPosition(this.drag.originX + dx, this.drag.originY + dy);
+  }
+
+  private endDrag(event: Event): void {
+    if (!(event instanceof PointerEvent) || !this.drag || event.pointerId !== this.drag.pointerId)
+      return;
+    try {
+      const handle = event.currentTarget as HTMLElement | null;
+      if (handle?.hasPointerCapture?.(event.pointerId)) {
+        handle.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Pointer capture can be unavailable in synthetic DOM test environments.
+    }
+    this.drag = null;
+    this.root.classList.remove('is-dragging');
+    this.savePrefs();
+  }
+
+  private applyPosition(): void {
+    if (this.prefs.position) {
+      this.setPosition(this.prefs.position.x, this.prefs.position.y);
+    } else {
+      this.root.style.left = 'auto';
+      this.root.style.right = `${VIEWPORT_MARGIN_PX}px`;
+      this.root.style.top = `${VIEWPORT_MARGIN_PX}px`;
+    }
+  }
+
+  private setPosition(x: number, y: number): void {
+    const height = this.drawer.hidden
+      ? PANEL_FALLBACK_HEIGHT_PX
+      : this.drawer.getBoundingClientRect().height || PANEL_FALLBACK_HEIGHT_PX;
+    const maxX = Math.max(
+      VIEWPORT_MARGIN_PX,
+      window.innerWidth - PANEL_WIDTH_PX - VIEWPORT_MARGIN_PX,
+    );
+    const maxY = Math.max(VIEWPORT_MARGIN_PX, window.innerHeight - height - VIEWPORT_MARGIN_PX);
+    const clampedX = Math.min(maxX, Math.max(VIEWPORT_MARGIN_PX, x));
+    const clampedY = Math.min(maxY, Math.max(VIEWPORT_MARGIN_PX, y));
+    this.prefs.position = { x: clampedX, y: clampedY };
+    this.root.style.left = `${clampedX}px`;
+    this.root.style.right = 'auto';
+    this.root.style.top = `${clampedY}px`;
   }
 
   private refreshTelemetry(): void {
@@ -684,13 +783,13 @@ export class DevPanelView {
   }
 
   private loadPrefs(autoOpen: boolean): PersistedPanelPrefs {
-    let stored: Partial<PersistedPanelPrefs> = {};
+    let stored: Partial<PersistedPanelPrefs> & { dockSide?: 'right' | 'left' } = {};
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed: unknown = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          stored = parsed as Partial<PersistedPanelPrefs>;
+          stored = parsed as typeof stored;
         }
       }
     } catch {
@@ -706,9 +805,14 @@ export class DevPanelView {
       }
     }
 
+    const position =
+      stored.position && Number.isFinite(stored.position.x) && Number.isFinite(stored.position.y)
+        ? { x: stored.position.x, y: stored.position.y }
+        : null;
+
     return {
       open: autoOpen || stored.open === true,
-      dockSide: stored.dockSide === 'left' ? 'left' : 'right',
+      position,
       activeTab: isTabId(stored.activeTab) ? stored.activeTab : 'world',
       overlayFlags,
     };
@@ -720,7 +824,7 @@ export class DevPanelView {
         STORAGE_KEY,
         JSON.stringify({
           open: this.prefs.open,
-          dockSide: this.prefs.dockSide,
+          position: this.prefs.position,
           activeTab: this.prefs.activeTab,
           overlayFlags: this.bridge.getOverlayFlags(),
         }),

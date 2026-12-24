@@ -35,6 +35,21 @@ test.describe('Developer Control Panel', () => {
     const panel = page.locator('[data-dev-panel]');
     await expect(panel).toBeVisible();
     await expect(panel.locator('.dev-panel-drawer')).toBeVisible();
+
+    // The panel is a free-floating window, not a pinned dock.
+    const beforeDrag = await panel.locator('.dev-panel-drawer').boundingBox();
+    if (beforeDrag) {
+      await page.mouse.move(beforeDrag.x + 90, beforeDrag.y + 12);
+      await page.mouse.down();
+      await page.mouse.move(beforeDrag.x - 220, beforeDrag.y + 80, { steps: 8 });
+      await page.mouse.up();
+      await expect
+        .poll(async () => {
+          const after = await panel.locator('.dev-panel-drawer').boundingBox();
+          return after ? after.x : beforeDrag.x;
+        })
+        .not.toBe(beforeDrag.x);
+    }
     await expect
       .poll(() =>
         page.evaluate(() => {
@@ -76,6 +91,18 @@ test.describe('Developer Control Panel', () => {
     await expect(panel.getByRole('button', { name: 'rain' })).toHaveClass(/is-active/);
     await expect.poll(async () => (await readTelemetry())?.weather).toBe('rain');
     await expect(page.locator('#weatherGlassCaption')).toContainText(/rain/i);
+
+    // Scenario Director: forcing a phenomenon applies its weather/time conditions;
+    // forcing a biome moment applies its biome and matching conditions.
+    await panel.getByLabel('Global phenomenon').selectOption({ label: 'lantern tide' });
+    await panel.getByRole('button', { name: 'Trigger Phenomenon' }).click();
+    await expect.poll(async () => (await readTelemetry())?.activeSpotlight).toBe('lantern_tide');
+    await expect.poll(async () => (await readTelemetry())?.scenarioPhase).toBe('PRIMING');
+
+    await panel.getByLabel('Biome moment').selectOption({ label: 'tidal resonance' });
+    await panel.getByRole('button', { name: 'Trigger Biome Moment' }).click();
+    await expect.poll(async () => (await readTelemetry())?.activeSpotlight).toBe('tidal_resonance');
+    await expect.poll(async () => (await readTelemetry())?.activeBiomeId).toBe('moonlit_inlet');
 
     // Teleport tab: filter to Lotus Basin and jump.
     await panel.getByRole('button', { name: 'Teleport' }).click();
