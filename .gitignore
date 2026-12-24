@@ -30,3 +30,6 @@ Thumbs.db
 *.mp4
 *.zip
 *.docx
+
+# OpenCode worktrees
+.worktrees/
