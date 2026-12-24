@@ -81,6 +81,95 @@ async function readSavedLitSanctuaries(page: import('@playwright/test').Page): P
     .toEqual([]);
 }
 
+/** Isometric Z squash and Lantern Cove's first Stone Shrine world position (chunk 0,0). */
+const ISO_SQUASH = 0.58;
+const FIRST_SHRINE = { x: 340, z: -210 };
+
+/**
+ * Parses the HUD coords readout (`"{m}m {N|S} · {m}m {E|W}"`) back into world coordinates.
+ * The readout rounds to the nearest 10 world units, so this is accurate to ~±5 units.
+ */
+function parseBoatCoords(text: string): { x: number; z: number } | null {
+  const matches = Array.from(text.matchAll(/(\d+)\s*m\s*([NSEW])/g));
+  if (matches.length < 2) return null;
+  let x = 0;
+  let z = 0;
+  for (const match of matches) {
+    const meters = Number(match[1]);
+    switch (match[2]) {
+      case 'N':
+        z = -meters * 10;
+        break;
+      case 'S':
+        z = meters * 10;
+        break;
+      case 'E':
+        x = meters * 10;
+        break;
+      case 'W':
+        x = -meters * 10;
+        break;
+    }
+  }
+  return { x, z };
+}
+
+/**
+ * Stops auto-drift, then waits until the boat's coords readout stops changing (the hull has
+ * settled and the follow camera has caught up), returning the settled world position.
+ */
+async function readSettledBoatCoords(
+  page: import('@playwright/test').Page,
+): Promise<{ x: number; z: number }> {
+  await page.locator('#autoDriftBtn').click();
+  let last = '';
+  let stableReads = 0;
+  let result: { x: number; z: number } | null = null;
+  const deadline = Date.now() + 8_000;
+  while (Date.now() < deadline) {
+    const text = ((await page.locator('#coordsText').textContent()) ?? '').trim();
+    const parsed = parseBoatCoords(text);
+    if (parsed && text !== '' && text === last) {
+      stableReads += 1;
+      result = parsed;
+      if (stableReads >= 3) return result;
+    } else {
+      stableReads = 0;
+      last = text;
+      if (parsed) result = parsed;
+    }
+    await page.waitForTimeout(250);
+  }
+  if (!result) throw new Error('boat coordinates never stabilized');
+  // Give the smooth-follow camera a final moment to latch onto the settled hull.
+  await page.waitForTimeout(500);
+  return result;
+}
+
+/**
+ * Projects a world point to client (CSS-pixel) coordinates using the settled boat position as
+ * the camera proxy. `autoDensity: true` makes `app.screen` equal the canvas CSS rect, and the
+ * default zoom is 1, so the inverse of `CameraSystem.screenToWorld` reduces to this mapping.
+ */
+async function projectWorldToScreen(
+  page: import('@playwright/test').Page,
+  world: { x: number; z: number },
+  boat: { x: number; z: number },
+): Promise<{ x: number; y: number } | null> {
+  return page.evaluate(
+    ({ wx, wz, bx, bz, squash }) => {
+      const canvas = document.querySelector('canvas');
+      if (!canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      const zoom = 1;
+      const sx = (wx - bx) * zoom + rect.width / 2;
+      const sy = (wz - bz) * squash * zoom + rect.height / 2;
+      return { x: rect.left + sx, y: rect.top + sy };
+    },
+    { wx: world.x, wz: world.z, bx: boat.x, bz: boat.z, squash: ISO_SQUASH },
+  );
+}
+
 test('fresh run HUD minimalism: tool buttons hidden and Help lists only unlocked controls', async ({
   page,
 }) => {
@@ -111,21 +200,23 @@ test('shrine click regression: clicking Lantern Cove first unlit shrine does not
 
   await expect(page.locator('#landmarkCount')).toHaveText('0 lit');
 
-  // First shrine world pos for chunk (0,0) is (340, -210); map to screen via iso (x, z*0.58).
-  const point = await page.evaluate(() => {
-    const c = document.querySelector('canvas');
-    if (!c) return null;
-    const rect = c.getBoundingClientRect();
-    const W = c.width || rect.width;
-    const H = c.height || rect.height;
-    const ix = 340;
-    const iy = -210 * 0.58;
-    const sx = W / 2 + ix;
-    const sy = H / 2 + iy;
-    return { x: rect.left + sx * (rect.width / W), y: rect.top + sy * (rect.height / H) };
-  });
-  expect(point).not.toBeNull();
-  if (point) await page.mouse.click(point.x, point.y);
+  // Stop the boat and let the follow camera settle so the projection below is stable, then
+  // read the live hull position from the coords readout to compensate for any drift.
+  const boat = await readSettledBoatCoords(page);
+  const point = await projectWorldToScreen(page, FIRST_SHRINE, boat);
+  expect(point, 'shrine should project to an on-screen point').not.toBeNull();
+  if (!point) return;
+  const canvasBox = await page.locator('canvas').first().boundingBox();
+  expect(canvasBox).not.toBeNull();
+  if (canvasBox) {
+    expect(point.x).toBeGreaterThanOrEqual(canvasBox.x);
+    expect(point.x).toBeLessThanOrEqual(canvasBox.x + canvasBox.width);
+    expect(point.y).toBeGreaterThanOrEqual(canvasBox.y);
+    expect(point.y).toBeLessThanOrEqual(canvasBox.y + canvasBox.height);
+  }
+
+  // Clicking the unlit first shrine must route through the non-lighting inspection path.
+  await page.mouse.click(point.x, point.y);
 
   await expect(page.locator('#landmarkCount')).toHaveText('0 lit');
   await readSavedLitSanctuaries(page);
