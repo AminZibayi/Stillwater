@@ -10,7 +10,6 @@ import type { DriftBottleActor, PondChunk } from './worldTypes';
 
 /** WorldView-owned hooks the drift-bottle frame renderer calls back into. */
 export interface DriftBottleViewHooks {
-  chunks: Map<string, PondChunk>;
   syncVisual: (db: DriftBottleActor) => void;
   collect: (ch: PondChunk) => void;
 }

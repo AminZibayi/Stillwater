@@ -403,7 +403,7 @@ export function computeNeighborLandmarkFootprints(cx: number, cz: number): Spati
       }
 
       if (!(cnx === 0 && cnz === 0) && hasOutpostPier(cnx, cnz)) {
-        const pier = getChunkPierWorldPos(ncx, ncz);
+        const pier = getChunkPierWorldPos(cnx, cnz);
         if (pier.x >= minX && pier.x <= maxX && pier.z >= minZ && pier.z <= maxZ) {
           out.push({
             x: pier.x,
@@ -462,19 +462,17 @@ export function pushPointOutsideSolids(
   let outZ = z;
   let pushed = false;
   for (const s of solids) {
+    const rx = (s.rx ?? s.r) + margin;
+    const rz = (s.rz ?? s.r) + margin;
     const dx = outX - s.x;
     const dz = outZ - s.z;
-    const minDist = s.r + margin;
-    const distSq = dx * dx + dz * dz;
-    if (distSq < minDist * minDist) {
-      const dist = Math.sqrt(distSq);
-      if (dist > 0.001) {
-        const push = minDist - dist;
-        outX += (dx / dist) * push;
-        outZ += (dz / dist) * push;
-      } else {
-        outX += minDist;
-      }
+    const norm = (dx * dx) / (rx * rx) + (dz * dz) / (rz * rz);
+    if (norm < 1) {
+      const angle = dx !== 0 || dz !== 0 ? Math.atan2(dz / rz, dx / rx) : 0;
+      const borderX = s.x + Math.cos(angle) * rx;
+      const borderZ = s.z + Math.sin(angle) * rz;
+      outX = borderX;
+      outZ = borderZ;
       pushed = true;
     }
   }
@@ -501,13 +499,17 @@ export function steerVelocityAroundSolids(
   for (const s of solids) {
     const dx = x - s.x;
     const dz = z - s.z;
-    const avoidR = s.r + margin + lookahead;
-    const distSq = dx * dx + dz * dz;
-    if (distSq >= avoidR * avoidR || distSq < 0.0001) continue;
-    const dist = Math.sqrt(distSq);
-    const nx = dx / dist;
-    const nz = dz / dist;
-    const t = Math.max(0, 1 - dist / avoidR);
+    const avoidRx = (s.rx ?? s.r) + margin + lookahead;
+    const avoidRz = (s.rz ?? s.r) + margin + lookahead;
+    const norm = (dx * dx) / (avoidRx * avoidRx) + (dz * dz) / (avoidRz * avoidRz);
+    if (norm >= 1) continue;
+    const dist = Math.sqrt((dx * dx) / (avoidRx * avoidRx) + (dz * dz) / (avoidRz * avoidRz));
+    const gradX = dx / (avoidRx * avoidRx);
+    const gradZ = dz / (avoidRz * avoidRz);
+    const gradLen = Math.hypot(gradX, gradZ) || 1;
+    const nx = gradX / gradLen;
+    const nz = gradZ / gradLen;
+    const t = Math.max(0, 1 - dist);
     // Radial push away from solid center
     outVx += nx * strength * t * dt;
     outVz += nz * strength * t * dt;
@@ -539,10 +541,11 @@ export function isBreachArcClear(
     const sx = x + vx * duration * frac;
     const sz = z + vz * duration * frac;
     for (const s of solids) {
-      const minDist = s.r + margin;
+      const rx = (s.rx ?? s.r) + margin;
+      const rz = (s.rz ?? s.r) + margin;
       const dx = sx - s.x;
       const dz = sz - s.z;
-      if (dx * dx + dz * dz < minDist * minDist) {
+      if ((dx * dx) / (rx * rx) + (dz * dz) / (rz * rz) < 1) {
         return false;
       }
     }

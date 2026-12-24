@@ -14,7 +14,7 @@ export function spawnGoldenKoiVisitor(
   koi: GoldenKoiVisitor[],
   sim: WorldSim,
   glowPoolTex: Texture,
-  surfaceLayer: Container,
+  subsurfaceLayer: Container,
   boatX: number,
   boatZ: number,
 ): void {
@@ -30,7 +30,7 @@ export function spawnGoldenKoiVisitor(
   glow.tint = 0xffc46a;
   glow.scale.set(0.68, 0.4);
   glow.alpha = 0;
-  surfaceLayer.addChildAt(glow, 0);
+  subsurfaceLayer.addChildAt(glow, 0);
   koi.push({
     x: boatX + Math.cos(angle) * 58,
     z: boatZ + Math.sin(angle) * 44,

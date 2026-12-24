@@ -20,6 +20,8 @@ export interface IslandObstacle {
   x: number;
   z: number;
   r: number;
+  rx?: number;
+  rz?: number;
 }
 
 interface BoatEnvironment {
@@ -97,15 +99,14 @@ export function projectTargetOutOfIslands(
   let x = tx;
   let z = tz;
   for (const isl of islands) {
+    const rx = (isl.rx ?? isl.r) + margin;
+    const rz = (isl.rz ?? isl.r) + margin;
     const dx = x - isl.x;
     const dz = z - isl.z;
-    const dist = Math.hypot(dx, dz);
-    const minDist = isl.r + margin;
-    if (dist < minDist) {
-      const nx = dist > 0.01 ? dx / dist : 1;
-      const nz = dist > 0.01 ? dz / dist : 0;
-      x = isl.x + nx * minDist;
-      z = isl.z + nz * minDist;
+    if ((dx * dx) / (rx * rx) + (dz * dz) / (rz * rz) < 1) {
+      const angle = dx !== 0 || dz !== 0 ? Math.atan2(dz / rz, dx / rx) : 0;
+      x = isl.x + Math.cos(angle) * rx;
+      z = isl.z + Math.sin(angle) * rz;
     }
   }
   return { x, z };
@@ -135,9 +136,12 @@ export function applyIslandAvoidance(
   for (const isl of islands) {
     const toX = isl.x - boatX;
     const toZ = isl.z - boatZ;
-    const dist = Math.hypot(toX, toZ);
-    const safeR = isl.r + boatClearance;
-    if (dist > safeR + lookAhead || dist < 0.01) continue;
+    const rx = (isl.rx ?? isl.r) + boatClearance;
+    const rz = (isl.rz ?? isl.r) + boatClearance;
+    const ellipseDist = Math.sqrt((toX * toX) / (rx * rx) + (toZ * toZ) / (rz * rz));
+    if (ellipseDist > 1 + lookAhead / Math.min(rx, rz) || ellipseDist < 0.01) continue;
+    const dist = Math.max(0.01, Math.hypot(toX, toZ));
+    const safeR = Math.sqrt(rx * rz);
 
     // Project island center onto desired heading ray
     const ahead = toX * ux + toZ * uz;
@@ -194,7 +198,12 @@ const BOTTLE_APPROACH_CLEARANCE = 50;
 function worstTargetClearance(x: number, z: number, islands: readonly IslandObstacle[]): number {
   let worst = Number.POSITIVE_INFINITY;
   for (const isl of islands) {
-    const c = Math.hypot(x - isl.x, z - isl.z) - isl.r;
+    const rx = isl.rx ?? isl.r;
+    const rz = isl.rz ?? isl.r;
+    const dx = x - isl.x;
+    const dz = z - isl.z;
+    const norm = Math.sqrt((dx * dx) / (rx * rx) + (dz * dz) / (rz * rz));
+    const c = norm < 1 ? -Math.max(rx, rz) : Math.hypot(dx, dz) - Math.max(rx, rz);
     if (c < worst) worst = c;
   }
   return worst;

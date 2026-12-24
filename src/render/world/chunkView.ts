@@ -2,6 +2,7 @@ import {
   type BiomeId,
   type SignaturePropType,
   getBiomeShrineAct,
+  getChunkPierWorldPos,
   getChunkSignaturePropWorldPos,
   hasFixedWeatherVane,
   hasPierSundial,
@@ -165,6 +166,7 @@ interface ChunkViewDeps {
   terrainLayer: Container;
   entityLayer: Container;
   surfaceLayer: Container;
+  padLayer: Container;
   airLayer: Container;
   lightLayer: Container;
   glowPoolTex: Texture;
@@ -415,10 +417,6 @@ export class ChunkView {
       biome.signatureProp,
       ox,
       oz,
-      isOrigin,
-      lanX,
-      lanZ,
-      [],
       rng,
       colliders,
       sigPos,
@@ -470,13 +468,11 @@ export class ChunkView {
         ? this.createOutpostPier(
             canonKey,
             biome.id,
-            ox,
-            oz,
+            canonicalCx,
+            canonicalCz,
             lanX,
             lanZ,
-            [],
             signatureProp,
-            rng,
             colliders,
             hasPierSundial(canonicalCx, canonicalCz),
           )
@@ -698,8 +694,8 @@ export class ChunkView {
         const container = new Container();
         const gfx = new Graphics();
         container.addChild(gfx);
-        container.zIndex = 1000 + Math.round(pz);
-        this.deps.surfaceLayer.addChild(container);
+        container.zIndex = Math.round(pz);
+        this.deps.padLayer.addChild(container);
 
         const hasFrog = i === 1 && rng() < frogChance;
         pads.push({
@@ -1033,34 +1029,27 @@ export class ChunkView {
   private createOutpostPier(
     key: string,
     biomeId: BiomeId,
-    ox: number,
-    oz: number,
+    canonicalCx: number,
+    canonicalCz: number,
     lanX: number,
     lanZ: number,
-    islands: Island[],
     signatureProp: BiomeSignatureProp | undefined,
-    rng: () => number,
     colliders: StaticColliderRegistry,
     hasSundial = false,
   ): MooringPier | undefined {
-    let px = ox + CHUNK_SIZE * 0.5;
-    let pz = oz + CHUNK_SIZE * 0.5;
-    let placed = false;
+    const pierPos = getChunkPierWorldPos(canonicalCx, canonicalCz);
+    const px = pierPos.x;
+    const pz = pierPos.z;
+    const slipX = px + 56;
+    const slipZ = pz + 40;
 
-    for (let attempt = 0; attempt < 18; attempt++) {
-      const candX = ox + 210 + rng() * (CHUNK_SIZE - 420);
-      const candZ = oz + 210 + rng() * (CHUNK_SIZE - 420);
-      if (Math.hypot(candX - lanX, candZ - lanZ) < 125) continue;
-      if (signatureProp && Math.hypot(candX - signatureProp.x, candZ - signatureProp.z) < 120) {
-        continue;
-      }
-      if (islands.some((isl) => Math.hypot(candX - isl.x, candZ - isl.z) < isl.r + 88)) continue;
-      px = candX;
-      pz = candZ;
-      placed = true;
-      break;
+    if (Math.hypot(px - lanX, pz - lanZ) < 125) return undefined;
+    if (signatureProp && Math.hypot(px - signatureProp.x, pz - signatureProp.z) < 120)
+      return undefined;
+    if (Math.hypot(slipX - lanX, slipZ - lanZ) < 86) return undefined;
+    if (signatureProp && Math.hypot(slipX - signatureProp.x, slipZ - signatureProp.z) < 58 + 24) {
+      return undefined;
     }
-    if (!placed) return undefined;
 
     const container = new Container();
     const gfx = new Graphics();
@@ -1118,10 +1107,6 @@ export class ChunkView {
     type: SignaturePropType,
     ox: number,
     oz: number,
-    _isOrigin: boolean,
-    _lanX: number,
-    _lanZ: number,
-    _islands: Island[],
     rng: () => number,
     colliders: StaticColliderRegistry,
     sigPos?: { x: number; z: number },

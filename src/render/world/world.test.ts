@@ -533,6 +533,28 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
   });
 });
 
+describe('Negative-Z Lily Pad Surface Sorting', () => {
+  it('keeps pad containers above surfaceGfx at the northern pond boundary', () => {
+    const world = new WorldView();
+    const wx = 0;
+    const wz = WORLD_MIN_CHUNK_Z * CHUNK_SIZE + CHUNK_SIZE * 0.5;
+    world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
+
+    expect(world.padLayer.parent).toBe(world.surfaceLayer);
+    expect(world.padLayer.sortableChildren).toBe(true);
+    for (const ch of world.chunks.values()) {
+      for (const pad of ch.pads) {
+        expect(pad.container.zIndex).toBe(Math.round(pad.z + pad.oz));
+        if (ch.canonicalCz === WORLD_MIN_CHUNK_Z) {
+          expect(pad.container.zIndex).toBeLessThan(0);
+        }
+      }
+    }
+
+    world.dispose(new NullStaticColliders());
+  });
+});
+
 describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
   it('guarantees zero shrine-island rim conflicts, zero pads/fish on land, and strict layer separation across all 128 chunks', () => {
     const world = new WorldView();
@@ -547,7 +569,7 @@ describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
           expect(ch).toBeDefined();
           if (!ch) continue;
 
-          // 1. Shrines live in entityLayer, islands live in terrainLayer, pads live in surfaceLayer
+          // 1. Shrines live in entityLayer, islands live in terrainLayer, pads live in padLayer
           expect(ch.lantern.container.parent).toBe(world.entityLayer);
           for (const isl of ch.islands) {
             expect(isl.container.parent).toBe(world.terrainLayer);
@@ -560,7 +582,8 @@ describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
 
           // 2. Lily pads & lotuses never spawn on islands or water-anchored shrines
           for (const pad of ch.pads) {
-            expect(pad.container.parent).toBe(world.surfaceLayer);
+            expect(pad.container.parent).toBe(world.padLayer);
+            expect(pad.container.zIndex).toBe(Math.round(pad.z));
             for (const isl of ch.islands) {
               const dx = pad.x - isl.x;
               const dz = pad.z - isl.z;

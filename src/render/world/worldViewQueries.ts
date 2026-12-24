@@ -22,7 +22,7 @@ export function computeActiveIslands(chunks: Map<string, PondChunk>): IslandObst
   const out: IslandObstacle[] = [];
   for (const ch of chunks.values()) {
     for (const isl of ch.islands) {
-      out.push({ x: isl.x, z: isl.z, r: Math.max(isl.r, isl.maxVisualR * 0.92) });
+      out.push({ x: isl.x, z: isl.z, r: isl.r, rx: isl.rx, rz: isl.rz });
     }
     // Water-anchored stone lanterns are standalone solid obstacles; island-mounted shrines
     // are already enclosed by their host island obstacle.

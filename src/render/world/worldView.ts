@@ -81,6 +81,7 @@ export class WorldView {
   public readonly waterLayer = new Container();
   public readonly subsurfaceLayer = new Container();
   public readonly surfaceLayer = new Container();
+  public readonly padLayer = new Container();
   public readonly terrainLayer = new Container();
   public readonly entityLayer = new Container();
   public readonly airLayer = new Container();
@@ -131,6 +132,9 @@ export class WorldView {
     this.surfaceLayer.sortableChildren = true;
     this.surfaceGfx.zIndex = 0;
     this.surfaceLayer.addChild(this.surfaceGfx);
+    this.padLayer.sortableChildren = true;
+    this.padLayer.zIndex = 1;
+    this.surfaceLayer.addChild(this.padLayer);
     this.terrainLayer.sortableChildren = true;
     this.entityLayer.sortableChildren = true;
     this.airLayer.addChild(this.dragonflyGfx);
@@ -158,6 +162,7 @@ export class WorldView {
       terrainLayer: this.terrainLayer,
       entityLayer: this.entityLayer,
       surfaceLayer: this.surfaceLayer,
+      padLayer: this.padLayer,
       airLayer: this.airLayer,
       lightLayer: this.lightLayer,
       glowPoolTex: this.glowPoolTex,
@@ -572,7 +577,6 @@ export class WorldView {
     this.surfaceGfx.clear();
 
     const bottleHooks: driftBottles.DriftBottleViewHooks = {
-      chunks: this.chunks,
       syncVisual: (db) => this.syncDriftBottleVisual(db),
       collect: (chunk) => this.collectDriftBottleActor(chunk),
     };

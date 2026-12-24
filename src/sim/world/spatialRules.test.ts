@@ -132,6 +132,17 @@ describe('Runtime Solid Avoidance & Breach Safety', () => {
     expect(isBreachArcClear(25, 100, -64, 0, 1.0, solids, 16)).toBe(true);
   });
 
+  it('uses ellipse radii instead of circular radius for stretched islands', () => {
+    const ellipse = [{ x: 100, z: 100, r: 62, rx: 100, rz: 48 }];
+
+    const northPoint = pushPointOutsideSolids(100, 170, 18, ellipse);
+    expect(northPoint.pushed).toBe(false);
+
+    const eastPoint = pushPointOutsideSolids(201, 100, 18, ellipse);
+    expect(eastPoint.pushed).toBe(true);
+    expect(northPoint.z).toBe(170);
+  });
+
   it('nudges conflicting points to open water outside all solid footprints', () => {
     const footprints: SpatialFootprint[] = [
       { x: 0, z: 0, rx: 60, rz: 60, kind: 'island', solid: true },

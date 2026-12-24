@@ -39,9 +39,10 @@ export function setupScene(
   worldRoot.addChild(world.waterLayer);
   // 2. Subsurface layer (underwater pond fish & golden koi — cleanly beneath lotus pads & boats)
   worldRoot.addChild(world.subsurfaceLayer);
-  // 3. Water-surface layer (drifting leaves, pier slips, lotus altars, flat lily pads & lotuses, wake)
-  worldRoot.addChild(world.surfaceLayer);
+  // 3. Wake/ripples remain below floating pads and lotus altars, but above subsurface fish.
   worldRoot.addChild(vfx.underLayer);
+  // 4. Water-surface layer (drifting leaves, pier slips, lotus altars, flat lily pads & lotuses)
+  worldRoot.addChild(world.surfaceLayer);
   // 4. Terrain layer (opaque island banks/moss & boathouse islet — always above fish/pads, below shrines)
   worldRoot.addChild(world.terrainLayer);
   // 5. Entity layer (Z-sorted standing actors: shrines, piers, cabins, reeds, solid props, bottles, breaching fish, boat)
