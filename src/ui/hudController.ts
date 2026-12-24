@@ -98,10 +98,13 @@ export class HudController {
       dayCycleToggle: this.dom.dayCycleToggle,
       paceGroup,
       onBeforeOpen: () => this.closeDrawers(),
-      onOpen: (_kind, local) => {
+      onOpen: (kind, local) => {
         if (this.runtime.state.nearbyWorldInstrument && local) {
           this.dom.worldInstrumentWhisper?.setAttribute('aria-expanded', 'true');
         }
+        // Opening the clock/weather dial — from the HUD medallion button or a world-instrument
+        // dial — counts as trying that portable instrument, clearing its untried-tool halo.
+        this.markToolTried(kind === 'clock' ? 'portableClock' : 'portableWeatherGlass');
       },
       onSelectTime: (time, local) => this.cb.onChangeTime(time, { fromWorldInstrument: local }),
       onSelectWeather: (weather) => this.cb.onChangeWeather(weather),

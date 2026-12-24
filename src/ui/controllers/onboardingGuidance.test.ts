@@ -378,9 +378,11 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
     expect(compassBtn.classList.contains('tool-untried')).toBe(false);
     journalBtn.click();
     expect(journalBtn.classList.contains('tool-untried')).toBe(false);
-    hud.openLocalClockPopover();
+    // Clicking the HUD medallion buttons (not the world-instrument path) must clear the halo
+    // via the popover onOpen hook.
+    clockBtn.click();
     expect(clockBtn.classList.contains('tool-untried')).toBe(false);
-    hud.openLocalWeatherPopover();
+    weatherBtn.click();
     expect(weatherBtn.classList.contains('tool-untried')).toBe(false);
     hud.dispose();
   });
