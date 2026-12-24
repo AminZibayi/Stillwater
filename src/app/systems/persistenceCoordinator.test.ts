@@ -48,6 +48,24 @@ describe('src/app/systems/PersistenceCoordinator', () => {
     coord.dispose();
   });
 
+  it('cancelAndDispose clears dirty state and blocks unload/pagehide timers', () => {
+    vi.useFakeTimers();
+    const persistFn = vi.fn().mockReturnValue(true);
+    const coord = new PersistenceCoordinator({
+      save: createDefaultSave(),
+      syncStatsBeforeSave: vi.fn(),
+      evaluateUnlocks: vi.fn(),
+      persistFn,
+      debounceMs: 3000,
+    });
+
+    coord.schedulePersist();
+    coord.cancelAndDispose();
+    vi.advanceTimersByTime(5000);
+
+    expect(persistFn).not.toHaveBeenCalled();
+  });
+
   it('keeps dirty flag and records lastSaveError when persistFn fails', () => {
     const persistFn = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
     const onPostSave = vi.fn();

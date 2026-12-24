@@ -299,6 +299,7 @@ export async function createGameRuntime(): Promise<void> {
     onRingChime: () => mission.triggerChime(),
     onReleaseWishLantern: () => mission.releaseWishLantern(),
     onResetJourney: () => {
+      persistenceCoordinator.cancelAndDispose();
       resetSave();
       window.location.reload();
     },

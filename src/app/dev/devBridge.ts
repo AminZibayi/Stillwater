@@ -50,7 +50,7 @@ import type {
 } from '@/core/devTypes';
 import { CHUNK_SIZE } from '@/core/iso';
 import { getBiomeName } from '@/platform/i18n';
-import { parseSaveJson, resetSave } from '@/platform/persistence';
+import { parseSaveJson, resetSave, saveState } from '@/platform/persistence';
 import type { DebugOverlayLayer } from '@/render/debug/debugOverlayLayer';
 import { getDriftBottleSpawnPlan } from '@/sim/missions/missionController';
 import { projectTargetOutOfIslands } from '@/sim/physics/rowingSim';
@@ -279,8 +279,10 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
   const applyImportedSave = (raw: string): { ok: boolean; error?: string } => {
     const parsed = parseSaveJson(raw);
     if (!parsed.ok) return { ok: false, error: parsed.error };
-    Object.assign(persistence.save, parsed.save);
-    persistence.persistNow();
+    persistence.cancelAndDispose();
+    if (!saveState(parsed.save)) {
+      return { ok: false, error: 'Failed to persist save' };
+    }
     reloadPage();
     return { ok: true };
   };
@@ -534,10 +536,14 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
       if (craft !== 'skiff' && craft !== 'quiet_launch') return;
       setCraftInternal(craft);
     },
-    exportSaveJson: () => JSON.stringify(persistence.save, null, 2),
+    exportSaveJson: () => {
+      persistence.persistNow();
+      return JSON.stringify(persistence.save, null, 2);
+    },
     importSaveJson: applyImportedSave,
     saveQuickSlot(slot) {
       try {
+        persistence.persistNow();
         window.sessionStorage.setItem(
           `${QUICK_SLOT_PREFIX}${slot}`,
           JSON.stringify(persistence.save),
@@ -556,12 +562,13 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
       if (!raw) return false;
       const parsed = parseSaveJson(raw);
       if (!parsed.ok) return false;
-      Object.assign(persistence.save, parsed.save);
-      persistence.persistNow();
+      persistence.cancelAndDispose();
+      if (!saveState(parsed.save)) return false;
       reloadPage();
       return true;
     },
     resetToFreshRun1() {
+      persistence.cancelAndDispose();
       resetSave();
       reloadPage();
     },
