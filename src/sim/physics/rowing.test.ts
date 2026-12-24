@@ -130,6 +130,19 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
     expect(openWater).toEqual({ x: 500, z: 500 });
   });
 
+  it('supports independent boat tuning overrides and finite noclip state', () => {
+    const boat = new BoatSimulation();
+    boat.tuning = { ...boat.tuning, maxSpeedMul: 2.5, turnMul: 0.25, noclip: true };
+    expect(boat.tuning.maxSpeedMul).toBe(2.5);
+    expect(boat.tuning.turnMul).toBe(0.25);
+    expect(boat.tuning.noclip).toBe(true);
+
+    boat.tuning.noclip = false;
+    boat.step(0.016, 1, 0, 0, 0, noopCallbacks, [{ x: 200, z: 100, r: 55 }]);
+    expect(Number.isFinite(boat.x)).toBe(true);
+    expect(Number.isFinite(boat.z)).toBe(true);
+  });
+
   it('smoothly deflects steering tangentially around approaching islands', () => {
     const islands: IslandObstacle[] = [{ x: 100, z: 0, r: 50 }];
     // Boat heading straight east toward the island center with slight +z offset

@@ -617,6 +617,12 @@ export class BoatSimulation {
     if (this.tuning.noclip !== this.lastNoclip) {
       this.lastNoclip = this.tuning.noclip;
       this.boatCollider?.setSensor(this.tuning.noclip);
+      if (!this.tuning.noclip && islands.length > 0) {
+        const safe = projectTargetOutOfIslands(this.x, this.z, islands, 52);
+        if (safe.x !== this.x || safe.z !== this.z) {
+          this.teleport(safe.x, safe.z);
+        }
+      }
     }
     const approach = this.bottleApproach;
     if (approach.phase === 'arrived' && !this.approachNotified) {
