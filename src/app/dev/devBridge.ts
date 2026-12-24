@@ -317,6 +317,11 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
       if (!resolved) return;
       applyScenarioConditions(resolved);
       services.scenarioDirector.forceTrigger(id as GlobalPhenomenonId);
+      render.vfx.spawnRipple(sim.boat.x, sim.boat.z, 180, 2.4, 1.7, 0.72);
+      render.vfx.spawnRipple(sim.boat.x, sim.boat.z, 110, 1.8, 1.2, 0.58);
+      if (id === 'lantern_tide' || id === 'starlight_mirror') {
+        render.vfx.spawnGoldenPetals(sim.boat.x, sim.boat.z);
+      }
     },
     triggerBiomeMoment(id) {
       const resolved = resolveBiomeMomentConditions(
@@ -333,6 +338,8 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
         if (target) teleportTo(target.x, target.z);
       }
       services.scenarioDirector.forceTrigger(id as BiomeMomentId);
+      render.vfx.spawnRipple(sim.boat.x, sim.boat.z, 220, 2.8, 1.8, 0.78);
+      render.vfx.spawnGoldenPetals(sim.boat.x, sim.boat.z);
     },
     triggerStillnessEncounter(kind) {
       if (kind === 'golden_koi') sim.world.spawnGoldenKoi(sim.boat.x, sim.boat.z);
