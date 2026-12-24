@@ -545,7 +545,7 @@ describe('Negative-Z Lily Pad Surface Sorting', () => {
     expect(world.padLayer.sortableChildren).toBe(true);
     for (const ch of world.chunks.values()) {
       for (const pad of ch.pads) {
-        expect(pad.container.zIndex).toBe(Math.round(pad.z));
+        expect(pad.container.zIndex).toBe(Math.round(pad.z + pad.oz));
         if (ch.canonicalCz === WORLD_MIN_CHUNK_Z) {
           expect(pad.container.zIndex).toBeLessThan(0);
         }
@@ -558,18 +558,33 @@ describe('Negative-Z Lily Pad Surface Sorting', () => {
 
 describe('Torus Wrap Pier Render Coordinates', () => {
   it('keeps an eastern-seam outpost pier in render-space coordinates', () => {
-    const world = new WorldView();
-    const wx = 8 * CHUNK_SIZE;
-    world.ensureChunks(wx, 0, new NullStaticColliders(), () => {});
-
-    for (const ch of world.chunks.values()) {
-      if (ch.pier?.kind === 'outpost') {
-        expect(ch.pier.x).toBeGreaterThanOrEqual(8 * CHUNK_SIZE);
-        expect(ch.pier.x).toBeLessThan(9 * CHUNK_SIZE);
+    let seam: { wrappedCx: number; x: number } | undefined;
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z && seam === undefined; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        if (!hasOutpostPier(cx, cz)) continue;
+        const wrappedCx = cx + WORLD_SIZE_X / CHUNK_SIZE;
+        const world = new WorldView();
+        world.ensureChunks(
+          wrappedCx * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+          cz * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+          new NullStaticColliders(),
+          () => {},
+        );
+        const seamChunk = world.chunks.get(`${wrappedCx},${cz}`);
+        if (seamChunk?.pier?.kind === 'outpost') {
+          expect(seamChunk.canonicalCx).toBe(cx);
+          expect(seamChunk.canonicalCz).toBe(cz);
+          seam = { wrappedCx, x: seamChunk.pier.x };
+        }
+        world.dispose(new NullStaticColliders());
+        if (seam) break;
       }
     }
 
-    world.dispose(new NullStaticColliders());
+    expect(seam).toBeDefined();
+    if (!seam) return;
+    expect(seam.x).toBeGreaterThanOrEqual(seam.wrappedCx * CHUNK_SIZE);
+    expect(seam.x).toBeLessThan((seam.wrappedCx + 1) * CHUNK_SIZE);
   });
 });
 
@@ -601,7 +616,7 @@ describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
           // 2. Lily pads & lotuses never spawn on islands or water-anchored shrines
           for (const pad of ch.pads) {
             expect(pad.container.parent).toBe(world.padLayer);
-            expect(pad.container.zIndex).toBe(Math.round(pad.z));
+            expect(pad.container.zIndex).toBe(Math.round(pad.z + pad.oz));
             for (const isl of ch.islands) {
               const dx = pad.x - isl.x;
               const dz = pad.z - isl.z;

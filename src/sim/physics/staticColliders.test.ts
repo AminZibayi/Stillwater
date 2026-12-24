@@ -114,6 +114,25 @@ describe('RapierStaticColliders', () => {
     expect(rapier.ColliderDesc.ball).toHaveBeenCalledWith(18);
   });
 
+  it('falls back to a ball when Rapier rejects a three-point hull', () => {
+    const { registry, rapier } = setup();
+    rapier.ColliderDesc.convexHull.mockReturnValueOnce(null);
+
+    registry.addConvexHull(
+      12,
+      -34,
+      [
+        { x: 0, z: 0 },
+        { x: 1, z: 1 },
+        { x: 2, z: 2 },
+      ],
+      18,
+    );
+
+    expect(rapier.ColliderDesc.convexHull).toHaveBeenCalledTimes(1);
+    expect(rapier.ColliderDesc.ball).toHaveBeenCalledWith(18);
+  });
+
   it('removes the matching Rapier body once per handle', () => {
     const { registry, world, bodies } = setup();
     const first = registry.addBall(10, 20, 5);
