@@ -322,6 +322,12 @@ export class DevPanelView {
   }
 
   private paintTelemetry(snap: DevTelemetrySnapshot): void {
+    if (this.scenarioStatusNode) {
+      setText(
+        this.scenarioStatusNode,
+        `Phase: ${snap.scenarioPhase}${snap.activeSpotlight ? ` · ${snap.activeSpotlight}` : ''}`,
+      );
+    }
     if (!this.telemetryFields) return;
     const set = (key: string, value: string): void => {
       const node = this.telemetryFields?.get(key);
@@ -348,12 +354,6 @@ export class DevPanelView {
       'scenario',
       `${snap.scenarioPhase}${snap.activeSpotlight ? ` · ${snap.activeSpotlight}` : ''}`,
     );
-    if (this.scenarioStatusNode) {
-      setText(
-        this.scenarioStatusNode,
-        `Phase: ${snap.scenarioPhase}${snap.activeSpotlight ? ` · ${snap.activeSpotlight}` : ''}`,
-      );
-    }
   }
 
   private renderActiveTab(): void {
@@ -361,6 +361,7 @@ export class DevPanelView {
       el.classList.toggle('is-active', el.dataset.tab === this.prefs.activeTab);
     }
     this.telemetryFields = null;
+    this.scenarioStatusNode = null;
     this.body.replaceChildren();
 
     switch (this.prefs.activeTab) {
@@ -457,7 +458,9 @@ export class DevPanelView {
         if (id) {
           this.bridge.triggerPhenomenon(id);
           this.selectedPhenomenon = id;
-          this.announce(`Triggered ${humanize(id)} · ${snap.weather ?? 'world changing'}`);
+          const fresh = this.bridge.getTelemetry();
+          this.announce(`Triggered ${humanize(id)} · ${fresh.weather}`);
+          this.renderActiveTab();
           this.refreshTelemetry();
         }
       }),
@@ -482,6 +485,7 @@ export class DevPanelView {
           this.bridge.triggerBiomeMoment(id);
           this.selectedBiomeMoment = id;
           this.announce(`Triggered ${humanize(id)} · traveling to its biome`);
+          this.renderActiveTab();
           this.refreshTelemetry();
         }
       }),
@@ -663,7 +667,10 @@ export class DevPanelView {
     const flags = this.bridge.getOverlayFlags();
     for (const key of Object.keys(flags) as (keyof DevOverlayFlags)[]) {
       ovSec.appendChild(
-        checkbox(key, flags[key], (enabled) => this.bridge.setOverlayFlag(key, enabled)),
+        checkbox(key, flags[key], (enabled) => {
+          this.bridge.setOverlayFlag(key, enabled);
+          this.savePrefs();
+        }),
       );
     }
 
