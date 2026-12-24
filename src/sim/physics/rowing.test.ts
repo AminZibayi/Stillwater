@@ -137,8 +137,13 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
     expect(boat.tuning.turnMul).toBe(0.25);
     expect(boat.tuning.noclip).toBe(true);
 
-    boat.tuning.noclip = false;
+    boat.teleport(200, 100);
     boat.step(0.016, 1, 0, 0, 0, noopCallbacks, [{ x: 200, z: 100, r: 55 }]);
+    boat.teleport(200, 100);
+
+    boat.tuning.noclip = false;
+    boat.step(0.016, 2, 0, 0, 0, noopCallbacks, [{ x: 200, z: 100, r: 55 }]);
+    expect(Math.hypot(boat.x - 200, boat.z - 100)).toBeGreaterThanOrEqual(55 + 52 - 0.1);
     expect(Number.isFinite(boat.x)).toBe(true);
     expect(Number.isFinite(boat.z)).toBe(true);
   });
