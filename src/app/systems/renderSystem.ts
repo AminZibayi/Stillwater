@@ -233,12 +233,14 @@ export class RenderSystem {
 
     // Update theme-specific atmospheric details & GPU water shader (using continuous unwrapped camera)
     // Dev tuning multipliers clone the live theme so base theme blending stays untouched.
-    const tunedAtmosphere = {
-      ...currentTheme.atmosphere,
-      mistAlpha: currentTheme.atmosphere.mistAlpha * atmoTune.mistAlphaMul,
-      starAlpha: currentTheme.atmosphere.starAlpha * atmoTune.starAlphaMul,
-      lanternGlowMul: currentTheme.atmosphere.lanternGlowMul * atmoTune.lanternGlowMul,
-    };
+    const tunedAtmosphere = this.atmosphereTuning
+      ? {
+          ...currentTheme.atmosphere,
+          mistAlpha: currentTheme.atmosphere.mistAlpha * atmoTune.mistAlphaMul,
+          starAlpha: currentTheme.atmosphere.starAlpha * atmoTune.starAlphaMul,
+          lanternGlowMul: currentTheme.atmosphere.lanternGlowMul * atmoTune.lanternGlowMul,
+        }
+      : currentTheme.atmosphere;
     atmosphere.update(
       dt,
       elapsed,
@@ -249,13 +251,15 @@ export class RenderSystem {
       services.weather,
       services.targetTime,
     );
-    const tunedWater = {
-      ...currentTheme.water,
-      waveSpeed: currentTheme.water.waveSpeed * atmoTune.waveSpeedMul,
-      waveScale: currentTheme.water.waveScale * atmoTune.waveScaleMul,
-      causticStrength: currentTheme.water.causticStrength * atmoTune.causticMul,
-      sheenIntensity: currentTheme.water.sheenIntensity * atmoTune.sheenMul,
-    };
+    const tunedWater = this.atmosphereTuning
+      ? {
+          ...currentTheme.water,
+          waveSpeed: currentTheme.water.waveSpeed * atmoTune.waveSpeedMul,
+          waveScale: currentTheme.water.waveScale * atmoTune.waveScaleMul,
+          causticStrength: currentTheme.water.causticStrength * atmoTune.causticMul,
+          sheenIntensity: currentTheme.water.sheenIntensity * atmoTune.sheenMul,
+        }
+      : currentTheme.water;
     const camIsoForShader = worldToIso(camera.unwrappedX, camera.unwrappedZ);
     waterFilter.update(
       elapsed,
