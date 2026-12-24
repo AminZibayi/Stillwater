@@ -2,6 +2,7 @@ import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import { drawArticulatedFish } from '@/render/world/proceduralArt';
 import type { GoldenKoiVisitor } from '@/render/world/worldTypes';
+import { pushPointOutsideSolids, steerVelocityAroundSolids } from '@/sim/world/spatialRules';
 import type { WorldSim } from '@/sim/world/worldSim';
 import { type Container, Sprite, type Texture } from 'pixi.js';
 import type { WorldPassContext } from './passContext';
@@ -13,7 +14,7 @@ export function spawnGoldenKoiVisitor(
   koi: GoldenKoiVisitor[],
   sim: WorldSim,
   glowPoolTex: Texture,
-  surfaceLayer: Container,
+  subsurfaceLayer: Container,
   boatX: number,
   boatZ: number,
 ): void {
@@ -29,7 +30,7 @@ export function spawnGoldenKoiVisitor(
   glow.tint = 0xffc46a;
   glow.scale.set(0.68, 0.4);
   glow.alpha = 0;
-  surfaceLayer.addChildAt(glow, 0);
+  subsurfaceLayer.addChildAt(glow, 0);
   koi.push({
     x: boatX + Math.cos(angle) * 58,
     z: boatZ + Math.sin(angle) * 44,
@@ -44,7 +45,7 @@ export function spawnGoldenKoiVisitor(
 
 /** Transient Golden Koi visitors (from Stillness / Raindrop Sanctuary encounters). */
 export function renderGoldenKoiPass(ctx: WorldPassContext, koi: GoldenKoiVisitor[]): void {
-  const { dt, boatX, boatZ, isVisible, surfaceGfx: sg } = ctx;
+  const { dt, boatX, boatZ, isVisible, subsurfaceGfx: sg, solids } = ctx;
   for (let i = koi.length - 1; i >= 0; i--) {
     const visitor = koi[i];
     visitor.age += dt;
@@ -62,8 +63,30 @@ export function renderGoldenKoiPass(ctx: WorldPassContext, koi: GoldenKoiVisitor
     const radPull = (64 - rDist) * 0.35;
     visitor.vx = lerp(visitor.vx, tangX * 24 + (relX / rDist) * radPull, Math.min(1, dt * 2.4));
     visitor.vz = lerp(visitor.vz, tangZ * 18 + (relZ / rDist) * radPull, Math.min(1, dt * 2.4));
+    if (solids.length > 0) {
+      const steered = steerVelocityAroundSolids(
+        visitor.x,
+        visitor.z,
+        visitor.vx,
+        visitor.vz,
+        16,
+        36,
+        solids,
+        dt,
+        130,
+      );
+      visitor.vx = steered.vx;
+      visitor.vz = steered.vz;
+    }
     visitor.x += visitor.vx * dt;
     visitor.z += visitor.vz * dt;
+    if (solids.length > 0) {
+      const clamped = pushPointOutsideSolids(visitor.x, visitor.z, 14, solids);
+      if (clamped.pushed) {
+        visitor.x = clamped.x;
+        visitor.z = clamped.z;
+      }
+    }
     visitor.phase += dt * 4.2;
 
     const life = Math.min(1, visitor.age * 1.2) * clamp((visitor.maxAge - visitor.age) / 1.8, 0, 1);

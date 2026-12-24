@@ -20,6 +20,8 @@ export interface IslandObstacle {
   x: number;
   z: number;
   r: number;
+  rx?: number;
+  rz?: number;
 }
 
 interface BoatEnvironment {
@@ -87,25 +89,51 @@ export function solveTwoBoneIK(sh: Vec2, hand: Vec2, l1: number, l2: number, ben
   return { x: sh.x + Math.cos(elbowAngle) * l1, y: sh.y + Math.sin(elbowAngle) * l1 };
 }
 
-/** Projects a click target outside any island radius onto the nearest open-water shoreline edge. */
+export const BOAT_HALF_X = 32;
+export const BOAT_HALF_Z = 11;
+const BOAT_COLLIDER_BORDER = 6;
+const SHORE_STEER_PAD = 6;
+
+interface EllipseMetrics {
+  norm: number;
+  signedBorderDist: number;
+  dirRadius: number;
+}
+
+function computeEllipseMetrics(dx: number, dz: number, rx: number, rz: number): EllipseMetrics {
+  const safeRx = Math.max(1, rx);
+  const safeRz = Math.max(1, rz);
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-4) {
+    const minR = Math.min(safeRx, safeRz);
+    return { norm: 0, signedBorderDist: -minR, dirRadius: minR };
+  }
+  const norm = Math.sqrt((dx * dx) / (safeRx * safeRx) + (dz * dz) / (safeRz * safeRz));
+  const dirRadius = dist / norm;
+  return { norm, signedBorderDist: dist - dirRadius, dirRadius };
+}
+
+/** Projects a click target outside an obstacle plus explicit or directional boat clearance. */
 export function projectTargetOutOfIslands(
   tx: number,
   tz: number,
   islands: IslandObstacle[],
-  margin = 52,
+  margin?: number,
 ): { x: number; z: number } {
   let x = tx;
   let z = tz;
+  const padX = margin ?? BOAT_HALF_X + SHORE_STEER_PAD;
+  const padZ = margin ?? BOAT_HALF_Z + SHORE_STEER_PAD;
   for (const isl of islands) {
+    const rx = (isl.rx ?? isl.r) + padX;
+    const rz = (isl.rz ?? isl.r) + padZ;
     const dx = x - isl.x;
     const dz = z - isl.z;
-    const dist = Math.hypot(dx, dz);
-    const minDist = isl.r + margin;
-    if (dist < minDist) {
-      const nx = dist > 0.01 ? dx / dist : 1;
-      const nz = dist > 0.01 ? dz / dist : 0;
-      x = isl.x + nx * minDist;
-      z = isl.z + nz * minDist;
+    const metrics = computeEllipseMetrics(dx, dz, rx, rz);
+    if (metrics.norm < 1) {
+      const angle = dx !== 0 || dz !== 0 ? Math.atan2(dz / rz, dx / rx) : 0;
+      x = isl.x + Math.cos(angle) * rx;
+      z = isl.z + Math.sin(angle) * rz;
     }
   }
   return { x, z };
@@ -121,8 +149,8 @@ export function applyIslandAvoidance(
   desiredX: number,
   desiredZ: number,
   islands: IslandObstacle[],
-  lookAhead = 155,
-  boatClearance = 56,
+  lookAhead = 80,
+  shorePad = SHORE_STEER_PAD,
 ): { mx: number; mz: number } {
   const len = Math.hypot(desiredX, desiredZ);
   if (len < 0.001) return { mx: 0, mz: 0 };
@@ -135,28 +163,29 @@ export function applyIslandAvoidance(
   for (const isl of islands) {
     const toX = isl.x - boatX;
     const toZ = isl.z - boatZ;
-    const dist = Math.hypot(toX, toZ);
-    const safeR = isl.r + boatClearance;
-    if (dist > safeR + lookAhead || dist < 0.01) continue;
+    const rx = (isl.rx ?? isl.r) + BOAT_HALF_X + shorePad;
+    const rz = (isl.rz ?? isl.r) + BOAT_HALF_Z + shorePad;
+    const metrics = computeEllipseMetrics(toX, toZ, rx, rz);
+    if (metrics.signedBorderDist > lookAhead || metrics.norm < 0.01) continue;
 
-    // Project island center onto desired heading ray
+    const perpExtent = Math.hypot(rx * -uz, rz * ux);
+    const aheadExtent = Math.hypot(rx * ux, rz * uz);
     const ahead = toX * ux + toZ * uz;
-    if (ahead < -safeR * 0.4) continue;
+    if (ahead < -aheadExtent * 0.35) continue;
 
     const perp = toX * -uz + toZ * ux;
-    if (Math.abs(perp) < safeR * 1.15) {
-      // Choose smooth tangent away from island center
+    if (Math.abs(perp) < perpExtent * 1.08) {
       const side = perp >= 0 ? -1 : 1;
       const tangX = -uz * side;
       const tangZ = ux * side;
-      const proximity = clamp(1 - (dist - safeR) / lookAhead, 0, 1);
-      const urgency = proximity * proximity * 2.2;
+      const proximity = clamp(1 - Math.max(0, metrics.signedBorderDist) / lookAhead, 0, 1);
+      const urgency = proximity * proximity * 2;
       steerX += tangX * urgency;
       steerZ += tangZ * urgency;
 
-      // Also add radial pushback if very close to shore
-      if (dist < safeR * 1.12) {
-        const push = clamp(1 - dist / (safeR * 1.12), 0, 1) * 1.6;
+      if (metrics.signedBorderDist < 8) {
+        const push = clamp(1 - Math.max(0, metrics.signedBorderDist) / 8, 0, 1) * 1.4;
+        const dist = Math.max(0.01, Math.hypot(toX, toZ));
         steerX -= (toX / dist) * push;
         steerZ -= (toZ / dist) * push;
       }
@@ -189,13 +218,15 @@ const BOTTLE_APPROACH_TIMEOUT_SEC = 10;
 const BOTTLE_APPROACH_STUCK_SEC = 2.5;
 const BOTTLE_APPROACH_PROXIMITY_DIST = 42;
 const BOTTLE_APPROACH_PROXIMITY_SPEED = 16;
-const BOTTLE_APPROACH_CLEARANCE = 50;
+const BOTTLE_APPROACH_CLEARANCE = 24;
 
 function worstTargetClearance(x: number, z: number, islands: readonly IslandObstacle[]): number {
   let worst = Number.POSITIVE_INFINITY;
   for (const isl of islands) {
-    const c = Math.hypot(x - isl.x, z - isl.z) - isl.r;
-    if (c < worst) worst = c;
+    const rx = (isl.rx ?? isl.r) + BOAT_HALF_X;
+    const rz = (isl.rz ?? isl.r) + BOAT_HALF_Z;
+    const { signedBorderDist } = computeEllipseMetrics(x - isl.x, z - isl.z, rx, rz);
+    if (signedBorderDist < worst) worst = signedBorderDist;
   }
   return worst;
 }
@@ -372,7 +403,11 @@ export class BoatSimulation {
       .setLinvel(this.vx, this.vz)
       .lockRotations();
     this.body = world.createRigidBody(desc);
-    const col = rapier.ColliderDesc.ball(34).setRestitution(0.42);
+    const col = rapier.ColliderDesc.roundCuboid(
+      BOAT_HALF_X - BOAT_COLLIDER_BORDER,
+      BOAT_HALF_Z - BOAT_COLLIDER_BORDER,
+      BOAT_COLLIDER_BORDER,
+    ).setRestitution(0.42);
     world.createCollider(col, this.body);
   }
 

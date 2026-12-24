@@ -36,6 +36,7 @@ import {
   computeChunkStreamWindow,
   resolveChunkTopology,
 } from '@/sim/world/chunkTopology';
+import { evaluateShrineIslandRelation } from '@/sim/world/spatialRules';
 import type { SimEvent } from '@/sim/world/worldEvents';
 import type { WorldFrameInput } from './frameInput';
 import { computeBottleHeave, resolveBottleVisualVariant } from './proceduralArt';
@@ -528,6 +529,117 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       );
       expect(originCh.lantern.lightPool.visible).toBe(true);
       expect(originCh.lantern.lightPool.alpha).toBeGreaterThan(0.15);
+    }
+  });
+});
+
+describe('Negative-Z Lily Pad Surface Sorting', () => {
+  it('keeps pad containers above surfaceGfx at the northern pond boundary', () => {
+    const world = new WorldView();
+    const wx = 0;
+    const wz = WORLD_MIN_CHUNK_Z * CHUNK_SIZE + CHUNK_SIZE * 0.5;
+    world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
+    world.updateAndRender(createFrameInput(0.016, wx, wz, {}), {});
+
+    expect(world.padLayer.parent).toBe(world.surfaceLayer);
+    expect(world.padLayer.sortableChildren).toBe(true);
+    for (const ch of world.chunks.values()) {
+      for (const pad of ch.pads) {
+        expect(pad.container.zIndex).toBe(Math.round(pad.z + pad.oz));
+        if (ch.canonicalCz === WORLD_MIN_CHUNK_Z) {
+          expect(pad.container.zIndex).toBeLessThan(0);
+        }
+      }
+    }
+
+    world.dispose(new NullStaticColliders());
+  });
+});
+
+describe('Torus Wrap Pier Render Coordinates', () => {
+  it('keeps an eastern-seam outpost pier in render-space coordinates', () => {
+    let seam: { wrappedCx: number; x: number } | undefined;
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z && seam === undefined; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        if (!hasOutpostPier(cx, cz)) continue;
+        const wrappedCx = cx + WORLD_SIZE_X / CHUNK_SIZE;
+        const world = new WorldView();
+        world.ensureChunks(
+          wrappedCx * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+          cz * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+          new NullStaticColliders(),
+          () => {},
+        );
+        const seamChunk = world.chunks.get(`${wrappedCx},${cz}`);
+        if (seamChunk?.pier?.kind === 'outpost') {
+          expect(seamChunk.canonicalCx).toBe(cx);
+          expect(seamChunk.canonicalCz).toBe(cz);
+          seam = { wrappedCx, x: seamChunk.pier.x };
+        }
+        world.dispose(new NullStaticColliders());
+        if (seam) break;
+      }
+    }
+
+    expect(seam).toBeDefined();
+    if (!seam) return;
+    expect(seam.x).toBeGreaterThanOrEqual(seam.wrappedCx * CHUNK_SIZE);
+    expect(seam.x).toBeLessThan((seam.wrappedCx + 1) * CHUNK_SIZE);
+  });
+});
+
+describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
+  it('guarantees zero shrine-island rim conflicts, zero pads/fish on land, and strict layer separation across all 128 chunks', () => {
+    const world = new WorldView();
+    const colliders = new NullStaticColliders();
+    try {
+      for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+        for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+          const wx = cx * CHUNK_SIZE + CHUNK_SIZE * 0.5;
+          const wz = cz * CHUNK_SIZE + CHUNK_SIZE * 0.5;
+          world.ensureChunks(wx, wz, colliders, () => {});
+          const ch = world.chunks.get(`${cx},${cz}`);
+          expect(ch).toBeDefined();
+          if (!ch) continue;
+
+          // 1. Shrines live in entityLayer, islands live in terrainLayer, pads live in padLayer
+          expect(ch.lantern.container.parent).toBe(world.entityLayer);
+          for (const isl of ch.islands) {
+            expect(isl.container.parent).toBe(world.terrainLayer);
+            const rel = evaluateShrineIslandRelation(ch.lantern.x, ch.lantern.z, ch.lantern.r, isl);
+            expect(rel).not.toBe('rim_conflict');
+            if (rel === 'mounted') {
+              expect(ch.lantern.mountedOnIsland).toBe(true);
+            }
+          }
+
+          // 2. Lily pads & lotuses never spawn on islands or water-anchored shrines
+          for (const pad of ch.pads) {
+            expect(pad.container.parent).toBe(world.padLayer);
+            expect(pad.container.zIndex).toBe(Math.round(pad.z + pad.oz));
+            for (const isl of ch.islands) {
+              const dx = pad.x - isl.x;
+              const dz = pad.z - isl.z;
+              const norm =
+                (dx * dx) / ((isl.rx + pad.r) * (isl.rx + pad.r)) +
+                (dz * dz) / ((isl.rz + pad.r) * (isl.rz + pad.r));
+              expect(norm).toBeGreaterThanOrEqual(1);
+            }
+          }
+
+          // 3. Pond fish never spawn inside islands
+          for (const f of ch.fish) {
+            for (const isl of ch.islands) {
+              const dx = f.x - isl.x;
+              const dz = f.z - isl.z;
+              const norm = (dx * dx) / (isl.rx * isl.rx) + (dz * dz) / (isl.rz * isl.rz);
+              expect(norm).toBeGreaterThanOrEqual(1);
+            }
+          }
+        }
+      }
+    } finally {
+      world.dispose(colliders);
     }
   });
 });
