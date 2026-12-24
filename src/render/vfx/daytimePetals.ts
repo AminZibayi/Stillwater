@@ -93,11 +93,14 @@ export class DaytimePetalsLayer {
     // Smooth crossfade with the firefly night weight (both overlap during transitions)
     const targetWeight = clamp((daylightFactor - 0.15) * 1.35, 0, 1);
     this.dayWeight = lerp(this.dayWeight, targetWeight, Math.min(1, dt * 1.4));
-    if (this.dayWeight <= 0.005) return;
-
+    // Decay the Water Bell nudge window even while the layer is invisible at night, so a
+    // dusk/midnight ring cannot freeze at 3.0s and fire later as a phantom nudge from stale
+    // coordinates the moment daylight returns.
     if (this.bellNudgeTimer > 0) {
       this.bellNudgeTimer = Math.max(0, this.bellNudgeTimer - dt);
     }
+    if (this.dayWeight <= 0.005) return;
+
     const bellActive =
       this.bellNudgeTimer > 0 && guidanceTarget !== null && guidanceTarget !== undefined;
 
