@@ -28,7 +28,19 @@ import {
   wrapWorldX,
   wrapWorldZ,
 } from '@/content/biomes';
-import { TIME_ORDER, cloneThemeSpec, getThemeSpec } from '@/content/palettes';
+import {
+  TIME_ORDER,
+  type TimeOfDay,
+  type WeatherMode,
+  cloneThemeSpec,
+  getThemeSpec,
+} from '@/content/palettes';
+import {
+  type BiomeMomentId,
+  type GlobalPhenomenonId,
+  resolveBiomeMomentConditions,
+  resolvePhenomenonConditions,
+} from '@/content/scenarios';
 import type {
   AtmosphereTuningOverrides,
   DevBridge,
@@ -234,6 +246,25 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
     persistence.persistNow();
   };
 
+  const applyTimeInternal = (t: TimeOfDay, instant: boolean): void => {
+    mission.applyTimeOfDay(t, true);
+    if (instant) {
+      const spec = cloneThemeSpec(getThemeSpec(t));
+      Object.assign(render.currentTheme.palette, spec.palette);
+      Object.assign(render.currentTheme.water, spec.water);
+      Object.assign(render.currentTheme.atmosphere, spec.atmosphere);
+    }
+  };
+
+  /**
+   * Applies the minimal time/weather change needed to realize a forced scenario so its
+   * ambient effects manifest immediately (and snap the palette like `setTime(t, true)`).
+   */
+  const applyScenarioConditions = (conditions: { time: TimeOfDay; weather: WeatherMode }): void => {
+    if (conditions.time !== services.targetTime) applyTimeInternal(conditions.time, true);
+    if (conditions.weather !== services.weather) mission.applyWeather(conditions.weather, true);
+  };
+
   const setCraftInternal = (craft: 'skiff' | 'quiet_launch'): void => {
     const save = persistence.save;
     if (craft === 'quiet_launch') save.quietLaunchUnlocked = true;
@@ -262,13 +293,7 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
     isPickTeleportMode: () => pickTeleportMode,
 
     setTime(t, instant = false) {
-      mission.applyTimeOfDay(t, true);
-      if (instant) {
-        const spec = cloneThemeSpec(getThemeSpec(t));
-        Object.assign(render.currentTheme.palette, spec.palette);
-        Object.assign(render.currentTheme.water, spec.water);
-        Object.assign(render.currentTheme.atmosphere, spec.atmosphere);
-      }
+      applyTimeInternal(t, instant);
     },
     setWeather(w) {
       mission.applyWeather(w, true);
@@ -284,14 +309,30 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
       mission.applyTimeOfDay(next, true);
     },
     triggerPhenomenon(id) {
-      services.scenarioDirector.forceTrigger(
-        id as Parameters<typeof services.scenarioDirector.forceTrigger>[0],
+      const resolved = resolvePhenomenonConditions(
+        id as GlobalPhenomenonId,
+        services.targetTime,
+        services.weather,
       );
+      if (!resolved) return;
+      applyScenarioConditions(resolved);
+      services.scenarioDirector.forceTrigger(id as GlobalPhenomenonId);
     },
     triggerBiomeMoment(id) {
-      services.scenarioDirector.forceTrigger(
-        id as Parameters<typeof services.scenarioDirector.forceTrigger>[0],
+      const resolved = resolveBiomeMomentConditions(
+        id as BiomeMomentId,
+        services.targetTime,
+        services.weather,
       );
+      if (!resolved) return;
+      applyScenarioConditions(resolved.conditions);
+      // A biome moment belongs to its biome: travel there when the boat is elsewhere so the
+      // forced moment is visible in the world instead of only updating director state.
+      if (getBiomeAtWorld(sim.boat.x, sim.boat.z).id !== resolved.biomeId) {
+        const target = targets.find((t) => t.id === `biome:${resolved.biomeId}`);
+        if (target) teleportTo(target.x, target.z);
+      }
+      services.scenarioDirector.forceTrigger(id as BiomeMomentId);
     },
     triggerStillnessEncounter(kind) {
       if (kind === 'golden_koi') sim.world.spawnGoldenKoi(sim.boat.x, sim.boat.z);

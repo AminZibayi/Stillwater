@@ -5,6 +5,7 @@ import { TIME_ORDER, type TimeOfDay, type WeatherMode } from './palettes';
 import {
   type ActiveSpotlight,
   BIOME_MOMENTS,
+  type BiomeMomentId,
   DIURNAL_INTERVALS,
   type DiurnalPace,
   GLOBAL_PHENOMENA,
@@ -12,6 +13,8 @@ import {
   ScenarioDirector,
   type SpotlightPhase,
   type StillnessEncounterType,
+  resolveBiomeMomentConditions,
+  resolvePhenomenonConditions,
 } from './scenarios';
 
 const WEATHERS: WeatherMode[] = ['still', 'breeze', 'mist', 'rain'];
@@ -543,6 +546,55 @@ describe('Scenarios & Living World Matrix', () => {
       expect(director.getPhase()).toBe('PRIMING');
       expect(director.getActiveSpotlight()?.id).toBe('lantern_tide');
       expect(director.forceTrigger('not_a_scenario' as never)).toBe(false);
+    });
+  });
+
+  describe('dev scenario condition resolution', () => {
+    it('resolves eligible time/weather for every global phenomenon', () => {
+      for (const def of GLOBAL_PHENOMENA) {
+        const conditions = resolvePhenomenonConditions(def.id, 'jade', 'still');
+        expect(conditions).not.toBeNull();
+        if (!conditions) continue;
+        expect(def.isEligible(conditions.time, conditions.weather)).toBe(true);
+      }
+      expect(resolvePhenomenonConditions('not_a_scenario' as never, 'jade', 'still')).toBeNull();
+    });
+
+    it('preserves current conditions when eligible and switches weather-only phenomena minimally', () => {
+      expect(resolvePhenomenonConditions('breeze_reeds', 'dusk', 'breeze')).toEqual({
+        time: 'dusk',
+        weather: 'breeze',
+      });
+      expect(resolvePhenomenonConditions('breeze_reeds', 'dusk', 'still')).toEqual({
+        time: 'dusk',
+        weather: 'breeze',
+      });
+      expect(resolvePhenomenonConditions('lantern_tide', 'jade', 'rain')).toEqual({
+        time: 'dusk',
+        weather: 'still',
+      });
+      expect(resolvePhenomenonConditions('starlight_mirror', 'midnight', 'still')).toEqual({
+        time: 'midnight',
+        weather: 'still',
+      });
+    });
+
+    it('resolves the owning biome and resonant conditions for every biome moment', () => {
+      for (const def of Object.values(BIOME_MOMENTS)) {
+        const resolved = resolveBiomeMomentConditions(def.id as BiomeMomentId, 'jade', 'still');
+        expect(resolved).not.toBeNull();
+        if (!resolved) continue;
+        expect(resolved.biomeId).toBe(def.biomeId);
+        expect(def.resonanceMatch(resolved.conditions.time, resolved.conditions.weather)).toBe(
+          true,
+        );
+      }
+      expect(resolveBiomeMomentConditions('not_a_moment' as never, 'jade', 'still')).toBeNull();
+      // Already-resonant conditions stay untouched.
+      expect(resolveBiomeMomentConditions('tidal_resonance', 'midnight', 'still')).toEqual({
+        biomeId: 'moonlit_inlet',
+        conditions: { time: 'midnight', weather: 'still' },
+      });
     });
   });
 });
