@@ -539,15 +539,33 @@ describe('Negative-Z Lily Pad Surface Sorting', () => {
     const wx = 0;
     const wz = WORLD_MIN_CHUNK_Z * CHUNK_SIZE + CHUNK_SIZE * 0.5;
     world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
+    world.updateAndRender(createFrameInput(0.016, wx, wz, {}), {});
 
     expect(world.padLayer.parent).toBe(world.surfaceLayer);
     expect(world.padLayer.sortableChildren).toBe(true);
     for (const ch of world.chunks.values()) {
       for (const pad of ch.pads) {
-        expect(pad.container.zIndex).toBe(Math.round(pad.z + pad.oz));
+        expect(pad.container.zIndex).toBe(Math.round(pad.z));
         if (ch.canonicalCz === WORLD_MIN_CHUNK_Z) {
           expect(pad.container.zIndex).toBeLessThan(0);
         }
+      }
+    }
+
+    world.dispose(new NullStaticColliders());
+  });
+});
+
+describe('Torus Wrap Pier Render Coordinates', () => {
+  it('keeps an eastern-seam outpost pier in render-space coordinates', () => {
+    const world = new WorldView();
+    const wx = 8 * CHUNK_SIZE;
+    world.ensureChunks(wx, 0, new NullStaticColliders(), () => {});
+
+    for (const ch of world.chunks.values()) {
+      if (ch.pier?.kind === 'outpost') {
+        expect(ch.pier.x).toBeGreaterThanOrEqual(8 * CHUNK_SIZE);
+        expect(ch.pier.x).toBeLessThan(9 * CHUNK_SIZE);
       }
     }
 

@@ -32,10 +32,17 @@ import type { WorldSim } from '@/sim/world/worldSim';
 import alea from 'alea';
 import { GlowFilter } from 'pixi-filters/glow';
 import { Container, type Filter, Graphics, Sprite, type Texture } from 'pixi.js';
+import {
+  OUTPOST_PIER_DECK_HULL,
+  addEllipticalCollider,
+  buildHexHull,
+  isoPtsToWorldHull,
+} from './chunkPlacement';
 import { traceSmoothClosedLoop } from './geometryHelpers';
 import { drawProceduralBottle } from './proceduralArt';
 import type {
   BiomeSignatureProp,
+  ColliderEntry,
   Dragonfly,
   DriftBottleActor,
   DriftingLeaf,
@@ -394,7 +401,9 @@ export class ChunkView {
     const footprints: SpatialFootprint[] = computeNeighborLandmarkFootprints(cx, cz);
     const lanX = lanPos.x;
     const lanZ = lanPos.z;
-    const lanR = 16;
+    const lanR = 11;
+    const lanRx = 12;
+    const lanRz = 9.5;
     const sigPos = getChunkSignaturePropWorldPos(cx, cz);
 
     // 2a. Reserve Origin Boathouse & Old Pier at (0,0)
@@ -468,8 +477,8 @@ export class ChunkView {
         ? this.createOutpostPier(
             canonKey,
             biome.id,
-            canonicalCx,
-            canonicalCz,
+            cx,
+            cz,
             lanX,
             lanZ,
             signatureProp,
@@ -524,7 +533,7 @@ export class ChunkView {
         tufts.push({ dx, dy, h: 11 + rng() * 12, phase: rng() * Math.PI * 2 });
       }
 
-      const colliderHandle = colliders.addBall(x, z, r * 0.94);
+      const colliderHandle = colliders.addConvexHull(x, z, isoPtsToWorldHull(pts, 0.96), r * 0.9);
 
       const container = new Container();
       const gfx = new Graphics();
@@ -537,6 +546,8 @@ export class ChunkView {
         r,
         rx: extents.rx,
         rz: extents.rz,
+        steerRx: r * xStretch,
+        steerRz: r * zStretch,
         maxVisualR: extents.maxVisualR,
         pts,
         rocks,
@@ -655,7 +666,7 @@ export class ChunkView {
 
     const lanColliderHandle: ColliderHandle | undefined = mountedOnIsland
       ? undefined
-      : colliders.addBall(lanX, lanZ, lanR);
+      : addEllipticalCollider(colliders, lanX, lanZ, lanRx, lanRz);
 
     const lightPool = new Sprite(this.deps.glowPoolTex);
     lightPool.anchor.set(0.5);
@@ -915,6 +926,8 @@ export class ChunkView {
         x: lanX,
         z: lanZ,
         r: lanR,
+        rx: lanRx,
+        rz: lanRz,
         lit: this.deps.sim.litSanctuaries.has(lanId),
         glowBoost: isOrigin ? 0.5 : 0,
         pitchIdx,
@@ -992,11 +1005,20 @@ export class ChunkView {
     lightPool.alpha = 0.36;
     this.deps.lightLayer.addChild(lightPool);
 
-    const colliderEntries: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[] =
-      [];
+    const colliderEntries: ColliderEntry[] = [];
     for (const c of BOATHOUSE_LAYOUT.colliders) {
-      const colliderHandle = colliders.addBall(c.x, c.z, c.r);
-      colliderEntries.push({ x: c.x, z: c.z, r: c.r, colliderHandle });
+      const colliderHandle =
+        c.kind === 'islet'
+          ? colliders.addConvexHull(c.x, c.z, isoPtsToWorldHull(isletPts, 0.96), c.r)
+          : addEllipticalCollider(colliders, c.x, c.z, c.rx, c.rz);
+      colliderEntries.push({
+        x: c.x,
+        z: c.z,
+        r: c.r,
+        rx: c.rx,
+        rz: c.rz,
+        colliderHandle,
+      });
     }
 
     return {
@@ -1029,15 +1051,15 @@ export class ChunkView {
   private createOutpostPier(
     key: string,
     biomeId: BiomeId,
-    canonicalCx: number,
-    canonicalCz: number,
+    cx: number,
+    cz: number,
     lanX: number,
     lanZ: number,
     signatureProp: BiomeSignatureProp | undefined,
     colliders: StaticColliderRegistry,
     hasSundial = false,
   ): MooringPier | undefined {
-    const pierPos = getChunkPierWorldPos(canonicalCx, canonicalCz);
+    const pierPos = getChunkPierWorldPos(cx, cz);
     const px = pierPos.x;
     const pz = pierPos.z;
     const slipX = px + 56;
@@ -1071,8 +1093,10 @@ export class ChunkView {
     lightPool.alpha = 0.28;
     this.deps.lightLayer.addChild(lightPool);
 
-    const colR = 30;
-    const colliderHandle = colliders.addBall(px, pz, colR);
+    const colR = 22;
+    const colRx = 29;
+    const colRz = 16;
+    const colliderHandle = colliders.addConvexHull(px, pz, OUTPOST_PIER_DECK_HULL, colR);
 
     let sundialGfx: Graphics | undefined;
     if (hasSundial) {
@@ -1092,7 +1116,16 @@ export class ChunkView {
       slipRadius: 58,
       restored: false,
       hasSundial,
-      colliders: [{ x: px, z: pz, r: colR, colliderHandle }],
+      colliders: [
+        {
+          x: px,
+          z: pz,
+          r: colR,
+          rx: colRx,
+          rz: colRz,
+          colliderHandle,
+        },
+      ],
       container,
       gfx,
       bulbGfx,
@@ -1182,22 +1215,42 @@ export class ChunkView {
       this.deps.entityLayer.addChild(container);
     }
 
-    const colliderEntries: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[] =
-      [];
-    const addCollider = (cx: number, cz: number, r: number): void => {
-      const colliderHandle = colliders.addBall(cx, cz, r);
-      colliderEntries.push({ x: cx, z: cz, r, colliderHandle });
+    const colliderEntries: ColliderEntry[] = [];
+    const spec = SIGNATURE_PROP_PHYSICS[type];
+    const addPropCollider = (cx: number, cz: number): void => {
+      const rx = spec.colliderRx ?? spec.colliderRadius;
+      const rz = spec.colliderRz ?? spec.colliderRadius;
+      let colliderHandle: ColliderHandle;
+      if (spec.shape === 'hex') {
+        colliderHandle = colliders.addConvexHull(
+          cx,
+          cz,
+          buildHexHull(spec.colliderRadius),
+          spec.colliderRadius,
+        );
+      } else if (spec.shape === 'roundCuboid') {
+        colliderHandle = addEllipticalCollider(colliders, cx, cz, rx, rz);
+      } else {
+        colliderHandle = colliders.addBall(cx, cz, spec.colliderRadius);
+      }
+      colliderEntries.push({
+        x: cx,
+        z: cz,
+        r: spec.colliderRadius,
+        rx,
+        rz,
+        colliderHandle,
+      });
     };
 
-    const spec = SIGNATURE_PROP_PHYSICS[type];
     if (spec.solid) {
       if (spec.pillarOffsetX) {
-        addCollider(px - spec.pillarOffsetX, pz, spec.colliderRadius);
-        addCollider(px + spec.pillarOffsetX, pz, spec.colliderRadius);
+        addPropCollider(px - spec.pillarOffsetX, pz);
+        addPropCollider(px + spec.pillarOffsetX, pz);
       } else if (spec.trunkOffsetX !== undefined && spec.trunkOffsetZ !== undefined) {
-        addCollider(px + spec.trunkOffsetX, pz + spec.trunkOffsetZ, spec.colliderRadius);
+        addPropCollider(px + spec.trunkOffsetX, pz + spec.trunkOffsetZ);
       } else {
-        addCollider(px, pz, spec.colliderRadius);
+        addPropCollider(px, pz);
       }
     }
 

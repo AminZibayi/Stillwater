@@ -115,7 +115,7 @@ export function renderLilyPadsAndFrogs(
 
     const iso = worldToIso(px, pz);
     pad.container.position.set(iso.x, iso.y);
-    pad.container.zIndex = 1000 + Math.round(pz);
+    pad.container.zIndex = Math.round(pz);
     const g = pad.gfx;
     g.clear();
 

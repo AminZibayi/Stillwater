@@ -55,12 +55,23 @@ export interface ReedCluster {
   gfx: Graphics;
 }
 
+export interface ColliderEntry {
+  x: number;
+  z: number;
+  r: number;
+  rx?: number;
+  rz?: number;
+  colliderHandle?: ColliderHandle;
+}
+
 export interface Island {
   x: number;
   z: number;
   r: number;
   rx: number;
   rz: number;
+  steerRx: number;
+  steerRz: number;
   maxVisualR: number;
   pts: { x: number; y: number }[];
   rocks: { dx: number; dy: number; rx: number; ry: number }[];
@@ -75,6 +86,8 @@ export interface StoneLantern {
   x: number;
   z: number;
   r: number;
+  rx: number;
+  rz: number;
   lit: boolean;
   glowBoost: number;
   pitchIdx: number;
@@ -180,7 +193,7 @@ export interface BiomeSignatureProp {
   heronReturnTimer?: number;
   reedPostCooldowns?: [number, number, number];
   lastBuoyBeatIdx?: number;
-  colliders: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[];
+  colliders: ColliderEntry[];
   container: Container;
   gfx: Graphics;
   surfaceGfx?: Graphics;
@@ -201,7 +214,7 @@ export interface MooringPier {
   slipRadius: number;
   restored: boolean;
   hasSundial?: boolean;
-  colliders: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[];
+  colliders: ColliderEntry[];
   container: Container;
   gfx: Graphics;
   bulbGfx: Graphics;

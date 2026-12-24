@@ -403,7 +403,7 @@ export function computeNeighborLandmarkFootprints(cx: number, cz: number): Spati
       }
 
       if (!(cnx === 0 && cnz === 0) && hasOutpostPier(cnx, cnz)) {
-        const pier = getChunkPierWorldPos(cnx, cnz);
+        const pier = getChunkPierWorldPos(ncx, ncz);
         if (pier.x >= minX && pier.x <= maxX && pier.z >= minZ && pier.z <= maxZ) {
           out.push({
             x: pier.x,
