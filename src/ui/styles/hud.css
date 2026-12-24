@@ -378,3 +378,177 @@
 .hud-hidden .zen-restore:hover {
   opacity: 1;
 }
+
+/* Compass Clue Star birth bloom (scale/filter/opacity only: keeps inline rim transform) */
+.compass-clue-star.is-born {
+  animation: compass-clue-star-birth 650ms cubic-bezier(0.22, 0.9, 0.32, 1);
+}
+
+@keyframes compass-clue-star-birth {
+  0% {
+    scale: 0.45;
+    opacity: 0.25;
+    filter: drop-shadow(0 0 2px rgba(242, 194, 124, 0.5));
+  }
+  38% {
+    scale: 1.75;
+    opacity: 1;
+    filter: drop-shadow(0 0 16px rgba(255, 224, 148, 1)) brightness(1.45);
+  }
+  68% {
+    scale: 1.18;
+    opacity: 1;
+    filter: drop-shadow(0 0 12px rgba(255, 224, 148, 0.95)) brightness(1.25);
+  }
+  100% {
+    scale: 1;
+    opacity: 1;
+    filter: drop-shadow(0 0 8px rgba(242, 194, 124, 0.9));
+  }
+}
+
+/* Brief unboxed keycap/icon callout + subtle untried breathing halo */
+.tool-untried {
+  box-shadow: 0 0 0 1px rgba(242, 194, 124, 0.26), 0 0 9px 2px rgba(242, 194, 124, 0.2);
+  animation: tool-untried-breathe 1.9s ease-in-out infinite;
+}
+
+@keyframes tool-untried-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(242, 194, 124, 0.16), 0 0 7px 1px rgba(242, 194, 124, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 0 2px rgba(242, 194, 124, 0.34), 0 0 13px 3px rgba(242, 194, 124, 0.3);
+  }
+}
+
+.tool-just-unlocked {
+  animation: tool-arrival-cue 800ms cubic-bezier(0.22, 0.9, 0.32, 1);
+}
+
+.tool-just-unlocked.tool-untried {
+  animation: tool-arrival-cue 800ms cubic-bezier(0.22, 0.9, 0.32, 1), tool-untried-breathe 1.9s
+    ease-in-out 800ms infinite;
+}
+
+@keyframes tool-arrival-cue {
+  0% {
+    scale: 0.82;
+    box-shadow: 0 0 0 0 rgba(242, 194, 124, 0.72), 0 0 18px 4px rgba(242, 194, 124, 0.55);
+  }
+  55% {
+    scale: 1.06;
+    box-shadow: 0 0 0 3px rgba(242, 194, 124, 0.24), 0 0 12px 2px rgba(242, 194, 124, 0.34);
+  }
+  100% {
+    scale: 1;
+    box-shadow: 0 0 0 0 rgba(242, 194, 124, 0), 0 0 0 0 rgba(242, 194, 124, 0);
+  }
+}
+
+.tool-callout {
+  --tool-callout-shift: 4px;
+  position: absolute;
+  inset-block-end: calc(100% + 9px);
+  inset-inline-start: 0;
+  inset-inline-end: 0;
+  width: max-content;
+  margin-inline: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  z-index: 20;
+  animation: tool-callout-in 220ms cubic-bezier(0.22, 0.9, 0.32, 1) both;
+}
+
+.tool-callout--below {
+  --tool-callout-shift: -4px;
+  inset-block-end: auto;
+  inset-block-start: calc(100% + 8px);
+}
+
+@keyframes tool-callout-in {
+  0% {
+    opacity: 0;
+    translate: 0 var(--tool-callout-shift);
+    scale: 0.92;
+  }
+  100% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+.tool-callout-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(242, 224, 190, 0.72);
+  border-bottom-width: 2px;
+  background: rgba(18, 25, 32, 0.86);
+  color: #f6ead2;
+  font-family: "Inter", "DM Sans", system-ui, sans-serif;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(4, 8, 12, 0.55), 0 0 10px rgba(242, 194, 124, 0.22);
+  text-shadow: none;
+}
+
+.tool-callout-glyph {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: #f4d9a4;
+  background: rgba(18, 25, 32, 0.78);
+  border: 1px solid rgba(242, 224, 190, 0.55);
+  box-shadow: 0 2px 9px rgba(4, 8, 12, 0.5), 0 0 12px rgba(242, 194, 124, 0.28);
+}
+
+.tool-callout-glyph svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tool-callout--no-key .tool-callout-glyph {
+  display: inline-flex;
+}
+
+@media (pointer: coarse) {
+  .tool-callout-key {
+    display: none;
+  }
+
+  .tool-callout-glyph {
+    display: inline-flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .compass-clue-star.is-born,
+  .tool-just-unlocked,
+  .tool-just-unlocked.tool-untried,
+  .tool-untried,
+  .tool-callout {
+    animation: none !important;
+  }
+}

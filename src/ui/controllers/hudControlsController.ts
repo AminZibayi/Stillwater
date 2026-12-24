@@ -1,5 +1,5 @@
 import { formatNumber, getChimeCopy, m } from '@/platform/i18n';
-import type { StillwaterSaveV1 } from '@/platform/persistence';
+import type { StillwaterSaveV1, UnlockedTools } from '@/platform/persistence';
 import type { HudChimeTimbre } from '@/ui/hudTypes';
 import gsap from 'gsap';
 import type { HudRuntime } from './hudRuntime';
@@ -16,6 +16,7 @@ interface HudControlHooks {
   openLocalWeatherPopover: () => void;
   setAutoDriftActive: (active: boolean) => void;
   pulseChimeButton: () => void;
+  markToolTried: (toolKey: keyof UnlockedTools) => void;
 }
 
 /** Wires persistent top-level HUD buttons and global click/resize affordances. */
@@ -82,6 +83,7 @@ export class HudControlsController implements UiController {
     this.listen(dom.compassBtn, 'click', () => {
       const open = dom.compassWrap.classList.toggle('show-details');
       dom.compassBtn.setAttribute('aria-expanded', String(open));
+      this.hooks.markToolTried('compass');
     });
     this.listen(dom.btnChime, 'click', () => {
       this.hooks.pulseChimeButton();

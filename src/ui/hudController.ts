@@ -57,6 +57,8 @@ export class HudController {
   private readonly vignette = new VignetteController();
   private readonly unlockRituals: UnlockRitualController<UnlockRitualPayload>;
   private readonly hudControls: HudControlsController;
+  private celebratedBottleId: string | null = null;
+  private clueStarBaselineSeeded = false;
 
   constructor(private readonly cb: HudCallbacks) {
     this.dom = createHudDom();
@@ -126,6 +128,7 @@ export class HudController {
         this.scheduleUnlockRitualPump();
         // A queued Journal fold-in reveal unfolds once the letter has fully tucked away.
         this.journalReveal.flushPending();
+        this.triggerCompassClueStarBirthIfDue();
       },
     });
     this.journalReveal = new JournalRevealController({
@@ -146,7 +149,7 @@ export class HudController {
       },
       isBlocked: () => this.bottleLetter.isOpen() || this.bottleLetter.isClosing(),
     });
-    this.journal = new JournalController(this.runtime);
+    this.journal = new JournalController(this.runtime, () => this.markToolTried('journalCompass'));
     this.wardrobe = new WardrobeController(this.runtime);
     this.settingsHelp = new SettingsHelpController(this.runtime);
     this.unlockRituals = new UnlockRitualController<UnlockRitualPayload>({
@@ -165,6 +168,7 @@ export class HudController {
       openLocalWeatherPopover: () => this.openLocalWeatherPopover(),
       setAutoDriftActive: (active) => this.setAutoDriftActive(active),
       pulseChimeButton: () => this.pulseChimeButton(),
+      markToolTried: (toolKey) => this.markToolTried(toolKey),
     });
     this.setTimeButton('dusk');
     this.setWeatherButton('still');
@@ -175,10 +179,12 @@ export class HudController {
 
   public openLocalClockPopover(): void {
     this.popovers.toggle('clock', true);
+    this.markToolTried('portableClock');
   }
 
   public openLocalWeatherPopover(): void {
     this.popovers.toggle('weather', true);
+    this.markToolTried('portableWeatherGlass');
   }
 
   public setAutoDriftActive(active: boolean): void {
@@ -200,6 +206,10 @@ export class HudController {
 
   public syncUnlockedTools(tools: UnlockedTools, carriedLanterns: number): void {
     this.settingsHelp.syncUnlockedTools(tools, carriedLanterns);
+  }
+
+  public markToolTried(tool: keyof UnlockedTools): void {
+    this.settingsHelp.markToolTried(tool);
   }
 
   public pulseWishLanternRefill(): void {
@@ -237,12 +247,69 @@ export class HudController {
 
   public syncSaveView(save: StillwaterSaveV1): void {
     this.runtime.state.latestSave = save;
+    this.seedCelebratedBottleBaseline(save.activeBottleId);
     this.settingsHelp.syncUnlockedTools(save.tools, save.carriedWishLanterns);
     this.popovers.setTime(save.currentTime);
     this.popovers.setWeather(save.currentWeather);
     this.hudControls.renderChimeSelector(save, CHIME_TIMBRES);
     this.wardrobe.render(save);
     this.journal.syncWithSave(save);
+  }
+
+  /**
+   * Launches the golden HUD mote arc from the Journal button to the live Compass Clue Star
+   * when a newly tracked / switched bottle carries the Compass. No-op on boot or repeat syncs.
+   */
+  public triggerCompassClueStarBirthIfDue(): void {
+    const save = this.runtime.state.latestSave;
+    if (!save) return;
+    const bottleId = save.activeBottleId;
+    if (bottleId === null) {
+      this.celebratedBottleId = null;
+      return;
+    }
+    if (!save.tools.compass || bottleId === this.celebratedBottleId) return;
+    this.celebratedBottleId = bottleId;
+    this.launchCompassClueStarBirth();
+  }
+
+  private seedCelebratedBottleBaseline(activeBottleId: string | null): void {
+    if (!this.clueStarBaselineSeeded) {
+      this.clueStarBaselineSeeded = true;
+      this.celebratedBottleId = activeBottleId;
+      return;
+    }
+    if (activeBottleId === null) {
+      this.celebratedBottleId = null;
+    }
+  }
+
+  private launchCompassClueStarBirth(): void {
+    const from = this.getJournalButtonCenter();
+    const to = this.getCompassClueStarScreenPoint();
+    let arrived = false;
+    const onArrived = (): void => {
+      if (arrived) return;
+      arrived = true;
+      this.telemetry.triggerClueStarBirthPulse();
+    };
+    if (this.cb.onCompassClueStarBirth) {
+      this.cb.onCompassClueStarBirth(from, to, onArrived);
+    } else {
+      onArrived();
+    }
+  }
+
+  private getCompassClueStarScreenPoint(): { x: number; y: number } {
+    const star = this.dom.compassClueStar;
+    if (star && !star.classList.contains('hidden')) {
+      const rect = star.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+      }
+    }
+    const rect = this.dom.compassBtn.getBoundingClientRect();
+    return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
   }
 
   public setCompassGlint(intensity: number): void {

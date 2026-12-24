@@ -29,6 +29,14 @@ export interface TimeChangeOrigin {
   fromWorldInstrument?: boolean;
 }
 
+/** Brief unboxed keycap/icon callout shown beside a HUD button on unlock. */
+export interface ToolCalloutSpec {
+  toolKey: keyof UnlockedTools;
+  buttonEl: HTMLElement;
+  desktopKeycap: string;
+  touchGlyph: 'tap' | 'ring' | 'lantern' | 'book';
+}
+
 export interface HudCallbacks {
   onToggleAutoDrift: () => boolean;
   onToggleAudio: () => Promise<boolean>;
@@ -52,6 +60,12 @@ export interface HudCallbacks {
   onCloseBottleLetter?: () => void;
   onJournalReceipt?: () => void;
   onInteractWorldInstrument?: () => void;
+  /** Launches the screen-space golden mote arc from `from` to `to`; invokes `onArrived` on bloom. */
+  onCompassClueStarBirth?: (
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    onArrived: () => void,
+  ) => void;
 }
 
 export interface PondJournalStats {
@@ -91,6 +105,8 @@ export interface HudState {
   journalRenderedOnce: boolean;
   latestSave: StillwaterSaveV1 | null;
   currentTools: UnlockedTools;
+  /** Tools unlocked this session whose first real invocation has not happened yet. */
+  untriedTools: Set<keyof UnlockedTools>;
   /** Journal section unlocked most recently; used to auto-activate a sane tab. */
   recentJournalTab: JournalTabId | null;
   mooredPier: MooringPierStatus | null;
@@ -118,6 +134,7 @@ export function createHudState(): HudState {
       portableClock: false,
       portableWeatherGlass: false,
     },
+    untriedTools: new Set<keyof UnlockedTools>(),
     mooredPier: null,
     nearbyWorldInstrument: null,
     selectedBottleIdx: 0,

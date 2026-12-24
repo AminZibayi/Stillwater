@@ -33,7 +33,10 @@ const JOURNAL_PANE_IDS: Readonly<Record<JournalTabId, string>> = {
 export class JournalController implements UiController {
   private readonly disposers: Array<() => void> = [];
 
-  constructor(private readonly runtime: HudRuntime) {
+  constructor(
+    private readonly runtime: HudRuntime,
+    private readonly onOpen?: () => void,
+  ) {
     this.wire();
   }
 
@@ -57,6 +60,7 @@ export class JournalController implements UiController {
       this.ensureActiveTabUnlocked(save);
     }
     this.runtime.drawers.open('journal');
+    this.onOpen?.();
   }
 
   public syncWithSave(save: StillwaterSaveV1): void {

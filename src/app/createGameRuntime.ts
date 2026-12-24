@@ -305,6 +305,7 @@ export async function createGameRuntime(): Promise<void> {
     onSelectActiveBottle: (bottleId) => {
       if (missionController.setActiveBottle(save, bottleId)) {
         hud.syncSaveView(save);
+        hud.triggerCompassClueStarBirthIfDue();
         persistNow();
       }
     },
@@ -360,6 +361,9 @@ export async function createGameRuntime(): Promise<void> {
       } else {
         hud.openLocalWeatherPopover();
       }
+    },
+    onCompassClueStarBirth: (from, to, onArrived) => {
+      vfx.spawnJournalMoteRibbon(from.x, from.y, to.x, to.y, onArrived);
     },
   });
   const uiSlice = createUiSlice({ hud, journal, splashActive: true });

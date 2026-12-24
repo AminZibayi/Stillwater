@@ -260,6 +260,7 @@ export class MissionSystem {
       worldCallbacks: this.render.worldCallbacks,
     };
     if (!save.tools.waterBell) return;
+    hud.markToolTried('waterBell');
     const activeBiome = getBiomeAtWorld(boat.x, boat.z);
     const lens = scenarioDirector.getLensModifiers(targetTime, weather, activeBiome.id);
     hud.pulseChimeButton();
@@ -330,6 +331,7 @@ export class MissionSystem {
       hud.showToolUnlockWhisper(m.hud_lanterns_empty());
       return;
     }
+    hud.markToolTried('wishLanterns');
     boat.startLanternRelease();
   }
 
