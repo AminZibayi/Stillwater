@@ -279,10 +279,10 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
   const applyImportedSave = (raw: string): { ok: boolean; error?: string } => {
     const parsed = parseSaveJson(raw);
     if (!parsed.ok) return { ok: false, error: parsed.error };
-    persistence.cancelAndDispose();
     if (!saveState(parsed.save)) {
       return { ok: false, error: 'Failed to persist save' };
     }
+    persistence.cancelAndDispose();
     reloadPage();
     return { ok: true };
   };
@@ -562,8 +562,8 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
       if (!raw) return false;
       const parsed = parseSaveJson(raw);
       if (!parsed.ok) return false;
-      persistence.cancelAndDispose();
       if (!saveState(parsed.save)) return false;
+      persistence.cancelAndDispose();
       reloadPage();
       return true;
     },
