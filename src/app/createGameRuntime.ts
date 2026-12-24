@@ -282,9 +282,11 @@ export async function createGameRuntime(): Promise<void> {
     onToggleAudio: () => audio.toggle(),
     onChangeTime: (t, origin) => {
       // Only an Outpost Pier Stone Sundial dial turn releases the onboarding arc; the HUD
-      // Ink Clock popover and the natural day cycle never carry `fromWorldInstrument`.
-      const fromSundial =
-        Boolean(origin?.fromWorldInstrument) && simSlice.nearbyWorldInstrument?.kind === 'sundial';
+      // Ink Clock popover and the natural day cycle never carry `fromWorldInstrument`. Trust
+      // that flag directly: `fromWorldInstrument` is only set when the dial was opened from a
+      // Sundial, and the boat can drift out of the sundial radius while the player is choosing
+      // an Hour — re-checking live proximity here would silently block the release.
+      const fromSundial = Boolean(origin?.fromWorldInstrument);
       mission.applyTimeOfDay(t, true, { fromSundial });
     },
     onToggleDayCycle: (enabled) => {
