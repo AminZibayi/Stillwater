@@ -7,13 +7,13 @@ import {
 import { SimTimerQueue } from './simTimerQueue';
 
 describe('src/sim/world headless streaming & timers', () => {
-  it('resolveChunkTopology wraps render coordinates onto canonical 16x8 torus', () => {
+  it('resolveChunkTopology wraps render coordinates onto canonical 24x12 torus', () => {
     const origin = resolveChunkTopology(0, 0);
-    const wrapped = resolveChunkTopology(16, 8);
+    const wrapped = resolveChunkTopology(24, 12);
     expect(origin.isOrigin).toBe(true);
     expect(wrapped.canonKey).toBe(origin.canonKey);
     expect(wrapped.biome.id).toBe(origin.biome.id);
-    expect(wrapped.renderKey).toBe('16,8');
+    expect(wrapped.renderKey).toBe('24,12');
   });
 
   it('computeChunkCoverage keeps load window strictly inside keep hysteresis window', () => {

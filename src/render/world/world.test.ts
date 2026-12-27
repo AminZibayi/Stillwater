@@ -118,11 +118,11 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
   });
 
   it('wraps chunk topology periodically across +/-WORLD_HALF_X/Z with identical canonical IDs', () => {
-    const eastEdge = resolveChunkTopology(8, 0);
-    const westEdge = resolveChunkTopology(-8, 0);
+    const eastEdge = resolveChunkTopology(12, 0);
+    const westEdge = resolveChunkTopology(-12, 0);
 
-    expect(eastEdge.canonKey).toBe('-8,0');
-    expect(westEdge.canonKey).toBe('-8,0');
+    expect(eastEdge.canonKey).toBe('-12,0');
+    expect(westEdge.canonKey).toBe('-12,0');
     expect(eastEdge.biome.id).toBe(westEdge.biome.id);
     expect(eastEdge.lanternId).toBe(westEdge.lanternId);
     expect(eastEdge.pitchIdx).toBe(westEdge.pitchIdx);
@@ -131,11 +131,11 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
     expect(eastEdge.lanternPos.x - WORLD_SIZE_X).toBeCloseTo(westEdge.lanternPos.x, 4);
     expect(eastEdge.lanternPos.z).toBeCloseTo(westEdge.lanternPos.z, 4);
 
-    // Opposite vertical seam (-5 -> 3) wraps identically too on the 16x8 torus
-    const northEdge = resolveChunkTopology(-1, -5);
-    const southEdge = resolveChunkTopology(-1, 3);
-    expect(northEdge.canonKey).toBe('-1,3');
-    expect(southEdge.canonKey).toBe('-1,3');
+    // Opposite vertical seam (-7 -> 5) wraps identically too on the 24x12 torus
+    const northEdge = resolveChunkTopology(-1, -7);
+    const southEdge = resolveChunkTopology(-1, 5);
+    expect(northEdge.canonKey).toBe('-1,5');
+    expect(southEdge.canonKey).toBe('-1,5');
     expect(northEdge.biome.id).toBe(southEdge.biome.id);
     expect(northEdge.lanternPos.z + WORLD_SIZE_Z).toBeCloseTo(southEdge.lanternPos.z, 4);
   });
@@ -144,8 +144,8 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
     const originSig = getChunkSignaturePropWorldPos(0, 0);
     expect(originSig).toEqual({ x: 195, z: 165 });
 
-    const eastSig = getChunkSignaturePropWorldPos(8, 0);
-    const westSig = getChunkSignaturePropWorldPos(-8, 0);
+    const eastSig = getChunkSignaturePropWorldPos(12, 0);
+    const westSig = getChunkSignaturePropWorldPos(-12, 0);
     expect(eastSig.x - WORLD_SIZE_X).toBeCloseTo(westSig.x, 4);
     expect(eastSig.z).toBeCloseTo(westSig.z, 4);
 
@@ -156,12 +156,12 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
 
   it('computes Water awakening ratio and earned Shrine acts cleanly', () => {
     const world = new WorldView();
-    // Run-1 starts with 0 lit Shrines; lantern_cove threshold is 2
+    // Run-1 starts with 0 lit Shrines; lantern_cove threshold is 4
     expect(world.getWaterAwakeningRatio('lantern_cove')).toBe(0);
     expect(world.getWaterAwakeningRatio('whispering_reeds')).toBe(0);
 
     world.hydrateSavedState(['lan:0,0'], ['0,0'], false);
-    expect(world.getWaterAwakeningRatio('lantern_cove')).toBeCloseTo(0.5, 4);
+    expect(world.getWaterAwakeningRatio('lantern_cove')).toBeCloseTo(0.25, 4);
 
     expect(getBiomeShrineAct('lantern_cove')).toBe('acoustic');
     expect(getBiomeShrineAct('mossy_shallows')).toBe('offering');
@@ -480,7 +480,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
     }
   });
 
-  it('enforces curated scarcity for Stone Sundials (3 piers) and Shrine Weather-Vanes (3 landmark shrines)', () => {
+  it('enforces curated scarcity for Stone Sundials (6 piers) and Shrine Weather-Vanes (3 landmark shrines)', () => {
     let sundialChunk: { cx: number; cz: number } | null = null;
     let plainPierChunk: { cx: number; cz: number } | null = null;
     let vaneChunk: { cx: number; cz: number } | null = null;

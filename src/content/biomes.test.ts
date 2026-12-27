@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   BIOMES,
   BIOME_LIST,
+  NEAR_SPAWN_SUNDIAL_CHUNK,
+  WISH_LANTERN_BOATHOUSE_UNLOCK_RADIUS,
+  WISH_LANTERN_UNLOCK_SANCTUARIES,
   WORLD_CHUNKS_X,
   WORLD_CHUNKS_Z,
   WORLD_HALF_X,
@@ -20,6 +23,7 @@ import {
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
   getChunkSignaturePropWorldPos,
+  getNearestSundialPierWorldPos,
   getWaterAwakeningThreshold,
   getWaterChunks,
   hasFixedWeatherVane,
@@ -64,7 +68,7 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
     );
   });
 
-  it('partitions all 10 biomes within the 16x8 closed-loop torus and wraps periodically', () => {
+  it('partitions all 10 biomes within the 24x12 closed-loop torus and wraps periodically', () => {
     const counts = new Map<string, number>();
     for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
       for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
@@ -78,10 +82,10 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
       }
     }
 
-    expect(wrapChunkX(8)).toBe(-8);
-    expect(wrapChunkX(-9)).toBe(7);
-    expect(wrapChunkZ(4)).toBe(-4);
-    expect(wrapChunkZ(-5)).toBe(3);
+    expect(wrapChunkX(12)).toBe(-12);
+    expect(wrapChunkX(-13)).toBe(11);
+    expect(wrapChunkZ(6)).toBe(-6);
+    expect(wrapChunkZ(-7)).toBe(5);
     expect(wrapWorldX(WORLD_HALF_X)).toBe(-WORLD_HALF_X);
     expect(wrapWorldZ(WORLD_HALF_Z)).toBe(-WORLD_HALF_Z);
     expect(toroidalDeltaX(WORLD_HALF_X - 20, -WORLD_HALF_X + 30)).toBe(50);
@@ -90,7 +94,7 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
 
     expect(counts.size).toBe(10);
     for (const biome of BIOME_LIST) {
-      expect(counts.get(biome.id) ?? 0).toBeGreaterThanOrEqual(8);
+      expect(counts.get(biome.id) ?? 0).toBeGreaterThanOrEqual(20);
     }
   });
 
@@ -112,7 +116,7 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
   });
 
   it('continuously blends currents and drag across chunk borders and toroidal seams without jumps', () => {
-    // Find an adjacent pair of chunks with differing biomes inside the 16x8 torus
+    // Find an adjacent pair of chunks with differing biomes inside the 24x12 torus
     let boundaryX = CHUNK_SIZE;
     let sampleZ = CHUNK_SIZE * 0.5;
     let foundDifferent = false;
@@ -174,32 +178,24 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
     expect(ebbPeak.vz).toBeCloseTo(-floodPeak.vz, 4);
   });
 
-  it('places 8 Outpost Piers deterministically inside the 16x8 torus and never on (0, 0)', () => {
+  it('places 16 Outpost Piers deterministically inside the 24x12 torus, never on (0, 0), with a fixed near-spawn Sundial pier', () => {
     expect(hasOutpostPier(0, 0)).toBe(false);
     expect(hasOutpostPier(WORLD_CHUNKS_X, WORLD_CHUNKS_Z)).toBe(false);
+    expect(hasOutpostPier(NEAR_SPAWN_SUNDIAL_CHUNK.cx, NEAR_SPAWN_SUNDIAL_CHUNK.cz)).toBe(true);
+    expect(hasPierSundial(NEAR_SPAWN_SUNDIAL_CHUNK.cx, NEAR_SPAWN_SUNDIAL_CHUNK.cz)).toBe(true);
 
-    // Check determinism and exact 1-per-4x4 block density across 16x8 torus (-8..7 x -4..3)
     let totalPiers = 0;
-    for (let gz = 0; gz < 2; gz++) {
-      for (let gx = 0; gx < 4; gx++) {
-        let cellCount = 0;
-        for (let lz = 0; lz < 4; lz++) {
-          for (let lx = 0; lx < 4; lx++) {
-            const cx = -8 + gx * 4 + lx;
-            const cz = -4 + gz * 4 + lz;
-            const first = hasOutpostPier(cx, cz);
-            const second = hasOutpostPier(cx, cz);
-            expect(first).toBe(second);
-            expect(hasOutpostPier(cx + WORLD_CHUNKS_X, cz)).toBe(first);
-            expect(hasOutpostPier(cx, cz + WORLD_CHUNKS_Z)).toBe(first);
-            if (first) cellCount++;
-          }
-        }
-        expect(cellCount).toBe(1);
-        totalPiers += cellCount;
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        const first = hasOutpostPier(cx, cz);
+        const second = hasOutpostPier(cx, cz);
+        expect(first).toBe(second);
+        expect(hasOutpostPier(cx + WORLD_CHUNKS_X, cz)).toBe(first);
+        expect(hasOutpostPier(cx, cz + WORLD_CHUNKS_Z)).toBe(first);
+        if (first) totalPiers++;
       }
     }
-    expect(totalPiers).toBe(8);
+    expect(totalPiers).toBe(16);
   });
 
   it('places signature props deterministically and clear of lanterns and outpost piers', () => {
@@ -242,20 +238,22 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
     expect(getBiomeShrineAct('dragonfly_reach')).toBe('stillness');
     expect(getBiomeShrineAct('lotus_basin')).toBe('stillness');
 
-    expect(getWaterAwakeningThreshold('lantern_cove')).toBe(2);
+    expect(WISH_LANTERN_UNLOCK_SANCTUARIES).toBe(3);
+    expect(WISH_LANTERN_BOATHOUSE_UNLOCK_RADIUS).toBe(190);
+    expect(getWaterAwakeningThreshold('lantern_cove')).toBe(4);
     for (const biome of BIOME_LIST) {
       if (biome.id !== 'lantern_cove') {
-        expect(getWaterAwakeningThreshold(biome.id)).toBe(3);
+        expect(getWaterAwakeningThreshold(biome.id)).toBe(5);
       }
       const chunks = getWaterChunks(biome.id);
-      expect(chunks.length).toBeGreaterThanOrEqual(8);
+      expect(chunks.length).toBeGreaterThanOrEqual(20);
       for (const c of chunks) {
         expect(getBiomeAt(c.cx, c.cz).id).toBe(biome.id);
       }
     }
   });
 
-  it('places exactly 3 fixed weather vanes and 3 pier sundials across the 16x8 torus', () => {
+  it('places exactly 3 fixed weather vanes and 6 pier sundials across the 24x12 torus', () => {
     const vaneBiomes = new Set<string>();
     let vaneCount = 0;
     let sundialCount = 0;
@@ -282,6 +280,11 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
 
     expect(vaneCount).toBe(3);
     expect(vaneBiomes).toEqual(new Set(['whispering_reeds', 'mossy_shallows', 'dragonfly_reach']));
-    expect(sundialCount).toBe(3);
+    expect(sundialCount).toBe(6);
+
+    const nearestAtSpawn = getNearestSundialPierWorldPos(0, 0);
+    expect(nearestAtSpawn.cx).toBe(NEAR_SPAWN_SUNDIAL_CHUNK.cx);
+    expect(nearestAtSpawn.cz).toBe(NEAR_SPAWN_SUNDIAL_CHUNK.cz);
+    expect(hasPierSundial(nearestAtSpawn.cx, nearestAtSpawn.cz)).toBe(true);
   });
 });

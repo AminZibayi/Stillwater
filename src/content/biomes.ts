@@ -98,7 +98,7 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'wind_chime_post',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
-      // Braided directional stream (~12-18 u/s), periodic across 12x6 torus
+      // Braided directional stream (~12-18 u/s), periodic across 24x12 torus
       const speed = 15 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z * 2) * 2.6;
       const angle =
         0.42 + Math.sin(wx * TORUS_WORLD_FREQ_X * 2 - wz * TORUS_WORLD_FREQ_Z * 2) * 0.24;
@@ -123,7 +123,7 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'shrine_plinth',
     dragMul: 1.0,
     currentVector: (wx, wz, elapsed) => {
-      // Sheltered near-zero basin drift (~1-3 u/s), periodic across 12x6 torus
+      // Sheltered near-zero basin drift (~1-3 u/s), periodic across 24x12 torus
       const angle = wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z + elapsed * 0.03;
       const speed = 1.8 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 - wz * TORUS_WORLD_FREQ_Z * 2) * 0.7;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
@@ -147,7 +147,7 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'offering_rock',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
-      // Gentle meandering shallows (~4-7 u/s), periodic across 12x6 torus
+      // Gentle meandering shallows (~4-7 u/s), periodic across 24x12 torus
       const angle =
         Math.sin(wx * TORUS_WORLD_FREQ_X * 3) * 1.1 + Math.cos(wz * TORUS_WORLD_FREQ_Z * 2) * 0.9;
       const speed = 5.5 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z * 2) * 1.3;
@@ -172,7 +172,7 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'willow_canopy',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
-      // Broad circular gyre (~8-12 u/s), periodic across 12x6 torus
+      // Broad circular gyre (~8-12 u/s), periodic across 24x12 torus
       const angle =
         wx * TORUS_WORLD_FREQ_X * 2 -
         wz * TORUS_WORLD_FREQ_Z +
@@ -200,7 +200,7 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'giant_lotus_altar',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
-      // Near-stagnant bloom basin (~0-2 u/s), periodic across 12x6 torus
+      // Near-stagnant bloom basin (~0-2 u/s), periodic across 24x12 torus
       const angle = wx * TORUS_WORLD_FREQ_X * 2 + wz * TORUS_WORLD_FREQ_Z * 2;
       const speed = 1.0 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z * 2) * 0.8;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
@@ -224,7 +224,7 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'bell_buoy',
     dragMul: 1.0,
     currentVector: (wx, wz, _elapsed) => {
-      // Swift S-curve river flow (~18-25 u/s), periodic across 12x6 torus
+      // Swift S-curve river flow (~18-25 u/s), periodic across 24x12 torus
       const angle = Math.sin(wx * TORUS_WORLD_FREQ_X * 3) * 0.62 + 0.28;
       const speed = 21.5 + Math.cos(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z) * 3.0;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
@@ -248,7 +248,7 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'ruined_boardwalk',
     dragMul: 1.2,
     currentVector: (wx, wz, _elapsed) => {
-      // Heavy peat stagnant water (~0-1.5 u/s), periodic across 12x6 torus
+      // Heavy peat stagnant water (~0-1.5 u/s), periodic across 24x12 torus
       const angle = wx * TORUS_WORLD_FREQ_X * 3 - wz * TORUS_WORLD_FREQ_Z;
       const speed =
         0.75 + Math.sin(wx * TORUS_WORLD_FREQ_X * 3 + wz * TORUS_WORLD_FREQ_Z * 2) * 0.6;
@@ -273,7 +273,7 @@ export const BIOMES: Record<BiomeId, BiomeDefinition> = {
     signatureProp: 'sun_cairn',
     dragMul: 1.0,
     currentVector: (wx, wz, elapsed) => {
-      // Steady sunlit wind-drift (~6-10 u/s), periodic across 12x6 torus
+      // Steady sunlit wind-drift (~6-10 u/s), periodic across 24x12 torus
       const angle = -0.52 + Math.sin(elapsed * 0.03) * 0.12;
       const speed = 8.0 + Math.sin(wx * TORUS_WORLD_FREQ_X * 2 + wz * TORUS_WORLD_FREQ_Z * 2) * 1.6;
       return { vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed };
@@ -356,20 +356,21 @@ interface ToroidalBiomeSeed {
 }
 
 /**
- * 10 well-spaced toroidal seeds partitioning the 16x8 landscape pond [-8..7] x [-4..3].
- * Every biome forms a cohesive territory (>=8 chunks) wrapping seamlessly across +/-WORLD_HALF_X/Z.
+ * 10 well-spaced toroidal seeds partitioning the 24x12 landscape pond [-12..11] x [-6..5].
+ * Scaled 1.5x from the 16x8 layout so every biome forms a cohesive territory (>=24 chunks)
+ * wrapping seamlessly across +/-WORLD_HALF_X/Z.
  */
 const TOROIDAL_BIOME_SEEDS: readonly ToroidalBiomeSeed[] = [
-  { biome: BIOMES.lantern_cove, x: 0.27, z: 0.13 },
-  { biome: BIOMES.whispering_reeds, x: 4.13, z: 0.27 },
-  { biome: BIOMES.mossy_shallows, x: -3.87, z: -0.13 },
-  { biome: BIOMES.cattail_hollow, x: -7.73, z: 0.13 },
-  { biome: BIOMES.lotus_basin, x: 0.0, z: -2.8 },
-  { biome: BIOMES.dragonfly_reach, x: 5.47, z: -2.67 },
-  { biome: BIOMES.moonlit_inlet, x: -5.33, z: -2.67 },
-  { biome: BIOMES.willow_drift, x: -0.27, z: 2.67 },
-  { biome: BIOMES.silver_bend, x: 5.2, z: 2.67 },
-  { biome: BIOMES.quiet_marsh, x: -5.47, z: 2.53 },
+  { biome: BIOMES.lantern_cove, x: 0.405, z: 0.195 },
+  { biome: BIOMES.whispering_reeds, x: 6.195, z: 0.405 },
+  { biome: BIOMES.mossy_shallows, x: -5.805, z: -0.195 },
+  { biome: BIOMES.cattail_hollow, x: -11.595, z: 0.195 },
+  { biome: BIOMES.lotus_basin, x: 0.0, z: -4.2 },
+  { biome: BIOMES.dragonfly_reach, x: 8.205, z: -4.005 },
+  { biome: BIOMES.moonlit_inlet, x: -7.995, z: -4.005 },
+  { biome: BIOMES.willow_drift, x: -0.405, z: 4.005 },
+  { biome: BIOMES.silver_bend, x: 7.8, z: 4.005 },
+  { biome: BIOMES.quiet_marsh, x: -8.205, z: 3.795 },
 ];
 
 const biomeCache = new Map<string, BiomeDefinition>();
@@ -383,7 +384,7 @@ function periodicChunkDelta(a: number, b: number, period: number): number {
 }
 
 /**
- * Deterministic periodic macro-biome layout over a 16x8 toroidal pond [-8..7] x [-4..3].
+ * Deterministic periodic macro-biome layout over a 24x12 toroidal pond [-12..11] x [-6..5].
  * Chunk (0, 0) is permanently anchored to Lantern Cove; surrounding chunks form
  * contiguous multi-chunk biome territories wrapping seamlessly across all pond edges.
  */
@@ -492,31 +493,64 @@ export function getBiomeDragAt(wx: number, wz: number): number {
   return d0 + (d1 - d0) * tz;
 }
 
+/** Canonical near-spawn Outpost Pier chunk that always hosts a Stone Sundial. */
+export const NEAR_SPAWN_SUNDIAL_CHUNK = { cx: 1, cz: 0 } as const;
+
+/** Minimum lit sanctuaries required before returning to the Boathouse unlocks Wish Lanterns. */
+export const WISH_LANTERN_UNLOCK_SANCTUARIES = 3;
+
+/** Proximity radius (world units) around the Origin Boathouse to unlock Wish Lanterns. */
+export const WISH_LANTERN_BOATHOUSE_UNLOCK_RADIUS = 190;
+
+const OUTPOST_BLOCK_SIZE = 4;
+const OUTPOST_BLOCKS_X = WORLD_CHUNKS_X / OUTPOST_BLOCK_SIZE;
+const OUTPOST_BLOCKS_Z = WORLD_CHUNKS_Z / OUTPOST_BLOCK_SIZE;
+// Skip the two blocks east/west of the spawn block (3, 1) so the fixed near-spawn
+// Sundial pier stays uncrowded while yielding 16 Outpost Piers across the 18 blocks.
+const SKIPPED_OUTPOST_BLOCKS: ReadonlySet<string> = new Set(['2,1', '4,1']);
+// 6 staggered Sundial blocks across the 6x3 toroidal grid (2 per latitude band).
+const SUNDIAL_BLOCKS: ReadonlySet<string> = new Set(['1,0', '4,0', '0,1', '3,1', '2,2', '5,2']);
+
+function getOutpostBlockCoords(
+  cx: number,
+  cz: number,
+): { gx: number; gz: number; lx: number; lz: number } {
+  const ox = cx - WORLD_MIN_CHUNK_X;
+  const oz = cz - WORLD_MIN_CHUNK_Z;
+  const gx = Math.floor(ox / OUTPOST_BLOCK_SIZE);
+  const gz = Math.floor(oz / OUTPOST_BLOCK_SIZE);
+  const lx = ox - gx * OUTPOST_BLOCK_SIZE;
+  const lz = oz - gz * OUTPOST_BLOCK_SIZE;
+  return { gx, gz, lx, lz };
+}
+
 /**
- * Deterministic Outpost Pier placement: 1 per 4x4 block across the 16x8 pond (8 piers), never on (0, 0).
+ * Deterministic Outpost Pier placement: 16 piers across the 24x12 pond (6x3 grid of
+ * 4x4 blocks minus the two blocks flanking spawn), never on (0, 0), with block (3, 1)
+ * pinned to NEAR_SPAWN_SUNDIAL_CHUNK.
  */
 export function hasOutpostPier(cx: number, cz: number): boolean {
   const icx = wrapChunkX(cx);
   const icz = wrapChunkZ(cz);
   if (icx === 0 && icz === 0) return false;
+  if (icx === NEAR_SPAWN_SUNDIAL_CHUNK.cx && icz === NEAR_SPAWN_SUNDIAL_CHUNK.cz) {
+    return true;
+  }
 
-  const gx = Math.floor((icx + 8) / 4);
-  const gz = Math.floor((icz + 4) / 4);
-  const lx = icx + 8 - gx * 4;
-  const lz = icz + 4 - gz * 4;
+  const { gx, gz, lx, lz } = getOutpostBlockCoords(icx, icz);
+  if (gx < 0 || gx >= OUTPOST_BLOCKS_X || gz < 0 || gz >= OUTPOST_BLOCKS_Z) return false;
+  if (SKIPPED_OUTPOST_BLOCKS.has(`${gx},${gz}`)) return false;
+
+  const near = getOutpostBlockCoords(NEAR_SPAWN_SUNDIAL_CHUNK.cx, NEAR_SPAWN_SUNDIAL_CHUNK.cz);
+  if (gx === near.gx && gz === near.gz) return false;
 
   const rng = alea(`outpost-rect:${gx},${gz}`);
-  let targetIdx = Math.floor(rng() * 16);
-  // Block (2, 1) contains canonical chunk (0, 0) at lx=0, lz=0 -> idx = 0
-  const originIdx = 0;
-  if (gx === 2 && gz === 1 && targetIdx === originIdx) {
-    targetIdx = (originIdx + 1) % 16;
-  }
-  return lz * 4 + lx === targetIdx;
+  const targetIdx = Math.floor(rng() * (OUTPOST_BLOCK_SIZE * OUTPOST_BLOCK_SIZE));
+  return lz * OUTPOST_BLOCK_SIZE + lx === targetIdx;
 }
 
 /**
- * Deterministic world position for a chunk's sanctuary lantern (periodic across the 16x8 torus).
+ * Deterministic world position for a chunk's sanctuary lantern (periodic across the 24x12 torus).
  */
 export function getChunkLanternWorldPos(cx: number, cz: number): { x: number; z: number } {
   const icx = Math.floor(cx) || 0;
@@ -630,7 +664,7 @@ export function getBiomeShrineAct(biomeId: BiomeId): ShrineActType {
 }
 
 export function getWaterAwakeningThreshold(biomeId: BiomeId): number {
-  return biomeId === 'lantern_cove' ? 2 : 3;
+  return biomeId === 'lantern_cove' ? 4 : 5;
 }
 
 export function getWaterChunks(biomeId: BiomeId): { cx: number; cz: number }[] {
@@ -697,7 +731,7 @@ function getWeatherVaneChunkKeys(): Set<string> {
 }
 
 /**
- * Curated scarcity: returns true for exactly 3 landmark Shrines across the 16x8 pond
+ * Curated scarcity: returns true for exactly 3 landmark Shrines across the 24x12 pond
  * (the canonical most-interior chunk of whispering_reeds, mossy_shallows, and dragonfly_reach).
  */
 export function hasFixedWeatherVane(cx: number, cz: number): boolean {
@@ -707,14 +741,51 @@ export function hasFixedWeatherVane(cx: number, cz: number): boolean {
 }
 
 /**
- * Curated scarcity: returns true for exactly 3 well-spaced Outpost Piers out of the 8
- * (in 4x4 grid blocks (0, 0), (2, 1), and (3, 0)).
+ * Curated scarcity: returns true for exactly 6 staggered Outpost Piers out of the 16
+ * across the 24x12 torus, including the fixed near-spawn pier at NEAR_SPAWN_SUNDIAL_CHUNK.
  */
 export function hasPierSundial(cx: number, cz: number): boolean {
   const icx = wrapChunkX(cx);
   const icz = wrapChunkZ(cz);
   if (!hasOutpostPier(icx, icz)) return false;
-  const gx = Math.floor((icx + 8) / 4);
-  const gz = Math.floor((icz + 4) / 4);
-  return (gx === 0 && gz === 0) || (gx === 2 && gz === 1) || (gx === 3 && gz === 0);
+  if (icx === NEAR_SPAWN_SUNDIAL_CHUNK.cx && icz === NEAR_SPAWN_SUNDIAL_CHUNK.cz) {
+    return true;
+  }
+  const { gx, gz } = getOutpostBlockCoords(icx, icz);
+  return SUNDIAL_BLOCKS.has(`${gx},${gz}`);
+}
+
+let sundialPierPositionsCache: { x: number; z: number; cx: number; cz: number }[] | null = null;
+
+/**
+ * Returns the deterministic world position of the nearest Outpost Pier hosting a
+ * Stone Sundial on the closed-loop torus (global fallback when none are streamed).
+ */
+export function getNearestSundialPierWorldPos(
+  x: number,
+  z: number,
+): { x: number; z: number; cx: number; cz: number } {
+  if (!sundialPierPositionsCache) {
+    const list: { x: number; z: number; cx: number; cz: number }[] = [];
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        if (hasPierSundial(cx, cz)) {
+          const pos = getChunkPierWorldPos(cx, cz);
+          list.push({ cx, cz, x: pos.x, z: pos.z });
+        }
+      }
+    }
+    sundialPierPositionsCache = list;
+  }
+
+  let best = sundialPierPositionsCache[0];
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const cand of sundialPierPositionsCache) {
+    const d = toroidalDistance(x, z, cand.x, cand.z);
+    if (d < bestDist) {
+      bestDist = d;
+      best = cand;
+    }
+  }
+  return best;
 }

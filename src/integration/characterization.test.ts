@@ -26,16 +26,16 @@ const passSources = Object.values(
 ) as string[];
 
 describe('Phase 0 characterization baselines', () => {
-  it('pins canonical 16x8 toroidal world dimensions (128 chunks)', () => {
-    expect(WORLD_CHUNKS_X).toBe(16);
-    expect(WORLD_CHUNKS_Z).toBe(8);
-    expect(WORLD_CHUNKS_X * WORLD_CHUNKS_Z).toBe(128);
-    expect([WORLD_MIN_CHUNK_X, WORLD_MAX_CHUNK_X]).toEqual([-8, 7]);
-    expect([WORLD_MIN_CHUNK_Z, WORLD_MAX_CHUNK_Z]).toEqual([-4, 3]);
-    expect(wrapChunkX(8)).toBe(-8);
-    expect(wrapChunkX(-9)).toBe(7);
-    expect(wrapChunkZ(4)).toBe(-4);
-    expect(wrapChunkZ(-5)).toBe(3);
+  it('pins canonical 24x12 toroidal world dimensions (288 chunks)', () => {
+    expect(WORLD_CHUNKS_X).toBe(24);
+    expect(WORLD_CHUNKS_Z).toBe(12);
+    expect(WORLD_CHUNKS_X * WORLD_CHUNKS_Z).toBe(288);
+    expect([WORLD_MIN_CHUNK_X, WORLD_MAX_CHUNK_X]).toEqual([-12, 11]);
+    expect([WORLD_MIN_CHUNK_Z, WORLD_MAX_CHUNK_Z]).toEqual([-6, 5]);
+    expect(wrapChunkX(12)).toBe(-12);
+    expect(wrapChunkX(-13)).toBe(11);
+    expect(wrapChunkZ(6)).toBe(-6);
+    expect(wrapChunkZ(-7)).toBe(5);
   });
 
   it('pins canonical projection constants', () => {
