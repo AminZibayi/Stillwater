@@ -11,8 +11,29 @@ describe('ambient quests resolver', () => {
   it('guides fresh onboarding step by step until release', () => {
     const save = createDefaultSave();
 
-    // 1. Before Water Bell
+    // 0. Fresh start: row manually until ~150u
     expect(resolveAmbientQuest({ save })).toEqual({
+      id: 'onboard_row',
+      kind: 'onboarding',
+      hasTouchCopy: true,
+    });
+    expect(resolveAmbientQuest({ save, rowedEnough: false })).toEqual({
+      id: 'onboard_row',
+      kind: 'onboarding',
+      hasTouchCopy: true,
+    });
+
+    // 1. After manual rowing threshold, before Water Bell
+    expect(resolveAmbientQuest({ save, rowedEnough: true })).toEqual({
+      id: 'onboard_first_shrine',
+      kind: 'onboarding',
+      biomeId: 'lantern_cove',
+    });
+
+    // Legacy save with autoDrift already unlocked skips Stage 0
+    const legacySave = createDefaultSave();
+    (legacySave.tools as { autoDrift?: boolean }).autoDrift = true;
+    expect(resolveAmbientQuest({ save: legacySave })).toEqual({
       id: 'onboard_first_shrine',
       kind: 'onboarding',
       biomeId: 'lantern_cove',

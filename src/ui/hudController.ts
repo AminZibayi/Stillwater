@@ -229,6 +229,16 @@ export class HudController {
     this.settingsHelp.markToolTried(tool);
   }
 
+  /** Marks whether the player has rowed manually past the Stage 0 tutorial distance (~150u). */
+  public setTutorialRowed(rowed: boolean): void {
+    if (this.runtime.state.tutorialRowed === rowed) return;
+    this.runtime.state.tutorialRowed = rowed;
+    this.questTracker.refresh();
+    if (rowed) {
+      this.whisper.dismissFirstHint(true);
+    }
+  }
+
   public pulseWishLanternRefill(): void {
     this.whisper.pulseWishLanternRefill();
   }

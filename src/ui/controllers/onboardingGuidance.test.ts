@@ -133,6 +133,7 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
 
   it('stays minimal on a fresh run and lists only unlocked rows in the Help guide', () => {
     const { hud } = bootHud();
+    expect(document.getElementById('autoDriftBtn')?.classList.contains('hidden')).toBe(true);
     expect(document.getElementById('btnChime')?.classList.contains('hidden')).toBe(true);
     expect(document.getElementById('btnWishLantern')?.classList.contains('hidden')).toBe(true);
     expect(document.getElementById('journalBtn')?.classList.contains('hidden')).toBe(true);
@@ -190,14 +191,46 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
     expect(chimeBtn.classList.contains('tool-untried')).toBe(true);
     expect(calloutFor(chimeBtn)).not.toBeNull();
 
-    vi.advanceTimersByTime(2600);
-    expect(calloutFor(chimeBtn)).toBeNull();
+    // Callout persists well past the old 3.4s window until the tool is actually tried.
+    vi.advanceTimersByTime(10000);
+    expect(calloutFor(chimeBtn)).not.toBeNull();
     expect(chimeBtn.classList.contains('tool-untried')).toBe(true);
 
     hud.markToolTried('waterBell');
+    expect(calloutFor(chimeBtn)).toBeNull();
     expect(chimeBtn.classList.contains('tool-untried')).toBe(false);
     hud.markToolTried('waterBell');
     expect(chimeBtn.classList.contains('tool-untried')).toBe(false);
+    hud.dispose();
+  });
+
+  it('keeps auto-drift hidden until unlocked and clears its persistent callout on click', () => {
+    const onToggleAutoDrift = vi.fn(() => true);
+    const { hud, save } = bootHud(makeCallbacks({ onToggleAutoDrift }));
+    const autoDriftBtn = document.getElementById('autoDriftBtn') as HTMLButtonElement;
+    expect(autoDriftBtn.classList.contains('hidden')).toBe(true);
+
+    (save.tools as { autoDrift?: boolean }).autoDrift = true;
+    hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
+    expect(autoDriftBtn.classList.contains('hidden')).toBe(false);
+    expect(autoDriftBtn.classList.contains('tool-untried')).toBe(true);
+    expect(autoDriftBtn.classList.contains('tool-just-unlocked')).toBe(true);
+
+    const callout = calloutFor(autoDriftBtn);
+    expect(callout).not.toBeNull();
+    expect(callout?.dataset.toolCallout).toBe('autoDrift');
+    expect(callout?.classList.contains('tool-callout--no-key')).toBe(true);
+    expect(callout?.classList.contains('tool-callout--below')).toBe(true);
+    expect(callout?.querySelector('.tool-callout-key')).toBeNull();
+    expect(callout?.querySelector<HTMLElement>('.tool-callout-glyph')?.dataset.glyph).toBe('tap');
+
+    vi.advanceTimersByTime(10000);
+    expect(calloutFor(autoDriftBtn)).not.toBeNull();
+
+    autoDriftBtn.click();
+    expect(onToggleAutoDrift).toHaveBeenCalledTimes(1);
+    expect(autoDriftBtn.classList.contains('tool-untried')).toBe(false);
+    expect(calloutFor(autoDriftBtn)).toBeNull();
     hud.dispose();
   });
 
@@ -414,7 +447,7 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
     expect(calloutFor(journalBtn)).toBeNull();
     expect(calloutFor(compassBtn)).toBeNull();
 
-    // On settle, both callouts bloom with their full 3.4s timer.
+    // On settle, both callouts bloom and persist until each tool is tried.
     vi.advanceTimersByTime(1);
     expect(calloutFor(journalBtn)?.querySelector('.tool-callout-key')?.textContent).toBe('J');
     expect(
@@ -423,7 +456,12 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
     expect(journalBtn.classList.contains('tool-just-unlocked')).toBe(true);
     expect(compassBtn.classList.contains('tool-just-unlocked')).toBe(true);
 
-    vi.advanceTimersByTime(3400);
+    vi.advanceTimersByTime(10000);
+    expect(calloutFor(journalBtn)).not.toBeNull();
+    expect(calloutFor(compassBtn)).not.toBeNull();
+
+    hud.markToolTried('journalCompass');
+    hud.markToolTried('compass');
     expect(calloutFor(journalBtn)).toBeNull();
     expect(calloutFor(compassBtn)).toBeNull();
     hud.dispose();
