@@ -101,6 +101,7 @@ export interface UnlockRitualPayload {
 /** Mutable HUD state shared by the thin coordinator and extracted UI controllers. */
 export interface HudState {
   hintDismissed: boolean;
+  tutorialRowed: boolean;
   journalDirty: boolean;
   journalRenderedOnce: boolean;
   latestSave: StillwaterSaveV1 | null;
@@ -120,6 +121,7 @@ export interface HudState {
 export function createHudState(): HudState {
   return {
     hintDismissed: false,
+    tutorialRowed: false,
     journalDirty: false,
     journalRenderedOnce: false,
     latestSave: null,

@@ -49,17 +49,37 @@ describe('QuestTrackerController integration via HudController', () => {
     hud.syncSaveView(save);
 
     const { root, text, meta } = getTracker();
+    // Stage 0: fresh run starts on manual rowing with inline keycap chips
     expect(root.hidden).toBe(false);
     expect(root.classList.contains('is-empty')).toBe(false);
-    expect(root.dataset.questId).toBe('onboard_first_shrine');
+    expect(root.dataset.questId).toBe('onboard_row');
     expect(root.dataset.questKind).toBe('onboarding');
-    expect(text.textContent).toBe(m.quest_onboard_first_shrine({ biomeName: 'Lantern Cove' }));
+    const rowKeys = Array.from(text.querySelectorAll('kbd.quest-keycap')).map(
+      (el) => el.textContent,
+    );
+    expect(rowKeys).toEqual(['W', 'A', 'S', 'D']);
     expect(meta.textContent).toBe('');
 
+    // First-hint stays visible until tutorialRowed is true
+    const firstHint = document.getElementById('firstHint') as HTMLElement;
+    hud.dismissFirstHint();
+    expect(firstHint.classList.contains('hidden')).toBe(false);
+
+    // Completing manual rowing advances to Stage 1 and allows firstHint dismissal
+    hud.setTutorialRowed(true);
+    expect(root.dataset.questId).toBe('onboard_first_shrine');
+    expect(text.textContent).toBe(m.quest_onboard_first_shrine());
+    expect(meta.textContent).toBe('');
+
+    // Stage 2: Water Bell unlocked renders [Space] keycap chip
     save.tools.waterBell = true;
     hud.syncSaveView(save);
     expect(root.dataset.questId).toBe('onboard_ring_bell');
-    expect(text.textContent).toBe(m.quest_onboard_ring_bell_desktop());
+    const bellKeys = Array.from(text.querySelectorAll('kbd.quest-keycap')).map(
+      (el) => el.textContent,
+    );
+    expect(bellKeys).toEqual(['Space']);
+    expect(text.querySelector('kbd.quest-keycap')?.getAttribute('dir')).toBe('ltr');
 
     save.litSanctuaries.push('lan:0,0');
     hud.syncSaveView(save);

@@ -35,18 +35,48 @@ function questGlyphFor(quest: AmbientQuestState): string {
   return '◇';
 }
 
+const KEYCAP_TOKEN_RE = /\[([^\]]+)\]/g;
+
+function renderTextWithKeycaps(container: HTMLElement, text: string): void {
+  if (!text.includes('[')) {
+    container.textContent = text;
+    return;
+  }
+  container.replaceChildren();
+  let lastIndex = 0;
+  KEYCAP_TOKEN_RE.lastIndex = 0;
+  for (let match = KEYCAP_TOKEN_RE.exec(text); match !== null; match = KEYCAP_TOKEN_RE.exec(text)) {
+    if (match.index > lastIndex) {
+      container.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+    }
+    const kbd = document.createElement('kbd');
+    kbd.className = 'quest-keycap';
+    kbd.setAttribute('dir', 'ltr');
+    kbd.textContent = match[1];
+    container.appendChild(kbd);
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < text.length) {
+    container.appendChild(document.createTextNode(text.slice(lastIndex)));
+  }
+}
+
 function formatQuestCopy(
   quest: AmbientQuestState,
   isTouch: boolean,
 ): { glyph: string; text: string; meta: string } {
   const glyph = questGlyphFor(quest);
   switch (quest.id) {
+    case 'onboard_row':
+      return {
+        glyph,
+        text: isTouch ? m.quest_onboard_row_touch() : m.quest_onboard_row_desktop(),
+        meta: '',
+      };
     case 'onboard_first_shrine':
       return {
         glyph,
-        text: m.quest_onboard_first_shrine({
-          biomeName: getBiomeName(quest.biomeId ?? 'lantern_cove'),
-        }),
+        text: m.quest_onboard_first_shrine(),
         meta: '',
       };
     case 'onboard_ring_bell':
@@ -182,6 +212,7 @@ export class QuestTrackerController implements UiController {
     const next = save
       ? resolveAmbientQuest({
           save,
+          rowedEnough: state.tutorialRowed,
           currentBiomeId: this.currentBiomeId,
           worldInstrumentNearby: state.nearbyWorldInstrument !== null,
         })
@@ -207,7 +238,7 @@ export class QuestTrackerController implements UiController {
 
     const formatted = formatQuestCopy(next, state.isTouchDevice);
     if (glyphEl) glyphEl.textContent = formatted.glyph;
-    textEl.textContent = formatted.text;
+    renderTextWithKeycaps(textEl, formatted.text);
     metaEl.textContent = formatted.meta;
     root.dataset.questId = next.id;
     root.dataset.questKind = next.kind;
