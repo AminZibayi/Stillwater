@@ -1,6 +1,10 @@
-import { hasOutpostPier } from '@/content/biomes';
-
-import { type BiomeId, getChunkPierWorldPos } from '@/content/biomes';
+import {
+  type BiomeId,
+  getChunkPierWorldPos,
+  getNearestSundialPierWorldPos,
+  hasPierSundial,
+  toroidalDistance,
+} from '@/content/biomes';
 import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
 import { addUnique } from '@/core/math';
 import { m } from '@/platform/i18n';
@@ -31,16 +35,18 @@ function collectUnlitShrineCandidates(
   return out;
 }
 
-/** Loads currently-streamed Outpost Pier positions for guidance targeting. */
+/** Loads currently-streamed Outpost Pier positions that host a Stone Sundial. */
 function collectOutpostPierCandidates(worldSim: WorldSim): { x: number; z: number }[] {
   const out: { x: number; z: number }[] = [];
   for (const ch of worldSim.chunkGameplay.values()) {
-    if (ch.pier?.kind === 'outpost') {
+    if (ch.pier?.kind === 'outpost' && ch.pier.hasSundial) {
       out.push({ x: ch.pier.x, z: ch.pier.z });
     }
   }
   return out;
 }
+
+const SUNDIAL_UNLOCK_RADIUS = 460;
 
 /**
  * Per-frame world/boat/VFX rendering stage: streams viewport chunks, blends themes,
@@ -64,7 +70,7 @@ export class RenderSystem {
       persistence.save.tools.waterBell || persistence.save.litSanctuaries.length > 0;
   }
 
-  /** Streams viewport-covered chunks and records discovered chunks/biomes/pier tools. */
+  /** Streams viewport-covered chunks and records discovered chunks. */
   public streamChunks(): void {
     const { world, boat, save, app, colliders } = {
       world: this.sim.world,
@@ -74,7 +80,6 @@ export class RenderSystem {
       colliders: this.sim.colliders,
     };
     const camera = this.camera;
-    const mission = this.mission;
     world.ensureChunks(
       boat.x,
       boat.z,
@@ -82,14 +87,6 @@ export class RenderSystem {
       () => {
         for (const k of world.discovered) {
           addUnique(save.discoveredChunks, k);
-          if (!save.tools.fixedSundials) {
-            const [cxStr, czStr] = k.split(',');
-            const cx = Number(cxStr);
-            const cz = Number(czStr);
-            if (Number.isFinite(cx) && Number.isFinite(cz) && hasOutpostPier(cx, cz)) {
-              mission.unlockTool('fixedSundials', m.unlock_sundial());
-            }
-          }
         }
         this.persistence.persistNow();
       },
@@ -101,6 +98,24 @@ export class RenderSystem {
         zoom: Math.min(camera.zoom, camera.targetZoom),
       },
     );
+  }
+
+  /** Unlocks `tools.fixedSundials` only when the player approaches an actual Sundial pier. */
+  private checkSundialPierDiscovery(): void {
+    const save = this.persistence.save;
+    if (save.tools.fixedSundials) return;
+    const { boat, world } = this.sim;
+    for (const ch of world.sim.chunkGameplay.values()) {
+      if (
+        ch.pier?.kind === 'outpost' &&
+        ch.pier.hasSundial &&
+        hasPierSundial(ch.cx, ch.cz) &&
+        toroidalDistance(boat.x, boat.z, ch.pier.x, ch.pier.z) <= SUNDIAL_UNLOCK_RADIUS
+      ) {
+        this.mission.unlockTool('fixedSundials', m.unlock_sundial());
+        return;
+      }
+    }
   }
 
   /** Runs one render frame; `alpha` is the fixed-step interpolation remainder. */
@@ -174,6 +189,7 @@ export class RenderSystem {
 
     // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world + horizon line
     this.streamChunks();
+    this.checkSundialPierDiscovery();
 
     const isSlackTide = isSlackTideNow(sim.simElapsed);
     const pulseBeatPhase = audio.getPulseBeatPhase();
@@ -302,6 +318,7 @@ export class RenderSystem {
       unlitShrines: collectUnlitShrineCandidates(sim.world.sim),
       bottleTargets: sim.bottlePlacementMap,
       outpostPiers: collectOutpostPierCandidates(sim.world.sim),
+      fallbackSundialPier: getNearestSundialPierWorldPos(boat.x, boat.z),
     });
     const fireflyAnchors = world.getFireflyAnchors(boat.x, boat.z);
     const speed = Math.hypot(boat.vx, boat.vz);

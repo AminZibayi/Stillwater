@@ -1,4 +1,4 @@
-import type { BiomeId } from '@/content/biomes';
+import { type BiomeId, WISH_LANTERN_UNLOCK_SANCTUARIES } from '@/content/biomes';
 import { CHUNK_SIZE } from '@/core/iso';
 import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import { toroidalDistance } from '@/core/torus';
@@ -29,8 +29,10 @@ export interface SmartGuidanceInput {
    * compass clue star and spatial beacon point once the bottle is tracked).
    */
   bottleTargets: ReadonlyMap<string, { x: number; z: number; targetX: number; targetZ: number }>;
-  /** Currently loaded Outpost Pier positions (sundial hosts). */
+  /** Currently loaded Outpost Pier positions that host a Stone Sundial. */
   outpostPiers: readonly { x: number; z: number }[];
+  /** Deterministic global fallback Sundial pier when none are currently streamed. */
+  fallbackSundialPier?: { x: number; z: number };
 }
 
 function nearestOf(
@@ -64,7 +66,7 @@ export function resolveSmartGuidanceTarget(input: SmartGuidanceInput): SmartGuid
     if (!save.tools.waterBell) {
       return { ...input.firstShrine, passiveStrength: 0.75 };
     }
-    if (!save.tools.wishLanterns && save.litSanctuaries.length > 0) {
+    if (!save.tools.wishLanterns && save.litSanctuaries.length >= WISH_LANTERN_UNLOCK_SANCTUARIES) {
       return { ...input.boathouse, passiveStrength: 0.7 };
     }
     if (!save.awakenedWaters.includes('lantern_cove')) {
@@ -86,7 +88,7 @@ export function resolveSmartGuidanceTarget(input: SmartGuidanceInput): SmartGuid
       // compass clue star and spatial beacon instead of pulling back to empty pickup water.
       if (tracked) return { x: tracked.targetX, z: tracked.targetZ, passiveStrength: 0.55 };
     }
-    const pier = nearestOf(boatX, boatZ, input.outpostPiers);
+    const pier = nearestOf(boatX, boatZ, input.outpostPiers) ?? input.fallbackSundialPier ?? null;
     if (pier) return { ...pier, passiveStrength: 0.55 };
     return null;
   }

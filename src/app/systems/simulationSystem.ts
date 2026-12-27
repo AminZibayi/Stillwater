@@ -1,4 +1,6 @@
 import {
+  WISH_LANTERN_BOATHOUSE_UNLOCK_RADIUS,
+  WISH_LANTERN_UNLOCK_SANCTUARIES,
   getBiomeAtWorld,
   getBiomeCurrentAt,
   getBiomeDragAt,
@@ -146,10 +148,13 @@ export class SimulationSystem {
       boatRenderer.clearPreviewCosmetics();
     }
 
-    // Stage 3: Unlock Wish Lanterns when gliding back near Origin Boathouse after lighting a Shrine
-    if (!save.tools.wishLanterns && save.litSanctuaries.length > 0) {
+    // Stage 3: Unlock Wish Lanterns when gliding back to Origin Boathouse after meaningful shrine progress
+    if (!save.tools.wishLanterns && save.litSanctuaries.length >= WISH_LANTERN_UNLOCK_SANCTUARIES) {
       const originPier = getChunkPierWorldPos(0, 0);
-      if (toroidalDistance(boat.x, boat.z, originPier.x, originPier.z) <= 210) {
+      if (
+        toroidalDistance(boat.x, boat.z, originPier.x, originPier.z) <=
+        WISH_LANTERN_BOATHOUSE_UNLOCK_RADIUS
+      ) {
         mission.unlockTool('wishLanterns', m.unlock_wish_lanterns());
       }
     }

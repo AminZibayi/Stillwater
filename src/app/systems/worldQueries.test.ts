@@ -52,10 +52,20 @@ describe('src/app/systems/worldQueries', () => {
       passiveStrength: 0.75,
     });
 
-    // Stage 2: Bell unlocked, lanterns locked, shrine lit -> Origin Boathouse
+    // Stage 2: Bell unlocked, lanterns locked, fewer than 3 shrines lit -> next unlit cove shrine
+    const stage2Early = createGuidanceInput();
+    stage2Early.save.tools.waterBell = true;
+    stage2Early.save.litSanctuaries = ['lan:0,0', 'lan:1,0'];
+    expect(resolveSmartGuidanceTarget(stage2Early)).toMatchObject({
+      x: 120,
+      z: -80,
+      passiveStrength: 0.65,
+    });
+
+    // Stage 2b: Bell unlocked, lanterns locked, 3+ shrines lit -> Origin Boathouse
     const stage2 = createGuidanceInput();
     stage2.save.tools.waterBell = true;
-    stage2.save.litSanctuaries = ['lan:0,0'];
+    stage2.save.litSanctuaries = ['lan:0,0', 'lan:1,0', 'lan:0,1'];
     expect(resolveSmartGuidanceTarget(stage2)).toMatchObject({
       x: 40,
       z: 30,
@@ -103,7 +113,7 @@ describe('src/app/systems/worldQueries', () => {
       passiveStrength: 0.55,
     });
 
-    // Stage 6: Release beat -> nearest Outpost Pier
+    // Stage 6: Release beat -> nearest streamed Sundial pier
     const stage6 = createGuidanceInput();
     stage6.save.tools.waterBell = true;
     stage6.save.tools.wishLanterns = true;
@@ -112,6 +122,19 @@ describe('src/app/systems/worldQueries', () => {
     expect(resolveSmartGuidanceTarget(stage6)).toMatchObject({
       x: 2200,
       z: -300,
+      passiveStrength: 0.55,
+    });
+
+    // Stage 6 fallback: no Sundial piers currently streamed -> global fallback Sundial pier
+    const stage6Fallback = createGuidanceInput({
+      ...stage6,
+      save: { ...stage6.save },
+      outpostPiers: [],
+      fallbackSundialPier: { x: 1400, z: 420 },
+    });
+    expect(resolveSmartGuidanceTarget(stage6Fallback)).toMatchObject({
+      x: 1400,
+      z: 420,
       passiveStrength: 0.55,
     });
   });
