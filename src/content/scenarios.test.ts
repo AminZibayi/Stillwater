@@ -542,10 +542,50 @@ describe('Scenarios & Living World Matrix', () => {
     it('forceTrigger spotlights known scenarios and rejects unknown ids', () => {
       const phaseChange = vi.fn();
       const director = new ScenarioDirector({ onSpotlightPhaseChange: phaseChange });
-      expect(director.forceTrigger('lantern_tide' as never)).toBe(true);
+      expect(director.forceTrigger('lantern_tide')).toBe(true);
       expect(director.getPhase()).toBe('PRIMING');
+      expect(director.getPhaseElapsed()).toBe(0);
       expect(director.getActiveSpotlight()?.id).toBe('lantern_tide');
+      expect(director.forceTrigger('raindrop_sanctuary', { startActive: false })).toBe(true);
+      expect(director.getPhase()).toBe('PRIMING');
+      expect(director.getLensModifiers('jade', 'rain', 'lantern_cove').fishBreachFreqMul).toBe(1.6);
       expect(director.forceTrigger('not_a_scenario' as never)).toBe(false);
+      expect(director.forceTrigger('not_a_scenario' as never, { startActive: true })).toBe(false);
+    });
+
+    it('forceTrigger with startActive transitions straight to ACTIVE and enables lens modifiers', () => {
+      const phaseChange = vi.fn();
+      const director = new ScenarioDirector({ onSpotlightPhaseChange: phaseChange });
+
+      expect(director.forceTrigger('raindrop_sanctuary', { startActive: true })).toBe(true);
+      expect(director.getPhase()).toBe('ACTIVE');
+      expect(director.getPhaseElapsed()).toBe(0);
+      expect(director.getActiveSpotlight()).toEqual({
+        id: 'raindrop_sanctuary',
+        kind: 'phenomenon',
+        biomeId: null,
+        resonant: true,
+      });
+      expect(director.getLensModifiers('jade', 'rain', 'lantern_cove').fishBreachFreqMul).toBe(2.0);
+      expect(phaseChange).toHaveBeenLastCalledWith('ACTIVE', {
+        id: 'raindrop_sanctuary',
+        kind: 'phenomenon',
+        biomeId: null,
+        resonant: true,
+      });
+
+      expect(director.forceTrigger('tidal_resonance', { startActive: true })).toBe(true);
+      expect(director.getPhase()).toBe('ACTIVE');
+      expect(director.getPhaseElapsed()).toBe(0);
+      expect(director.getActiveSpotlight()).toEqual({
+        id: 'tidal_resonance',
+        kind: 'biome_moment',
+        biomeId: 'moonlit_inlet',
+        resonant: true,
+      });
+      expect(
+        director.getLensModifiers('midnight', 'still', 'moonlit_inlet').chimeEchoRangeMul,
+      ).toBe(2.0);
     });
   });
 
@@ -590,11 +630,41 @@ describe('Scenarios & Living World Matrix', () => {
         );
       }
       expect(resolveBiomeMomentConditions('not_a_moment' as never, 'jade', 'still')).toBeNull();
-      // Already-resonant conditions stay untouched.
+      // Already-resonant conditions stay untouched when exactPreset is omitted/false.
+      expect(resolveBiomeMomentConditions('tidal_resonance', 'jade', 'still')).toEqual({
+        biomeId: 'moonlit_inlet',
+        conditions: { time: 'jade', weather: 'still' },
+      });
       expect(resolveBiomeMomentConditions('tidal_resonance', 'midnight', 'still')).toEqual({
         biomeId: 'moonlit_inlet',
         conditions: { time: 'midnight', weather: 'still' },
       });
+    });
+
+    it('returns the canonical preset pair when exactPreset is true even on partial OR matches', () => {
+      expect(resolveBiomeMomentConditions('tidal_resonance', 'jade', 'still', true)).toEqual({
+        biomeId: 'moonlit_inlet',
+        conditions: { time: 'midnight', weather: 'still' },
+      });
+      expect(resolveBiomeMomentConditions('the_unfurling', 'dawn', 'rain', true)).toEqual({
+        biomeId: 'lotus_basin',
+        conditions: { time: 'dawn', weather: 'mist' },
+      });
+      expect(resolveBiomeMomentConditions('curtain_of_leaves', 'dusk', 'breeze', true)).toEqual({
+        biomeId: 'willow_drift',
+        conditions: { time: 'dusk', weather: 'rain' },
+      });
+      expect(resolveBiomeMomentConditions('silver_run', 'jade', 'still', true)).toEqual({
+        biomeId: 'silver_bend',
+        conditions: { time: 'jade', weather: 'rain' },
+      });
+      expect(resolveBiomeMomentConditions('patient_heron', 'dusk', 'still', true)).toEqual({
+        biomeId: 'quiet_marsh',
+        conditions: { time: 'dawn', weather: 'still' },
+      });
+      expect(
+        resolveBiomeMomentConditions('not_a_moment' as never, 'jade', 'still', true),
+      ).toBeNull();
     });
   });
 });

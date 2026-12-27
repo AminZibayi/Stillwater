@@ -253,19 +253,23 @@ export function resolvePhenomenonConditions(
 }
 
 /**
- * Resolves the biome and time/weather needed to realize a biome moment. Current conditions
- * are preserved when they already resonate with the moment; unknown ids return null.
+ * Resolves the biome and time/weather needed to realize a biome moment. When `exactPreset`
+ * is false (default), current conditions are preserved when they already resonate with the
+ * moment; when `exactPreset` is true, the canonical preset pair is always returned. Unknown
+ * ids return null.
  */
 export function resolveBiomeMomentConditions(
   id: BiomeMomentId,
   currentTime: TimeOfDay,
   currentWeather: WeatherMode,
+  exactPreset = false,
 ): ResolvedBiomeMoment | null {
   const moment = Object.values(BIOME_MOMENTS).find((m) => m.id === id);
   if (!moment) return null;
-  const conditions = moment.resonanceMatch(currentTime, currentWeather)
-    ? { time: currentTime, weather: currentWeather }
-    : { ...BIOME_MOMENT_PRESETS[id] };
+  const conditions =
+    !exactPreset && moment.resonanceMatch(currentTime, currentWeather)
+      ? { time: currentTime, weather: currentWeather }
+      : { ...BIOME_MOMENT_PRESETS[id] };
   return { biomeId: moment.biomeId, conditions };
 }
 
@@ -431,10 +435,11 @@ export class ScenarioDirector {
   }
 
   /**
-   * DEV-only trigger: immediately spotlights a known phenomenon or biome moment,
-   * restarting its priming phase regardless of current time/weather eligibility.
+   * DEV-only trigger: immediately spotlights a known phenomenon or biome moment
+   * regardless of current time/weather eligibility. Starts in 'PRIMING' by default,
+   * or jumps directly to 'ACTIVE' (elapsed 0) when `options.startActive` is true.
    */
-  forceTrigger(id: ScenarioId): boolean {
+  forceTrigger(id: ScenarioId, options?: { startActive?: boolean }): boolean {
     const phenomenon = GLOBAL_PHENOMENA.find((p) => p.id === id);
     const biomeMoment = phenomenon
       ? null
@@ -459,7 +464,7 @@ export class ScenarioDirector {
     this.lastSpotlightId = id;
     this.triggerCounts.set(id, (this.triggerCounts.get(id) ?? 0) + 1);
     this.lastTriggeredAt.set(id, this.totalElapsed);
-    this.transitionSpotlightPhase('PRIMING', 0);
+    this.transitionSpotlightPhase(options?.startActive ? 'ACTIVE' : 'PRIMING', 0);
     return true;
   }
 
