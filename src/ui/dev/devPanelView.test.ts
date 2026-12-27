@@ -34,7 +34,9 @@ function createMockBridge() {
   let paused = false;
   let timeOfDay: DevTimeOfDay = 'jade';
   let weather: DevWeatherMode = 'still';
+  let dayCycleEnabled = false;
   let diurnalPace: DevDiurnalPace = 'standard';
+  let activeBiomeId = 'lantern_cove';
   let craft: 'skiff' | 'quiet_launch' = 'skiff';
   let thrustMul = 1;
   let noclip = false;
@@ -170,13 +172,13 @@ function createMockBridge() {
         speed: 1.5,
         headingDeg: 45,
         craft,
-        activeBiomeId: 'lantern_cove',
+        activeBiomeId,
         cameraZoom: 1,
         activeChunks: 9,
         colliderCount: 4,
         timeOfDay,
         weather,
-        dayCycleEnabled: false,
+        dayCycleEnabled,
         diurnalPace,
         paused,
         timeScale: 1,
@@ -207,7 +209,27 @@ function createMockBridge() {
 
   return {
     bridge,
-    state: { getThrust: () => thrustMul, getNoclip: () => noclip, getMode: () => mode },
+    state: {
+      getThrust: () => thrustMul,
+      getNoclip: () => noclip,
+      getMode: () => mode,
+      setTimeExternal: (t: DevTimeOfDay) => {
+        timeOfDay = t;
+      },
+      setWeatherExternal: (w: DevWeatherMode) => {
+        weather = w;
+      },
+      setDayCycleExternal: (enabled: boolean, pace: DevDiurnalPace) => {
+        dayCycleEnabled = enabled;
+        diurnalPace = pace;
+      },
+      setBiomeExternal: (biomeId: string) => {
+        activeBiomeId = biomeId;
+      },
+      setPausedExternal: (next: boolean) => {
+        paused = next;
+      },
+    },
   };
 }
 
@@ -504,5 +526,129 @@ describe('DevPanelView', () => {
     expect(chunkGridRow?.querySelector<HTMLInputElement>('input')?.checked).toBe(true);
     view.dispose();
     window.localStorage.clear();
+  });
+
+  it('syncs World tab controls when time, weather, day cycle, or pace change externally', () => {
+    vi.useFakeTimers();
+    try {
+      const { bridge, state } = createMockBridge();
+      const view = new DevPanelView(bridge, true);
+      const root = document.querySelector<HTMLElement>('[data-dev-panel]');
+      if (!root) throw new Error('panel missing');
+
+      state.setTimeExternal('midnight');
+      state.setWeatherExternal('mist');
+      state.setDayCycleExternal(true, 'deep');
+      vi.advanceTimersByTime(100);
+
+      const timeActive = Array.from(root.querySelectorAll<HTMLButtonElement>('.dev-pill-btn'))
+        .filter((b) => ['dawn', 'jade', 'dusk', 'midnight'].includes(b.textContent ?? ''))
+        .find((b) => b.classList.contains('is-active'));
+      expect(timeActive?.textContent).toBe('midnight');
+
+      const weatherActive = Array.from(root.querySelectorAll<HTMLButtonElement>('.dev-pill-btn'))
+        .filter((b) => ['still', 'breeze', 'mist', 'rain'].includes(b.textContent ?? ''))
+        .find((b) => b.classList.contains('is-active'));
+      expect(weatherActive?.textContent).toBe('mist');
+
+      const dayCycleLabel = Array.from(root.querySelectorAll('label')).find((l) =>
+        l.textContent?.includes('Day Cycle'),
+      );
+      expect(dayCycleLabel?.querySelector<HTMLInputElement>('input')?.checked).toBe(true);
+
+      const paceSelect = Array.from(
+        root.querySelectorAll<HTMLSelectElement>('select.dev-select'),
+      )[0];
+      expect(paceSelect?.value).toBe('deep');
+
+      // Do not fight user focus on the pace select while they are interacting with it.
+      paceSelect.focus();
+      state.setDayCycleExternal(false, 'swift');
+      vi.advanceTimersByTime(100);
+      expect(dayCycleLabel?.querySelector<HTMLInputElement>('input')?.checked).toBe(false);
+      expect(paceSelect.value).toBe('deep');
+
+      paceSelect.blur();
+      vi.advanceTimersByTime(100);
+      expect(paceSelect.value).toBe('swift');
+
+      // Switching away clears World control refs without throwing on telemetry ticks.
+      selectTab(root, 'debug');
+      vi.advanceTimersByTime(100);
+
+      view.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports accurate biome-moment toast for same-biome vs traveled triggers', () => {
+    const { bridge, state } = createMockBridge();
+    bridge.triggerBiomeMoment.mockImplementation((id: string) => {
+      if (id === 'echoing_ring') {
+        state.setTimeExternal('midnight');
+        state.setWeatherExternal('mist');
+      } else if (id === 'tidal_resonance') {
+        state.setTimeExternal('midnight');
+        state.setWeatherExternal('still');
+        state.setBiomeExternal('moonlit_inlet');
+      }
+    });
+
+    const view = new DevPanelView(bridge, true);
+    const root = document.querySelector<HTMLElement>('[data-dev-panel]');
+    if (!root) throw new Error('panel missing');
+
+    const momentSelect = root.querySelector<HTMLSelectElement>('select[aria-label="Biome moment"]');
+    if (!momentSelect) throw new Error('moment select missing');
+
+    momentSelect.value = 'echoing ring';
+    inputEvent(momentSelect, 'change');
+    clickButton(root, 'Trigger Biome Moment');
+    const toast = root.querySelector<HTMLElement>('.dev-toast');
+    expect(toast?.textContent).toBe('Triggered echoing ring · midnight/mist');
+
+    const momentSelect2 = root.querySelector<HTMLSelectElement>(
+      'select[aria-label="Biome moment"]',
+    );
+    if (!momentSelect2) throw new Error('moment select missing after rerender');
+    momentSelect2.value = 'tidal resonance';
+    inputEvent(momentSelect2, 'change');
+    clickButton(root, 'Trigger Biome Moment');
+    expect(toast?.textContent).toBe(
+      'Triggered tidal resonance · midnight/still · traveled to moonlit inlet',
+    );
+
+    view.dispose();
+  });
+
+  it('renders PAUSED in a dedicated non-truncating header badge outside status ellipsis', () => {
+    vi.useFakeTimers();
+    try {
+      const { bridge, state } = createMockBridge();
+      const view = new DevPanelView(bridge, true);
+      const root = document.querySelector<HTMLElement>('[data-dev-panel]');
+      if (!root) throw new Error('panel missing');
+
+      const status = root.querySelector<HTMLElement>('.dev-panel-status');
+      const pausedBadge = root.querySelector<HTMLElement>('.dev-paused-badge');
+      expect(status).not.toBeNull();
+      expect(pausedBadge).not.toBeNull();
+      expect(pausedBadge?.hidden).toBe(true);
+      expect(status?.contains(pausedBadge as Node)).toBe(false);
+
+      state.setBiomeExternal('whispering_reeds');
+      state.setPausedExternal(true);
+      vi.advanceTimersByTime(100);
+
+      expect(pausedBadge?.hidden).toBe(false);
+      expect(pausedBadge?.textContent).toBe('PAUSED');
+      expect(status?.textContent).toBe('60 FPS | (0,0) whispering_reeds');
+      expect(status?.textContent).not.toContain('PAUSED');
+
+      view.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

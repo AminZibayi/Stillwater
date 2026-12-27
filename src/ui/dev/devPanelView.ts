@@ -112,11 +112,16 @@ export class DevPanelView {
   private readonly pill: HTMLButtonElement;
   private readonly drawer: HTMLElement;
   private readonly statusBadge: HTMLElement;
+  private readonly pausedBadge: HTMLElement;
   private readonly body: HTMLElement;
   private readonly toast: HTMLElement;
   private readonly disposers: (() => void)[] = [];
   private prefs: PersistedPanelPrefs;
   private telemetryFields: Map<string, HTMLElement> | null = null;
+  private worldTimeButtons: Map<DevTimeOfDay, HTMLButtonElement> | null = null;
+  private worldWeatherButtons: Map<DevWeatherMode, HTMLButtonElement> | null = null;
+  private worldDayCycleCheckbox: HTMLInputElement | null = null;
+  private worldPaceSelect: HTMLSelectElement | null = null;
   private telemetryTimer = 0;
   private toastTimer = 0;
   private instantSnap = true;
@@ -155,6 +160,8 @@ export class DevPanelView {
     this.drawer = el('div', 'dev-panel-drawer');
     const header = el('div', 'dev-panel-header');
     this.statusBadge = el('span', 'dev-panel-status', '-- FPS | (0,0)');
+    this.pausedBadge = el('span', 'dev-paused-badge', 'PAUSED');
+    this.pausedBadge.hidden = true;
 
     const dockBtn = el('button', 'dev-icon-btn', '⌖');
     dockBtn.type = 'button';
@@ -172,7 +179,13 @@ export class DevPanelView {
     closeBtn.setAttribute('aria-label', 'Collapse panel');
     this.listen(closeBtn, 'click', () => this.setOpen(false));
 
-    header.append(el('span', 'dev-panel-title', 'DEV PANEL'), this.statusBadge, dockBtn, closeBtn);
+    header.append(
+      el('span', 'dev-panel-title', 'DEV PANEL'),
+      this.statusBadge,
+      this.pausedBadge,
+      dockBtn,
+      closeBtn,
+    );
     header.setAttribute('aria-label', 'Drag developer panel');
     header.style.touchAction = 'none';
     header.style.cursor = 'grab';
@@ -312,16 +325,36 @@ export class DevPanelView {
 
   private refreshTelemetry(): void {
     const snap = this.bridge.getTelemetry();
-    const pausedTag = snap.paused ? ' | PAUSED' : '';
     setText(
       this.statusBadge,
-      `${snap.fps} FPS | (${snap.chunkX},${snap.chunkZ}) ${snap.activeBiomeId}${pausedTag}`,
+      `${snap.fps} FPS | (${snap.chunkX},${snap.chunkZ}) ${snap.activeBiomeId}`,
     );
+    this.pausedBadge.hidden = !snap.paused;
     setText(this.pill, `DEV | ${snap.fps} FPS | (${snap.chunkX},${snap.chunkZ})`);
     this.paintTelemetry(snap);
   }
 
   private paintTelemetry(snap: DevTelemetrySnapshot): void {
+    if (this.worldTimeButtons) {
+      for (const [t, btn] of this.worldTimeButtons) {
+        btn.classList.toggle('is-active', t === snap.timeOfDay);
+      }
+    }
+    if (this.worldWeatherButtons) {
+      for (const [w, btn] of this.worldWeatherButtons) {
+        btn.classList.toggle('is-active', w === snap.weather);
+      }
+    }
+    if (this.worldDayCycleCheckbox && this.worldDayCycleCheckbox.checked !== snap.dayCycleEnabled) {
+      this.worldDayCycleCheckbox.checked = snap.dayCycleEnabled;
+    }
+    if (
+      this.worldPaceSelect &&
+      document.activeElement !== this.worldPaceSelect &&
+      this.worldPaceSelect.value !== snap.diurnalPace
+    ) {
+      this.worldPaceSelect.value = snap.diurnalPace;
+    }
     if (this.scenarioStatusNode) {
       setText(
         this.scenarioStatusNode,
@@ -361,6 +394,10 @@ export class DevPanelView {
       el.classList.toggle('is-active', el.dataset.tab === this.prefs.activeTab);
     }
     this.telemetryFields = null;
+    this.worldTimeButtons = null;
+    this.worldWeatherButtons = null;
+    this.worldDayCycleCheckbox = null;
+    this.worldPaceSelect = null;
     this.scenarioStatusNode = null;
     this.body.replaceChildren();
 
@@ -388,13 +425,14 @@ export class DevPanelView {
 
     const timeSec = section('TIME OF DAY');
     const timeRow = row();
+    this.worldTimeButtons = new Map();
     for (const t of TIMES) {
-      timeRow.appendChild(
-        pillBtn(t, t === snap.timeOfDay, () => {
-          this.bridge.setTime(t, this.instantSnap);
-          this.renderActiveTab();
-        }),
-      );
+      const btn = pillBtn(t, t === snap.timeOfDay, () => {
+        this.bridge.setTime(t, this.instantSnap);
+        this.renderActiveTab();
+      });
+      this.worldTimeButtons.set(t, btn);
+      timeRow.appendChild(btn);
     }
     timeSec.append(
       timeRow,
@@ -405,15 +443,18 @@ export class DevPanelView {
 
     const cycleSec = section('DAY CYCLE');
     const cycleRow = row();
+    const dayCycleLabel = checkbox('Day Cycle', snap.dayCycleEnabled, (v) => {
+      const cur = this.bridge.getTelemetry();
+      this.bridge.setDayCycle(v, cur.diurnalPace);
+    });
+    this.worldDayCycleCheckbox = dayCycleLabel.querySelector<HTMLInputElement>('input');
+    this.worldPaceSelect = selectEl(PACES, snap.diurnalPace, (v) => {
+      const cur = this.bridge.getTelemetry();
+      this.bridge.setDayCycle(cur.dayCycleEnabled, v as DevDiurnalPace);
+    });
     cycleRow.append(
-      checkbox('Day Cycle', snap.dayCycleEnabled, (v) => {
-        const cur = this.bridge.getTelemetry();
-        this.bridge.setDayCycle(v, cur.diurnalPace);
-      }),
-      selectEl(PACES, snap.diurnalPace, (v) => {
-        const cur = this.bridge.getTelemetry();
-        this.bridge.setDayCycle(cur.dayCycleEnabled, v as DevDiurnalPace);
-      }),
+      dayCycleLabel,
+      this.worldPaceSelect,
       pillBtn('Next Phase', false, () => {
         this.bridge.advanceTimePhase();
         this.renderActiveTab();
@@ -423,13 +464,14 @@ export class DevPanelView {
 
     const weatherSec = section('WEATHER');
     const weatherRow = row();
+    this.worldWeatherButtons = new Map();
     for (const w of WEATHERS) {
-      weatherRow.appendChild(
-        pillBtn(w, w === snap.weather, () => {
-          this.bridge.setWeather(w);
-          this.renderActiveTab();
-        }),
-      );
+      const btn = pillBtn(w, w === snap.weather, () => {
+        this.bridge.setWeather(w);
+        this.renderActiveTab();
+      });
+      this.worldWeatherButtons.set(w, btn);
+      weatherRow.appendChild(btn);
     }
     weatherSec.appendChild(weatherRow);
 
@@ -441,7 +483,7 @@ export class DevPanelView {
     );
     scenarioSec.appendChild(this.scenarioStatusNode);
     scenarioSec.appendChild(el('div', 'dev-subtitle', 'Global Phenomena'));
-    const phenRow = row();
+    const phenRow = el('div', 'dev-scenario-row');
     const phenSelect = selectEl(
       PHENOMENA.map(humanize),
       humanize(this.selectedPhenomenon),
@@ -467,7 +509,7 @@ export class DevPanelView {
     );
     scenarioSec.appendChild(phenRow);
     scenarioSec.appendChild(el('div', 'dev-subtitle', 'Biome Moments'));
-    const momentRow = row();
+    const momentRow = el('div', 'dev-scenario-row');
     const momentSelect = selectEl(
       BIOME_MOMENTS.map(humanize),
       humanize(this.selectedBiomeMoment),
@@ -482,9 +524,16 @@ export class DevPanelView {
       pillBtn('Trigger Biome Moment', false, () => {
         const id = BIOME_MOMENTS[momentSelect.selectedIndex];
         if (id) {
+          const beforeBiome = this.bridge.getTelemetry().activeBiomeId;
           this.bridge.triggerBiomeMoment(id);
           this.selectedBiomeMoment = id;
-          this.announce(`Triggered ${humanize(id)} · traveling to its biome`);
+          const fresh = this.bridge.getTelemetry();
+          const traveled = fresh.activeBiomeId !== beforeBiome;
+          this.announce(
+            traveled
+              ? `Triggered ${humanize(id)} · ${fresh.timeOfDay}/${fresh.weather} · traveled to ${humanize(fresh.activeBiomeId)}`
+              : `Triggered ${humanize(id)} · ${fresh.timeOfDay}/${fresh.weather}`,
+          );
           this.renderActiveTab();
           this.refreshTelemetry();
         }

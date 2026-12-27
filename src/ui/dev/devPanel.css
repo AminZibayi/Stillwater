@@ -65,7 +65,7 @@
 .dev-panel-header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 8px 10px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
   flex: 0 0 auto;
@@ -77,15 +77,31 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   color: #f8fafc;
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .dev-panel-status {
-  margin-right: auto;
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 11px;
   color: #4ade80;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.dev-paused-badge {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  color: #0f172a;
+  background: #f59e0b;
 }
 
 .dev-icon-btn {
@@ -182,6 +198,24 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.dev-scenario-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 156px;
+  align-items: center;
+  gap: 6px;
+}
+
+.dev-scenario-row .dev-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.dev-scenario-row .dev-pill-btn {
+  width: 100%;
+  white-space: nowrap;
+  text-align: center;
 }
 
 .dev-subtitle {
