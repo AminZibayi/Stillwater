@@ -2,6 +2,7 @@ import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import {
   type BiomeId,
   type ShrineActType,
+  WISH_LANTERN_UNLOCK_SANCTUARIES,
   getBiomeAt,
   getBiomeShrineAct,
   getWaterAwakeningThreshold,
@@ -11,10 +12,10 @@ import {
 import { type BottleId, DRIFT_BOTTLE_CATALOG } from './cosmetics';
 
 /**
- * Number of lit shrines required before returning to the Origin Boathouse unlocks
- * Wish Lanterns. Kept as a shared constant so UI onboarding matches pacing rules.
+ * Re-exports the single Wish Lantern threshold from `biomes.ts` so UI onboarding
+ * stays locked to world pacing rules.
  */
-export const WISH_LANTERN_UNLOCK_LIT_THRESHOLD = 3;
+export const WISH_LANTERN_UNLOCK_LIT_THRESHOLD = WISH_LANTERN_UNLOCK_SANCTUARIES;
 
 const SANCTUARY_KEY_RE = /^lan:(-?\d+),(-?\d+)$/;
 const KNOWN_BOTTLE_IDS = new Set<string>(DRIFT_BOTTLE_CATALOG.map((bottle) => bottle.id));
@@ -44,7 +45,7 @@ export interface AmbientQuestState {
   hasTouchCopy?: boolean;
 }
 
-export interface AmbientQuestInput {
+interface AmbientQuestInput {
   save: Pick<
     StillwaterSaveV1,
     | 'onboardingReleased'
