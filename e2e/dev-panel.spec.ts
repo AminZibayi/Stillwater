@@ -97,7 +97,7 @@ test.describe('Developer Control Panel', () => {
     await panel.getByLabel('Global phenomenon').selectOption({ label: 'lantern tide' });
     await panel.getByRole('button', { name: 'Trigger Phenomenon' }).click();
     await expect.poll(async () => (await readTelemetry())?.activeSpotlight).toBe('lantern_tide');
-    await expect.poll(async () => (await readTelemetry())?.scenarioPhase).toBe('PRIMING');
+    await expect.poll(async () => (await readTelemetry())?.scenarioPhase).toBe('ACTIVE');
 
     await panel.getByLabel('Biome moment').selectOption({ label: 'tidal resonance' });
     await panel.getByRole('button', { name: 'Trigger Biome Moment' }).click();
