@@ -455,7 +455,7 @@ export async function createGameRuntime(): Promise<void> {
     save.litSanctuaries.length > 0 ||
     save.onboardingReleased ||
     save.discoveredBiomes.length > 1;
-  (hud as { setTutorialRowed?: (rowed: boolean) => void }).setTutorialRowed?.(initialTutorialRowed);
+  hud.setTutorialRowed(initialTutorialRowed);
   if (initialTutorialRowed) {
     hud.dismissFirstHint();
   }

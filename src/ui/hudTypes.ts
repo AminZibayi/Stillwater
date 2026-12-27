@@ -127,6 +127,7 @@ export function createHudState(): HudState {
     latestSave: null,
     recentJournalTab: null,
     currentTools: {
+      autoDrift: false,
       waterBell: false,
       wishLanterns: false,
       journalCompass: false,

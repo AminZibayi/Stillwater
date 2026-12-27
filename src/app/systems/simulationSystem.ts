@@ -398,7 +398,7 @@ export class SimulationSystem {
         save.onboardingReleased)
     ) {
       this.tutorialRowed = true;
-      (hud as { setTutorialRowed?: (rowed: boolean) => void }).setTutorialRowed?.(true);
+      hud.setTutorialRowed(true);
       hud.dismissFirstHint();
     }
     if (biome.id === 'silver_bend') {

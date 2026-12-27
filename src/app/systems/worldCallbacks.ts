@@ -82,7 +82,7 @@ export function handleSimEvent(
       hud.updateSanctuaries(world.litSanctuaries.size);
       addUnique(save.litSanctuaries, event.lanternId);
       if (!save.tools.autoDrift && world.litSanctuaries.size >= 1) {
-        mission.unlockTool('autoDrift', m.hud_auto_drift());
+        mission.unlockTool('autoDrift', m.unlock_auto_drift());
       }
       const lanBiome = getBiomeAtWorld(event.x, event.z).id;
       let chartUnlocked = false;
