@@ -23,6 +23,7 @@ const KNOWN_BOTTLE_IDS = new Set<string>(DRIFT_BOTTLE_CATALOG.map((bottle) => bo
 export type AmbientQuestKind = 'onboarding' | 'encounter';
 
 export type AmbientQuestId =
+  | 'onboard_row'
   | 'onboard_first_shrine'
   | 'onboard_ring_bell'
   | 'onboard_light_cove'
@@ -55,6 +56,8 @@ interface AmbientQuestInput {
     | 'bottlesFound'
     | 'activeBottleId'
   >;
+  /** True once the player has rowed manually past the Stage 0 threshold (~150u). */
+  rowedEnough?: boolean;
   currentBiomeId?: BiomeId | null;
   /** True when a bottom world-instrument whisper (Sundial / Weather-Vane) is already visible. */
   worldInstrumentNearby?: boolean;
@@ -100,7 +103,15 @@ export function resolveAmbientQuest(input: AmbientQuestInput): AmbientQuestState
   const { save, currentBiomeId, worldInstrumentNearby = false } = input;
 
   if (!save.onboardingReleased) {
+    const autoDriftUnlocked = Boolean((save.tools as { autoDrift?: boolean }).autoDrift);
     if (!save.tools.waterBell) {
+      if (save.litSanctuaries.length === 0 && !autoDriftUnlocked && !input.rowedEnough) {
+        return {
+          id: 'onboard_row',
+          kind: 'onboarding',
+          hasTouchCopy: true,
+        };
+      }
       return {
         id: 'onboard_first_shrine',
         kind: 'onboarding',
