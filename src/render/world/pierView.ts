@@ -1,9 +1,10 @@
 import { type PondPalette, type TimeOfDay, rgbToHex } from '@/content/palettes';
-import { ISO_SQUASH, worldToIso } from '@/core/iso';
-import { clamp, lerp } from '@/core/math';
+import { worldToIso } from '@/core/iso';
+import { clamp } from '@/core/math';
 import { BOATHOUSE_LAYOUT } from '@/sim/world/chunkTopology';
 import { traceSmoothClosedLoop } from './geometryHelpers';
 import { drawProceduralSundial, mixColor } from './proceduralArt';
+import { drawPierHangingLantern } from './propArt';
 import type { MooringPier } from './worldTypes';
 
 const INK = 0x10161b;
@@ -36,8 +37,10 @@ export function renderMooringPierView(
   );
 
   const lanHex = rgbToHex(palette.lanternGlow);
+  const lanRefHex = rgbToHex(palette.lanternReflect);
   const bankHex = rgbToHex(palette.bank);
   const mossHex = rgbToHex(palette.bankMoss);
+  const mossHiHex = mixColor(0x6e8c64, palette.lilyHi, 0.36);
   const rimHex = rgbToHex(palette.bankRim);
   const reedHiHex = rgbToHex(palette.reedHi);
   const rippleHex = rgbToHex(palette.ripple);
@@ -45,12 +48,14 @@ export function renderMooringPierView(
 
   // Theme-harmonized architectural tones (warmer repaired cedar when boathouse is restored)
   const isRestored = pier.restored || (pier.kind === 'boathouse' && boathouseRestored);
-  const cedarMain = mixColor(isRestored ? 0x8f6342 : 0x7d583e, palette.bank, 0.24);
-  const cedarLight = mixColor(isRestored ? 0xa67752 : 0x956c4d, palette.bankRim, 0.16);
-  const cedarDark = mixColor(0x523927, palette.bank, 0.34);
-  const shingleRoof = mixColor(isRestored ? 0x6b4735 : 0x3f4954, palette.bank, 0.32);
-  const slateTrim = mixColor(0x2d3640, palette.water, 0.28);
-  const awningColor = mixColor(isRestored ? 0xe6dac0 : 0x9c927d, palette.bankRim, 0.22);
+  const cedarMain = mixColor(isRestored ? 0x906443 : 0x7a573d, palette.bank, 0.24);
+  const cedarLight = mixColor(isRestored ? 0xaa7b56 : 0x946c4e, palette.bankRim, 0.16);
+  const cedarDark = mixColor(0x4c3525, palette.bank, 0.34);
+  const wetWood = mixColor(0x2b2018, palette.water, 0.35);
+  const shingleRoof = mixColor(isRestored ? 0x6c4835 : 0x3d4854, palette.bank, 0.3);
+  const shingleHi = mixColor(isRestored ? 0x845b44 : 0x52606e, palette.bankRim, 0.18);
+  const slateTrim = mixColor(0x2b343d, palette.water, 0.26);
+  const ropeColor = mixColor(0xcab68c, palette.bankRim, 0.22);
 
   const slipDist = Math.hypot(boatX - pier.slipX, boatZ - pier.slipZ);
   const mooredHere = mooredPierActive && slipDist <= pier.slipRadius + 40;
@@ -59,10 +64,10 @@ export function renderMooringPierView(
   pier.glow.color = lanHex;
   pier.glow.outerStrength =
     (pier.kind === 'boathouse' ? 1.85 : 1.55) * breath * lanternGlowMul * haloBoost;
-  pier.lightPool.position.set(iso.x + 12, iso.y - 6);
+  pier.lightPool.position.set(iso.x + 14, iso.y - 8);
   pier.lightPool.tint = lanHex;
   pier.lightPool.alpha =
-    (pier.kind === 'boathouse' ? 0.34 : 0.26) * breath * lanternGlowMul * haloBoost;
+    (pier.kind === 'boathouse' ? 0.34 : 0.28) * breath * lanternGlowMul * haloBoost;
 
   // Docking slip indicator stays flat on surfaceLayer underneath the boat hull
   const sg = pier.slipGfx;
@@ -108,13 +113,45 @@ export function renderMooringPierView(
       ig.fill(bankHex).stroke({ width: 1.65, color: rimHex, alpha: 0.82 });
       traceSmoothClosedLoop(
         ig,
-        pier.isletPts.map((p) => ({ x: p.x * 0.76, y: p.y * 0.74 - 2.2 })),
+        pier.isletPts.map((p) => ({ x: p.x * 0.78, y: p.y * 0.76 - 2.2 })),
       );
       ig.fill(mossHex).stroke({ width: 1.1, color: INK, alpha: 0.55 });
+      // Faceted shoreline rocks instead of plain ovals
+      const rockMid = mixColor(0x4e5b64, palette.bank, 0.25);
+      const rockHi = mixColor(0x697882, palette.waveStroke, 0.24);
       for (const rk of pier.isletRocks ?? []) {
-        ig.ellipse(rk.dx, rk.dy - 2, rk.rx, rk.ry)
-          .fill(mixColor(0x4c5860, palette.bank, 0.25))
-          .stroke({ width: 1.05, color: INK });
+        ig.poly(
+          [
+            rk.dx - rk.rx,
+            rk.dy,
+            rk.dx - rk.rx * 0.55,
+            rk.dy - rk.ry,
+            rk.dx + rk.rx * 0.65,
+            rk.dy - rk.ry * 0.85,
+            rk.dx + rk.rx,
+            rk.dy + 0.5,
+            rk.dx + rk.rx * 0.4,
+            rk.dy + rk.ry * 0.7,
+            rk.dx - rk.rx * 0.6,
+            rk.dy + rk.ry * 0.65,
+          ],
+          true,
+        )
+          .fill(rockMid)
+          .stroke({ width: 1.05, color: INK, join: 'round' });
+        ig.poly(
+          [
+            rk.dx - rk.rx * 0.9,
+            rk.dy - 0.2,
+            rk.dx - rk.rx * 0.5,
+            rk.dy - rk.ry * 0.9,
+            rk.dx + rk.rx * 0.1,
+            rk.dy - rk.ry * 0.85,
+            rk.dx - rk.rx * 0.1,
+            rk.dy + rk.ry * 0.5,
+          ],
+          true,
+        ).fill({ color: rockHi, alpha: 0.52 });
       }
       const wind = Math.sin(nowSec * 1.5) * 2.1;
       for (const tf of pier.isletTufts ?? []) {
@@ -125,7 +162,7 @@ export function renderMooringPierView(
       }
     }
 
-    // 2. Proportioned timber Boathouse Cabin (68px wide, pitched roof -54px)
+    // 2. Architectural 2.5D Timber Boathouse Cabin (swept curved roof, proper porch eave, zero skew)
     if (pier.cabinContainer && pier.cabinGfx) {
       const cIso = worldToIso(BOATHOUSE_LAYOUT.cabinX, BOATHOUSE_LAYOUT.cabinZ);
       pier.cabinContainer.position.set(cIso.x, cIso.y);
@@ -133,126 +170,252 @@ export function renderMooringPierView(
       const cg = pier.cabinGfx;
       cg.clear();
 
-      // Foundation shadow & timber sills
-      cg.ellipse(0, 3, 38, 12).fill({ color: 0x060b10, alpha: 0.26 });
-      cg.roundRect(-34, -34, 68, 34, 2.5)
-        .fill(cedarMain)
-        .stroke({ width: 1.5, color: INK, join: 'round' });
-      for (const sy of [-25, -16, -7]) {
-        cg.moveTo(-33, sy).lineTo(33, sy).stroke({ width: 0.9, color: cedarDark, alpha: 0.65 });
+      // Grounding cast shadow & raised stone-and-timber foundation deck
+      cg.ellipse(2, 6, 48, 15).fill({ color: 0x060b10, alpha: 0.28 });
+      // Foundation timber pilings stepping down onto the islet
+      for (const fx of [-38, -14, 14, 38]) {
+        cg.roundRect(fx - 2.4, -1, 4.8, 9.5, 1.0)
+          .fill(cedarDark)
+          .stroke({ width: 1.05, color: INK });
       }
-      // Open boat-slip doorway & warm lantern-lit window
-      cg.roundRect(-6, -26, 20, 25, 2).fill(0x1f1916).stroke({ width: 1.25, color: INK });
-      cg.roundRect(-26, -24, 12, 10, 1.5).fill(slateTrim).stroke({ width: 1.15, color: INK });
-      cg.roundRect(-24, -22, 8, 6, 1).fill({ color: lanHex, alpha: 0.78 });
+      // Raised cedar veranda platform (clean horizontal 2.5D perspective)
+      cg.roundRect(-43, -4, 86, 7.5, 1.5)
+        .fill(cedarDark)
+        .stroke({ width: 1.35, color: INK, join: 'round' });
+      cg.roundRect(-42, -5.5, 84, 4.2, 1.0)
+        .fill(cedarLight)
+        .stroke({ width: 1.0, color: INK, alpha: 0.7 });
 
-      // Sloped canvas porch awning
-      cg.poly([-38, -33, 38, -33, 44, -23, -32, -23], true)
-        .fill(awningColor)
-        .stroke({ width: 1.3, color: INK, join: 'round' });
+      // Main cabin front timber wall (left-center) + shaded right side flank for 3D depth
+      cg.roundRect(-38, -39, 64, 35, 1.5)
+        .fill(cedarMain)
+        .stroke({ width: 1.45, color: INK, join: 'round' });
+      // Sunlit left clapboard bevel
+      cg.rect(-37, -38, 22, 33).fill({ color: cedarLight, alpha: 0.34 });
+      // Shaded right gable flank wall
+      cg.poly([26, -39, 39, -35, 39, -4, 26, -4], true)
+        .fill(cedarDark)
+        .stroke({ width: 1.4, color: INK, join: 'round' });
+      // Horizontal clapboard siding lines
+      for (const sy of [-31, -24, -17, -10]) {
+        cg.moveTo(-37, sy).lineTo(25, sy).stroke({ width: 0.8, color: cedarDark, alpha: 0.6 });
+        cg.moveTo(27, sy + 1.5)
+          .lineTo(38, sy + 3.0)
+          .stroke({ width: 0.75, color: INK, alpha: 0.35 });
+      }
+      // Corner timber posts
+      cg.rect(-38, -39, 3.6, 35).fill(cedarDark).stroke({ width: 0.9, color: INK });
+      cg.rect(23, -39, 3.6, 35).fill(cedarDark).stroke({ width: 0.9, color: INK });
 
-      // Pitched shingle roof with ridge beam
-      cg.poly([-40, -34, 0, -56, 40, -34], true)
+      // Timber-framed boat-slip doorway with recessed warm-dark interior
+      cg.roundRect(-4, -30, 21, 26, 1.8).fill(0x1b1613).stroke({ width: 1.25, color: INK });
+      cg.roundRect(-2.2, -28.2, 17.4, 23.6, 1.2).stroke({
+        width: 0.9,
+        color: cedarDark,
+        alpha: 0.7,
+      });
+
+      // Shoji lattice window (left of doorway) glowing warmly from within
+      const drawShojiWindow = (wx: number, wy: number, ww: number, wh: number, bright: boolean) => {
+        cg.roundRect(wx, wy, ww, wh, 1.4).fill(slateTrim).stroke({ width: 1.15, color: INK });
+        cg.roundRect(wx + 1.5, wy + 1.5, ww - 3, wh - 3, 0.8).fill({
+          color: bright ? 0xffe49e : lanHex,
+          alpha: bright ? 0.92 : 0.76,
+        });
+        // Delicate shoji lattice muntins
+        cg.moveTo(wx + ww * 0.5, wy + 1.5)
+          .lineTo(wx + ww * 0.5, wy + wh - 1.5)
+          .moveTo(wx + 1.5, wy + wh * 0.5)
+          .lineTo(wx + ww - 1.5, wy + wh * 0.5)
+          .stroke({ width: 0.85, color: INK, alpha: 0.72 });
+      };
+      drawShojiWindow(-30, -28, 17, 13, isRestored);
+
+      // Straight-aligned porch eave overhang + slender veranda support posts (zero skew!)
+      for (const px of [-36, 22]) {
+        cg.moveTo(px, -31).lineTo(px, -4).stroke({ width: 2.2, color: INK, cap: 'round' });
+        cg.moveTo(px, -31).lineTo(px, -4).stroke({ width: 1.15, color: cedarLight, cap: 'round' });
+      }
+      cg.poly([-42, -32, 30, -32, 33, -27, -39, -27], true)
+        .fill(slateTrim)
+        .stroke({ width: 1.2, color: INK, join: 'round' });
+
+      // Swept upturned curved hip-and-gable shingle roof (echoing drawProceduralStoneShrine!)
+      // Shaded underside eave shadow
+      cg.poly([-49, -37, -43, -34, 43, -34, 49, -37], true)
+        .fill(0x212930)
+        .stroke({ width: 1.0, color: INK, join: 'round' });
+
+      // Main curved roof silhouette
+      cg.moveTo(-49, -37)
+        .quadraticCurveTo(-24, -46, -12, -62)
+        .lineTo(14, -62)
+        .quadraticCurveTo(26, -46, 49, -37)
+        .quadraticCurveTo(0, -39.5, -49, -37)
+        .closePath()
         .fill(shingleRoof)
         .stroke({ width: 1.55, color: INK, join: 'round' });
-      cg.moveTo(-18, -44)
-        .lineTo(18, -44)
-        .stroke({ width: 1.0, color: rimHex, alpha: 0.35, cap: 'round' });
+
+      // Sunlit left roof slope highlight
+      cg.moveTo(-46, -37.5)
+        .quadraticCurveTo(-22, -46, -11, -61.2)
+        .lineTo(-1, -61.2)
+        .lineTo(-4, -38.5)
+        .closePath()
+        .fill({ color: shingleHi, alpha: 0.56 });
+
+      // Crisp roof shingle rib lines & carved ridge beam with upturned finials
+      for (const [rx0, rx1] of [
+        [-11, -33],
+        [-4, -14],
+        [5, 16],
+        [12, 35],
+      ] as const) {
+        cg.moveTo(rx0, -61)
+          .quadraticCurveTo((rx0 + rx1) * 0.5, -47, rx1, -38)
+          .stroke({ width: 0.9, color: INK, alpha: 0.52, cap: 'round' });
+      }
+      cg.moveTo(-16, -63.5)
+        .quadraticCurveTo(1, -61.2, 18, -63.5)
+        .stroke({ width: 3.0, color: INK, cap: 'round' });
+      cg.moveTo(-16, -63.5)
+        .quadraticCurveTo(1, -61.2, 18, -63.5)
+        .stroke({ width: 1.5, color: shingleHi, cap: 'round' });
+
+      // Moss cushion nestled on the cool upper-left roof slope
+      cg.ellipse(-22, -45.5, 5.2, 2.0)
+        .fill(mossHex)
+        .stroke({ width: 0.75, color: INK, alpha: 0.65 });
+      cg.ellipse(-22.8, -46.1, 3.0, 1.1).fill(mossHiHex);
+
+      // Warm hanging porch lantern under the eave
+      cg.moveTo(19, -27).lineTo(19, -23.5).stroke({ width: 0.9, color: INK });
+      cg.circle(19, -21.5, isRestored ? 3.2 : 2.5)
+        .fill(isRestored ? 0xffe49e : lanHex)
+        .stroke({ width: 0.95, color: INK });
+      cg.circle(19, -21.5, 1.3).fill({ color: 0xfff8df, alpha: 0.92 });
 
       if (isRestored) {
-        // Brass roof pennant, second warm glowing window & porch eave lantern celebrating the restored Boathouse
-        const wave = Math.sin(nowSec * 3.1) * 1.4;
-        cg.roundRect(-24, -22, 8, 6, 1).fill({ color: 0xffe49e, alpha: 0.94 });
-        cg.roundRect(14, -24, 10, 8, 1.5).fill(slateTrim).stroke({ width: 1.1, color: INK });
-        cg.roundRect(16, -22, 6, 4.5, 1).fill({ color: 0xffe49e, alpha: 0.88 });
-        cg.moveTo(0, -56).lineTo(0, -70).stroke({ width: 1.35, color: 0xd8a852, cap: 'round' });
-        cg.poly([0, -70, 12, -67 + wave, 0, -64], true)
+        // Side gable glowing window + brass roof finial mast with fluttering golden silk pennant
+        const wave = Math.sin(nowSec * 3.1) * 1.6;
+        drawShojiWindow(28, -25, 9, 10, true);
+        cg.moveTo(1, -62).lineTo(1, -78).stroke({ width: 1.45, color: 0xd8a852, cap: 'round' });
+        cg.circle(1, -78.5, 1.8).fill(0xf0cb76).stroke({ width: 0.85, color: INK });
+        cg.moveTo(1, -77)
+          .quadraticCurveTo(8, -75.5 + wave * 0.5, 15, -74 + wave)
+          .lineTo(1, -70.5)
+          .closePath()
           .fill(0xe4b862)
           .stroke({ width: 1.0, color: INK, join: 'round' });
-        cg.circle(26, -21, 3.1).fill(lanHex).stroke({ width: 1.0, color: INK });
-        cg.circle(26, -21, 1.5).fill({ color: 0xfff8df, alpha: 0.92 });
       }
     }
 
-    // 3. Sturdy L-shaped Cedar Pier Decking (~24px wide, 4 pilings, 3 bollards, 2 lanterns)
-    const relX = (wx: number): number => wx - BOATHOUSE_LAYOUT.pierX;
-    const relY = (wz: number): number => (wz - BOATHOUSE_LAYOUT.pierZ) * ISO_SQUASH;
-    const neckX = relX(-146);
-    const neckY = relY(-144);
-    const elbowX = relX(-124);
-    const elbowY = relY(-122);
-    const headX = relX(-106);
-    const headY = relY(-112);
+    // 3. Unified, Straight-Aligned Cedar Timber L-Pier (NO crooked overlapping slabs!)
+    // Anchored at BOATHOUSE_LAYOUT.pierX (-129), pierZ (-127)
+    // Back gangway arm connects from cabin shore (-38, -22) straight down-right into the main horizontal mooring deck (-16..+44, -8..+14)
+    const deckLeft = -18;
+    const deckRight = 46;
+    const deckTop = -10;
+    const deckBot = 10;
+    const gangLeft = -46;
+    const gangRight = -14;
+    const gangTop = -24;
+    const gangBot = -6;
 
-    // Submerged pilings & lapping water rings
-    for (const [px, py] of [
-      [neckX - 6, neckY + 9],
-      [elbowX - 8, elbowY + 11],
-      [headX - 6, headY + 11],
-      [headX + 12, headY + 6],
-    ]) {
-      g.ellipse(px, py + 4, 7.5, 3.4).stroke({ width: 0.9, color: rippleHex, alpha: 0.38 });
-      g.roundRect(px - 2.4, py - 6, 4.8, 10, 1.2)
+    // Soft water cast shadow beneath both arms
+    g.ellipse(14, 15, 38, 12).fill({ color: 0x071015, alpha: 0.26 });
+    g.ellipse(-30, -2, 22, 9).fill({ color: 0x071015, alpha: 0.24 });
+
+    // Heavy submerged pilings with dark wet-wood waterline bands & lapping water rings
+    const boathousePilings: readonly [number, number][] = [
+      [-40, -1],
+      [-22, 0],
+      [-14, 13],
+      [4, 14],
+      [24, 14],
+      [42, 13],
+    ];
+    for (const [px, py] of boathousePilings) {
+      g.ellipse(px, py + 5.5, 7.2, 3.2).stroke({ width: 0.9, color: rippleHex, alpha: 0.36 });
+      g.roundRect(px - 2.8, py - 8, 5.6, 13.5, 1.2)
         .fill(cedarDark)
-        .stroke({ width: 1.1, color: INK });
+        .stroke({ width: 1.15, color: INK });
+      g.rect(px - 2.2, py + 2.0, 4.4, 3.2).fill({ color: wetWood, alpha: 0.72 });
     }
 
-    // Pier deck polygons
-    g.poly(
-      [
-        neckX - 10,
-        neckY - 8,
-        elbowX + 8,
-        elbowY - 12,
-        elbowX + 12,
-        elbowY + 8,
-        neckX - 6,
-        neckY + 10,
-      ],
-      true,
-    )
+    // Gangway arm front timber fascia + flat deck surface
+    g.roundRect(gangLeft, gangBot, gangRight - gangLeft + 4, 4.8, 1.0)
+      .fill(cedarDark)
+      .stroke({ width: 1.25, color: INK, join: 'round' });
+    g.roundRect(gangLeft, gangTop, gangRight - gangLeft + 4, gangBot - gangTop, 1.4)
       .fill(cedarMain)
-      .stroke({ width: 1.45, color: INK, join: 'round' });
-    g.poly(
-      [
-        elbowX - 6,
-        elbowY - 8,
-        headX + 14,
-        headY - 8,
-        headX + 16,
-        headY + 10,
-        elbowX - 4,
-        elbowY + 10,
-      ],
-      true,
-    )
-      .fill(cedarLight)
-      .stroke({ width: 1.45, color: INK, join: 'round' });
-
-    // Individual deck plank lines
-    for (let t = 0.2; t <= 0.85; t += 0.22) {
-      const px = lerp(elbowX - 2, headX + 12, t);
-      const py = lerp(elbowY - 8, headY - 8, t);
-      g.moveTo(px, py)
-        .lineTo(px + 2, py + 17)
-        .stroke({ width: 0.9, color: cedarDark, alpha: 0.65 });
+      .stroke({ width: 1.35, color: INK, join: 'round' });
+    for (let gx = gangLeft + 6; gx < gangRight; gx += 7.5) {
+      g.moveTo(gx, gangTop + 0.8)
+        .lineTo(gx, gangBot - 0.8)
+        .stroke({ width: 0.85, color: cedarDark, alpha: 0.65 });
     }
 
-    // 3 Cedar mooring bollards
+    // Main horizontal mooring head: visible front timber fascia board + beveled planks
+    g.roundRect(deckLeft, deckBot, deckRight - deckLeft, 5.4, 1.2)
+      .fill(cedarDark)
+      .stroke({ width: 1.3, color: INK, join: 'round' });
+    g.roundRect(deckLeft, deckTop, deckRight - deckLeft, deckBot - deckTop, 1.6)
+      .fill(cedarMain)
+      .stroke({ width: 1.4, color: INK, join: 'round' });
+    // Individual alternating-tone cedar planks along the main mooring deck
+    const bhPlankCount = 8;
+    const bhPlankW = (deckRight - deckLeft - 2) / bhPlankCount;
+    for (let i = 0; i < bhPlankCount; i++) {
+      const px = deckLeft + 1 + i * bhPlankW;
+      if (i % 2 === 0) {
+        g.rect(px + 0.4, deckTop + 0.8, bhPlankW - 0.8, deckBot - deckTop - 1.6).fill({
+          color: cedarLight,
+          alpha: 0.42,
+        });
+      }
+      if (i > 0) {
+        g.moveTo(px, deckTop + 0.8)
+          .lineTo(px, deckBot - 0.8)
+          .stroke({ width: 0.85, color: cedarDark, alpha: 0.65 });
+      }
+      // Subtle iron nail-head dots along front & rear stringers
+      g.circle(px + bhPlankW * 0.5, deckTop + 2.6, 0.65).fill({ color: INK, alpha: 0.48 });
+      g.circle(px + bhPlankW * 0.5, deckBot - 2.6, 0.65).fill({ color: INK, alpha: 0.48 });
+    }
+    // Sunlit top bevel lip along the rear edge of the deck
+    g.moveTo(deckLeft + 2, deckTop + 1.2)
+      .lineTo(deckRight - 2, deckTop + 1.2)
+      .stroke({ width: 1.0, color: rimHex, alpha: 0.28, cap: 'round' });
+
+    // Coiled hemp mooring rope resting neatly on the pier corner
+    g.ellipse(-6, 1.5, 4.8, 2.5).fill(ropeColor).stroke({ width: 0.95, color: INK });
+    g.ellipse(-6, 1.5, 2.6, 1.3).stroke({ width: 0.8, color: cedarDark, alpha: 0.72 });
+
+    // 3 Carved chamfered cedar bollards wrapped with hemp rope
     for (const [bx, by] of [
-      [elbowX - 2, elbowY - 5],
-      [headX + 2, headY - 4],
-      [headX + 12, headY + 4],
-    ]) {
-      g.roundRect(bx - 2.4, by - 7, 4.8, 7.5, 1.4)
+      [-14, 5],
+      [14, 6],
+      [41, 6],
+    ] as const) {
+      g.roundRect(bx - 3.0, by - 9.5, 6.0, 10.0, 1.5)
         .fill(cedarDark)
-        .stroke({ width: 1.05, color: INK });
+        .stroke({ width: 1.15, color: INK });
+      g.ellipse(bx, by - 9.2, 2.8, 1.3)
+        .fill(cedarLight)
+        .stroke({ width: 0.9, color: INK });
+      // Hemp rope wrap band
+      g.moveTo(bx - 2.8, by - 4.2)
+        .lineTo(bx + 2.8, by - 3.6)
+        .moveTo(bx - 2.8, by - 2.4)
+        .lineTo(bx + 2.8, by - 1.8)
+        .stroke({ width: 1.1, color: ropeColor, cap: 'round' });
       if (mooredHere) {
-        const ringP = 6.5 + Math.sin(nowSec * 2.1) * 1.1;
-        g.ellipse(bx, by + 1, ringP, ringP * 0.5).stroke({
-          width: 0.95,
+        const ringP = 7.2 + Math.sin(nowSec * 2.1) * 1.2;
+        g.ellipse(bx, by + 2, ringP, ringP * 0.5).stroke({
+          width: 1.0,
           color: lanHex,
-          alpha: 0.48,
+          alpha: 0.52,
         });
       }
     }
@@ -260,91 +423,178 @@ export function renderMooringPierView(
     // Moored Quiet Launch silhouette in the side slip when boathouse is restored & player is in skiff
     if (isRestored && playerHull === 'skiff') {
       const lBob = Math.sin(nowSec * 1.7 + 0.8) * 1.1;
-      const lx = headX + 34;
-      const ly = headY - 10 + lBob;
-      g.ellipse(lx, ly + 4, 24, 9).fill({ color: 0x060b10, alpha: 0.22 });
+      const lx = deckRight + 24;
+      const ly = -4 + lBob;
+      g.ellipse(lx, ly + 4.5, 25, 9.5).fill({ color: 0x060b10, alpha: 0.24 });
       g.poly(
-        [lx - 22, ly, lx + 16, ly - 2, lx + 25, ly + 2, lx + 14, ly + 7, lx - 20, ly + 6],
+        [lx - 23, ly, lx + 17, ly - 2, lx + 26, ly + 2, lx + 15, ly + 7.5, lx - 21, ly + 6.5],
         true,
       )
         .fill(mixColor(0x6b7c88, palette.bank, 0.22))
         .stroke({ width: 1.25, color: INK, join: 'round' });
-      g.roundRect(lx - 12, ly - 7, 16, 7.5, 2)
-        .fill(mixColor(0xdccbb0, palette.bankRim, 0.22))
+      g.roundRect(lx - 13, ly - 7.5, 17, 8.0, 2)
+        .fill(mixColor(0xe0cfb4, palette.bankRim, 0.2))
         .stroke({ width: 1.05, color: INK });
       // Mooring line to pier bollard
-      g.moveTo(headX + 12, headY + 2)
-        .quadraticCurveTo(lx - 16, ly + 2, lx - 20, ly + 1)
-        .stroke({ width: 0.9, color: 0xc5b293, alpha: 0.72 });
+      g.moveTo(41, 2)
+        .quadraticCurveTo(lx - 18, ly + 3, lx - 21, ly + 1.5)
+        .stroke({ width: 0.95, color: ropeColor, alpha: 0.78 });
     }
 
-    // 2 Iron lantern posts (GlowFilter strictly on bulbGfx!)
-    for (const [lx, ly] of [
-      [neckX + 4, neckY - 4],
-      [headX + 11, headY - 5],
-    ]) {
-      g.moveTo(lx, ly + 4)
-        .lineTo(lx, ly - 18)
-        .stroke({ width: 1.5, color: INK, cap: 'round' });
-      g.rect(lx - 3.2, ly - 22, 6.4, 5.2)
-        .fill(slateTrim)
-        .stroke({ width: 1.05, color: INK });
-      bg.roundRect(lx - 2.1, ly - 21, 4.2, 3.6, 1).fill({ color: lanHex, alpha: 0.95 });
-    }
+    // 2 Crafted timber-bracketed hanging washi lantern posts (GlowFilter strictly on bulbGfx!)
+    drawPierHangingLantern(
+      g,
+      bg,
+      -42,
+      gangTop + 5,
+      nowSec,
+      0.4,
+      lanHex,
+      lanRefHex,
+      cedarMain,
+      cedarDark,
+      slateTrim,
+      -1,
+    );
+    drawPierHangingLantern(
+      g,
+      bg,
+      36,
+      deckTop + 3,
+      nowSec,
+      2.1,
+      lanHex,
+      lanRefHex,
+      cedarMain,
+      cedarDark,
+      slateTrim,
+      1,
+    );
   } else {
-    // Outpost Mooring Pier: proportional 60px wide x 22px deep deck on 4 pilings
-    g.ellipse(0, 7, 36, 15).stroke({ width: 0.95, color: rippleHex, alpha: 0.34 });
-    for (const [px, py] of [
-      [-22, 8],
-      [-6, 12],
-      [10, 10],
-      [24, 6],
-    ]) {
-      g.ellipse(px, py + 4, 6.5, 3).stroke({ width: 0.85, color: rippleHex, alpha: 0.34 });
-      g.roundRect(px - 2.4, py - 5, 4.8, 10, 1.2)
+    // Outpost Mooring Pier: generous, straight-aligned 92px x 26px 2.5D timber landing (ZERO skew!)
+    const left = -46;
+    const right = 46;
+    const top = -13;
+    const bot = 9;
+
+    // Animated expanding water ring + soft cast shadow beneath the landing
+    const rp = (nowSec * 0.35 + pier.x * 0.01) % 1;
+    const rxRing = 48 + rp * 14;
+    g.ellipse(0, 10, rxRing, rxRing * 0.36).stroke({
+      width: 0.9,
+      color: rippleHex,
+      alpha: (1 - rp) * 0.28,
+    });
+    g.ellipse(0, 13, 49, 15.5).fill({ color: 0x071015, alpha: 0.26 });
+
+    // Rear corner pilings rising slightly behind the deck
+    for (const rpx of [-41, 41]) {
+      g.roundRect(rpx - 2.6, top - 6, 5.2, 10, 1.1)
         .fill(cedarDark)
         .stroke({ width: 1.05, color: INK });
     }
-    g.poly([-30, -5, 26, -10, 32, 7, -24, 12], true)
+
+    // 4 Heavy front submerged pilings with wet waterline staining & individual ripples
+    for (const px of [-38, -13, 13, 38]) {
+      g.ellipse(px, bot + 10.5, 7.6, 3.3).stroke({ width: 0.9, color: rippleHex, alpha: 0.36 });
+      g.roundRect(px - 2.9, bot - 3, 5.8, 13.5, 1.2)
+        .fill(cedarDark)
+        .stroke({ width: 1.15, color: INK });
+      g.rect(px - 2.3, bot + 7.0, 4.6, 3.2).fill({ color: wetWood, alpha: 0.72 });
+    }
+
+    // Front timber fascia board / deck thickness (gives crisp 2.5D architectural weight)
+    g.roundRect(left, bot, right - left, 5.6, 1.2)
+      .fill(cedarDark)
+      .stroke({ width: 1.35, color: INK, join: 'round' });
+
+    // Main straight-aligned cedar deck surface
+    g.roundRect(left, top, right - left, bot - top, 1.8)
       .fill(cedarMain)
       .stroke({ width: 1.45, color: INK, join: 'round' });
-    g.poly([-28, -5, 26, -10, 27, -6, -27, -1], true)
-      .fill(cedarLight)
-      .stroke({ width: 1.0, color: INK, alpha: 0.65 });
-    for (const ox of [-18, -8, 2, 12, 21]) {
-      g.moveTo(ox, -7)
-        .lineTo(ox + 4, 9)
-        .stroke({ width: 0.9, color: cedarDark, alpha: 0.6 });
+
+    // 10 Individual hand-inked cedar planks with subtle alternating warmth & iron nail dots
+    const plankCount = 10;
+    const plankW = (right - left - 2) / plankCount;
+    for (let i = 0; i < plankCount; i++) {
+      const px = left + 1 + i * plankW;
+      if (i % 2 === 0) {
+        g.rect(px + 0.4, top + 0.8, plankW - 0.8, bot - top - 1.6).fill({
+          color: cedarLight,
+          alpha: 0.44,
+        });
+      }
+      if (i > 0) {
+        g.moveTo(px, top + 0.8)
+          .lineTo(px, bot - 0.8)
+          .stroke({ width: 0.85, color: cedarDark, alpha: 0.65 });
+      }
+      g.circle(px + plankW * 0.5, top + 2.8, 0.65).fill({ color: INK, alpha: 0.48 });
+      g.circle(px + plankW * 0.5, bot - 2.8, 0.65).fill({ color: INK, alpha: 0.48 });
     }
-    // 2 Bollards + overhanging iron lantern post (bulb-only glow!)
+
+    // Sunlit top bevel highlight & weathered moss cushions tucked at the rear-left corner
+    g.moveTo(left + 2, top + 1.2)
+      .lineTo(right - 2, top + 1.2)
+      .stroke({ width: 1.0, color: rimHex, alpha: 0.3, cap: 'round' });
+    g.ellipse(-36, top + 2.0, 5.2, 2.0)
+      .fill(mossHex)
+      .stroke({ width: 0.8, color: INK, alpha: 0.65 });
+    g.ellipse(-37, top + 1.4, 3.0, 1.1).fill(mossHiHex);
+
+    // Coiled hemp mooring rope resting neatly on the sunlit deck
+    g.ellipse(-28, 1.8, 4.8, 2.5).fill(ropeColor).stroke({ width: 0.95, color: INK });
+    g.ellipse(-28, 1.8, 2.5, 1.2).stroke({ width: 0.8, color: cedarDark, alpha: 0.7 });
+
+    // 2 Chunky chamfered cedar bollards wrapped with hemp rope
     for (const [bx, by] of [
-      [-20, -4],
-      [22, 2],
-    ]) {
-      g.roundRect(bx - 2.4, by - 7, 4.8, 7.5, 1.4)
+      [-39, 5],
+      [39, 5],
+    ] as const) {
+      g.roundRect(bx - 3.0, by - 9.8, 6.0, 10.2, 1.5)
         .fill(cedarDark)
-        .stroke({ width: 1.05, color: INK });
+        .stroke({ width: 1.15, color: INK });
+      g.ellipse(bx, by - 9.4, 2.8, 1.3)
+        .fill(cedarLight)
+        .stroke({ width: 0.9, color: INK });
+      g.moveTo(bx - 2.8, by - 4.4)
+        .lineTo(bx + 2.8, by - 3.8)
+        .moveTo(bx - 2.8, by - 2.5)
+        .lineTo(bx + 2.8, by - 1.9)
+        .stroke({ width: 1.1, color: ropeColor, cap: 'round' });
       if (mooredHere) {
-        const ringP = 6.2 + Math.sin(nowSec * 2.1) * 1.1;
-        g.ellipse(bx, by + 1, ringP, ringP * 0.5).stroke({
-          width: 0.95,
+        const ringP = 7.2 + Math.sin(nowSec * 2.1) * 1.2;
+        g.ellipse(bx, by + 2, ringP, ringP * 0.5).stroke({
+          width: 1.0,
           color: lanHex,
-          alpha: 0.48,
+          alpha: 0.52,
         });
       }
     }
-    // Fixed World Instrument: mossy carved Stone Sundial (only on curated hasPierSundial piers)
+
+    // Fixed World Instrument: mossy carved Stone Sundial anchored on a neat deck pad
     if (pier.sundialGfx) {
       pier.sundialGfx.visible = Boolean(pier.hasSundial);
       if (pier.hasSundial) {
+        pier.sundialGfx.position.set(-10, -2);
         drawProceduralSundial(pier.sundialGfx, nowSec, timeOfDay, palette);
       }
     }
-    g.moveTo(18, -6)
-      .lineTo(18, -26)
-      .lineTo(25, -26)
-      .stroke({ width: 1.45, color: INK, join: 'round', cap: 'round' });
-    g.rect(22, -25, 6, 5.2).fill(slateTrim).stroke({ width: 1.05, color: INK });
-    bg.roundRect(23, -24, 4, 3.5, 1).fill({ color: lanHex, alpha: 0.94 });
+
+    // Artisan timber-bracketed overhanging washi lantern post (bulb-only glow!)
+    drawPierHangingLantern(
+      g,
+      bg,
+      26,
+      top + 3,
+      nowSec,
+      pier.x * 0.03,
+      lanHex,
+      lanRefHex,
+      cedarMain,
+      cedarDark,
+      slateTrim,
+      1,
+    );
   }
 }
