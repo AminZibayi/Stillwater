@@ -145,6 +145,7 @@ const DEFAULT_TIME: TimeOfDay = 'dusk';
 const DEFAULT_WEATHER: WeatherMode = 'still';
 
 const TOOL_KEYS: readonly (keyof UnlockedTools)[] = [
+  'autoDrift',
   'waterBell',
   'wishLanterns',
   'journalCompass',
@@ -171,6 +172,7 @@ const STAT_KEYS: readonly (keyof StillwaterStats)[] = [
 
 function createDefaultTools(): UnlockedTools {
   return {
+    autoDrift: false,
     waterBell: false,
     wishLanterns: false,
     journalCompass: false,
@@ -330,6 +332,7 @@ function resolveTools(
     bottlesCompleted: readonly string[];
     awakenedWaters: readonly BiomeId[];
     stats: StillwaterStats;
+    onboardingReleased: boolean;
   },
 ): UnlockedTools {
   const inferredJournalCompass =
@@ -344,10 +347,22 @@ function resolveTools(
     if (typeof record.compass !== 'boolean') {
       tools.compass = tools.journalCompass || inferredContext.bottlesFound.length > 0;
     }
+    // Legacy v1 saves predate locked Auto-Drift: preserve it for any player with prior progress.
+    if (typeof record.autoDrift !== 'boolean') {
+      tools.autoDrift =
+        inferredContext.litSanctuaries.length > 0 ||
+        tools.waterBell ||
+        inferredContext.onboardingReleased ||
+        inferredContext.discoveredBiomes.length > 1;
+    }
     return tools;
   }
 
   return {
+    autoDrift:
+      inferredContext.litSanctuaries.length > 0 ||
+      inferredContext.onboardingReleased ||
+      inferredContext.discoveredBiomes.length > 1,
     waterBell: inferredContext.litSanctuaries.length > 0,
     wishLanterns:
       inferredContext.stats.wishLanternsReleased > 0 || inferredContext.litSanctuaries.length > 0,
@@ -490,6 +505,8 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
   const activeCraft: CraftType =
     quietLaunchUnlocked && parsed.activeCraft === 'quiet_launch' ? 'quiet_launch' : 'skiff';
 
+  const rawOnboardingReleased =
+    typeof parsed.onboardingReleased === 'boolean' ? parsed.onboardingReleased : false;
   const tools = resolveTools(parsed.tools, {
     litSanctuaries,
     discoveredBiomes,
@@ -498,6 +515,7 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
     bottlesCompleted,
     awakenedWaters,
     stats,
+    onboardingReleased: rawOnboardingReleased,
   });
   const journalSightings = resolveJournalSightings(
     parsed.journalSightings,
@@ -511,6 +529,14 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
     typeof parsed.onboardingReleased === 'boolean'
       ? parsed.onboardingReleased
       : Boolean(tools.fixedSundials) || bottlesCompleted.length > 0;
+  const hasExplicitAutoDrift =
+    typeof parsed.tools === 'object' &&
+    parsed.tools !== null &&
+    !Array.isArray(parsed.tools) &&
+    typeof (parsed.tools as Record<string, unknown>).autoDrift === 'boolean';
+  if (onboardingReleased && !hasExplicitAutoDrift) {
+    tools.autoDrift = true;
+  }
 
   return {
     version: 1,

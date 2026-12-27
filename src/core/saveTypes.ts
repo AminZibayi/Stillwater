@@ -1,6 +1,7 @@
 export type CraftType = 'skiff' | 'quiet_launch';
 
 export interface UnlockedTools {
+  autoDrift: boolean;
   waterBell: boolean;
   wishLanterns: boolean;
   /** True once the Field Journal has at least one unlocked section. */

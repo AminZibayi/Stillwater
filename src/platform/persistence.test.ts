@@ -60,6 +60,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     expect(save.unlockedChimes).toEqual(['default_bell']);
     expect(save.equippedChime).toBe('default_bell');
     expect(save.tools).toEqual({
+      autoDrift: false,
       waterBell: false,
       wishLanterns: false,
       journalCompass: false,
@@ -152,8 +153,64 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     const save = loadSave(storage);
 
     expect(save.onboardingReleased).toBe(true);
+    expect(save.tools.autoDrift).toBe(true);
     expect(save.tools.compass).toBe(true);
     expect(save.unlockedJournalTabs.postcards).toBe(true);
+  });
+
+  it('migrates legacy autoDrift for any save with progress while keeping fresh saves locked', () => {
+    const withBell = loadSave(
+      createMockStorage({
+        [SAVE_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          tools: { waterBell: true },
+        }),
+      }),
+    );
+    expect(withBell.tools.autoDrift).toBe(true);
+
+    const withShrine = loadSave(
+      createMockStorage({
+        [SAVE_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          litSanctuaries: ['lan:0,0'],
+          tools: { waterBell: false },
+        }),
+      }),
+    );
+    expect(withShrine.tools.autoDrift).toBe(true);
+
+    const withRelease = loadSave(
+      createMockStorage({
+        [SAVE_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          onboardingReleased: true,
+          tools: { waterBell: false },
+        }),
+      }),
+    );
+    expect(withRelease.tools.autoDrift).toBe(true);
+
+    const withBiome = loadSave(
+      createMockStorage({
+        [SAVE_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          discoveredBiomes: ['lantern_cove', 'whispering_reeds'],
+          tools: { waterBell: false },
+        }),
+      }),
+    );
+    expect(withBiome.tools.autoDrift).toBe(true);
+
+    const freshLocked = loadSave(
+      createMockStorage({
+        [SAVE_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          tools: { autoDrift: false, waterBell: false },
+        }),
+      }),
+    );
+    expect(freshLocked.tools.autoDrift).toBe(false);
   });
 
   it('round-trips full save state through mock Storage and updates timestamp', () => {
@@ -180,6 +237,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
       unlockedChimes: ['default_bell', 'bamboo_chime'],
       equippedChime: 'bamboo_chime',
       tools: {
+        autoDrift: true,
         waterBell: true,
         wishLanterns: true,
         journalCompass: true,
@@ -329,6 +387,7 @@ describe('Stillwater Save Persistence (StillwaterSaveV1)', () => {
     expect(loaded.completedRituals).toEqual(['current_dance', 'silent_oar']);
     expect(loaded.journalSightings).toEqual(['morning_chorus']);
     expect(loaded.tools).toEqual({
+      autoDrift: true,
       waterBell: true,
       wishLanterns: true,
       journalCompass: true,
