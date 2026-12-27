@@ -30,6 +30,8 @@ export function renderFish(ctx: WorldPassContext, ch: PondChunk, flora: ChunkFlo
     solids,
   } = ctx;
   const waterWildlifeScale = lerp(0.35, 1.0, flora.chunkAwakeRatio);
+  const breachBelly = mixColor(hex.fishBreachHex, [252, 238, 212], 0.55);
+
   for (const f of ch.fish) {
     const wasBreaching = f.breaching;
     const fishEvents = sim.stepFish(f, {
@@ -89,7 +91,7 @@ export function renderFish(ctx: WorldPassContext, ch: PondChunk, flora: ChunkFlo
           .fill(0xd96b48)
           .stroke({ width: 0.95, color: INK, join: 'round' });
 
-        // Curved arched body silhouette with bright belly highlight & dorsal fin
+        // Curved arched body silhouette with sunlit belly highlight & side fin
         const noseX = bca * sz * 0.92;
         const noseY = -h + bsa * sz * 0.92;
         const backX = bnx * sz * 0.44;
@@ -102,6 +104,22 @@ export function renderFish(ctx: WorldPassContext, ch: PondChunk, flora: ChunkFlo
           .closePath()
           .fill(hex.fishBreachHex)
           .stroke({ width: 1.2, color: INK, join: 'round' });
+
+        // Sunlit belly sheen & delicate pectoral fin
+        fg.moveTo(noseX * 0.55 - bnx * 0.6, -h + bsa * sz * 0.5 - bny * 0.6)
+          .quadraticCurveTo(bellyX * 0.72, -h - bny * sz * 0.25, tBaseX * 0.65, -h - bsa * sz * 0.5)
+          .stroke({ width: 1.15, color: breachBelly, alpha: 0.65, cap: 'round' });
+        fg.moveTo(bca * sz * 0.12, -h + bsa * sz * 0.12)
+          .quadraticCurveTo(
+            -bca * sz * 0.1 - bnx * sz * 0.34,
+            -h - bsa * sz * 0.1 - bny * sz * 0.34,
+            -bca * sz * 0.26 - bnx * sz * 0.1,
+            -h - bsa * sz * 0.26 - bny * sz * 0.1,
+          )
+          .closePath()
+          .fill({ color: 0xd96b48, alpha: 0.8 })
+          .stroke({ width: 0.7, color: INK, join: 'round' });
+
         // Eye
         fg.circle(
           bca * sz * 0.5 + bnx * sz * 0.08,
