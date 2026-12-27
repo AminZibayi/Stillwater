@@ -980,6 +980,25 @@ export class SkyCanopyFilter extends Filter {
     });
   }
 
+  /**
+   * Immediately snaps all sky mood colors, celestial visibility, cloud, star, and weather
+   * uniforms to the resolved target state with zero lerp lag (e.g., dev instant-snap).
+   */
+  public snapTo(
+    timeOfDay: TimeOfDay,
+    weather: WeatherMode,
+    awakenedRatio = 1,
+    starAlphaMul = 1,
+  ): void {
+    this.state = resolveSkyState(timeOfDay, weather);
+    this.mistBlend = weather === 'mist' ? 1 : 0;
+    this.rainBlend = weather === 'rain' ? 1 : 0;
+    this.breezeBlend = weather === 'breeze' ? 1 : 0;
+    this.awakenedBlend = Math.max(0, Math.min(1, awakenedRatio));
+    this.initialized = true;
+    this.syncMoodUniforms(starAlphaMul);
+  }
+
   public update(
     dt: number,
     timeSec: number,
@@ -1023,6 +1042,12 @@ export class SkyCanopyFilter extends Filter {
     res[1] = Math.max(1, skyHeightPx);
     res[2] = camX;
     res[3] = timeSec;
+
+    this.syncMoodUniforms(starAlphaMul);
+  }
+
+  private syncMoodUniforms(starAlphaMul: number): void {
+    const u = this.resources.skyUniforms.uniforms;
 
     const zc = u.uZenithColor as Float32Array;
     zc[0] = this.state.zenith[0] / 255;
