@@ -20,6 +20,7 @@ import {
   getBiomeAtWorld,
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
+  getChunkSignaturePropWorldPos,
   getWaterChunks,
   hasFixedWeatherVane,
   hasOutpostPier,
@@ -82,18 +83,18 @@ function lanternKey(cx: number, cz: number): string {
 function buildTeleportCatalog(): DevTeleportTarget[] {
   const targets: DevTeleportTarget[] = [];
 
-  // 1. All 10 Biomes
+  // 1. All 10 Biomes — frame each biome's signature prop from south of it
+  // (teleportTo projects clear of any island/prop collider).
   for (const biomeId of Object.keys(BIOMES) as BiomeId[]) {
     const chunks = getWaterChunks(biomeId);
     const mid = chunks[Math.floor(chunks.length / 2)] ?? { cx: 0, cz: 0 };
-    const x = (mid.cx + 0.5) * CHUNK_SIZE;
-    const z = (mid.cz + 0.5) * CHUNK_SIZE;
+    const sigPos = getChunkSignaturePropWorldPos(mid.cx, mid.cz);
     targets.push({
       id: `biome:${biomeId}`,
       label: getBiomeName(biomeId),
       category: 'biome',
-      x,
-      z,
+      x: sigPos.x,
+      z: sigPos.z + 115,
       cx: mid.cx,
       cz: mid.cz,
       meta: biomeId,
@@ -246,6 +247,13 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
     persistence.persistNow();
   };
 
+  const snapSkyFilter = (time: TimeOfDay, weather: WeatherMode): void => {
+    const awakenedRatio = sim.world.getWaterAwakeningRatio(
+      sim.world.getBiomeAtBoat(sim.boat.x, sim.boat.z).id,
+    );
+    render.skyFilter.snapTo(time, weather, awakenedRatio, atmosphereTuning.starAlphaMul);
+  };
+
   const applyTimeInternal = (t: TimeOfDay, instant: boolean): void => {
     mission.applyTimeOfDay(t, true);
     if (instant) {
@@ -253,16 +261,20 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
       Object.assign(render.currentTheme.palette, spec.palette);
       Object.assign(render.currentTheme.water, spec.water);
       Object.assign(render.currentTheme.atmosphere, spec.atmosphere);
+      snapSkyFilter(t, services.weather);
     }
   };
 
   /**
    * Applies the minimal time/weather change needed to realize a forced scenario so its
-   * ambient effects manifest immediately (and snap the palette like `setTime(t, true)`).
+   * ambient effects manifest immediately (and snap the palette + sky canopy immediately).
    */
   const applyScenarioConditions = (conditions: { time: TimeOfDay; weather: WeatherMode }): void => {
-    if (conditions.time !== services.targetTime) applyTimeInternal(conditions.time, true);
-    if (conditions.weather !== services.weather) mission.applyWeather(conditions.weather, true);
+    const weatherChanged = conditions.weather !== services.weather;
+    const timeChanged = conditions.time !== services.targetTime;
+    if (weatherChanged) mission.applyWeather(conditions.weather, true);
+    if (timeChanged) applyTimeInternal(conditions.time, true);
+    else if (weatherChanged) snapSkyFilter(conditions.time, conditions.weather);
   };
 
   const setCraftInternal = (craft: 'skiff' | 'quiet_launch'): void => {
@@ -318,30 +330,24 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
       );
       if (!resolved) return;
       applyScenarioConditions(resolved);
-      services.scenarioDirector.forceTrigger(id as GlobalPhenomenonId);
-      render.vfx.spawnRipple(sim.boat.x, sim.boat.z, 180, 2.4, 1.7, 0.72);
-      render.vfx.spawnRipple(sim.boat.x, sim.boat.z, 110, 1.8, 1.2, 0.58);
-      if (id === 'lantern_tide' || id === 'starlight_mirror') {
-        render.vfx.spawnGoldenPetals(sim.boat.x, sim.boat.z);
-      }
+      services.scenarioDirector.forceTrigger(id as GlobalPhenomenonId, { startActive: true });
     },
     triggerBiomeMoment(id) {
       const resolved = resolveBiomeMomentConditions(
         id as BiomeMomentId,
         services.targetTime,
         services.weather,
+        true,
       );
       if (!resolved) return;
-      applyScenarioConditions(resolved.conditions);
       // A biome moment belongs to its biome: travel there when the boat is elsewhere so the
       // forced moment is visible in the world instead of only updating director state.
       if (getBiomeAtWorld(sim.boat.x, sim.boat.z).id !== resolved.biomeId) {
         const target = targets.find((t) => t.id === `biome:${resolved.biomeId}`);
         if (target) teleportTo(target.x, target.z);
       }
-      services.scenarioDirector.forceTrigger(id as BiomeMomentId);
-      render.vfx.spawnRipple(sim.boat.x, sim.boat.z, 220, 2.8, 1.8, 0.78);
-      render.vfx.spawnGoldenPetals(sim.boat.x, sim.boat.z);
+      applyScenarioConditions(resolved.conditions);
+      services.scenarioDirector.forceTrigger(id as BiomeMomentId, { startActive: true });
     },
     triggerStillnessEncounter(kind) {
       if (kind === 'golden_koi') sim.world.spawnGoldenKoi(sim.boat.x, sim.boat.z);
