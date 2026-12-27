@@ -167,6 +167,17 @@
     gap: 4px 7px;
   }
 
+  .quest-tracker {
+    max-width: 100%;
+    font-size: 0.76rem;
+    margin-block-start: 4px;
+    padding-inline-start: 8px;
+  }
+
+  .quest-tracker-meta {
+    font-size: 0.7rem;
+  }
+
   .top-controls {
     width: 100%;
     flex-wrap: wrap;
@@ -236,6 +247,11 @@
 
   .brand-title {
     font-size: 1.15rem;
+  }
+
+  .quest-tracker {
+    font-size: 0.74rem;
+    margin-block-start: 2px;
   }
 
   .top-controls {

@@ -386,4 +386,92 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
     expect(weatherBtn.classList.contains('tool-untried')).toBe(false);
     hud.dispose();
   });
+
+  it('defers [J] and compass arrival callouts behind an open bottle letter until it settles', () => {
+    const { hud, save } = bootHud();
+    const journalBtn = document.getElementById('journalBtn') as HTMLButtonElement;
+    const compassBtn = document.getElementById('compassBtn') as HTMLButtonElement;
+
+    hud.openBottleLetterModal('bottle_01_flute', 'whispering_reeds', 'dusk');
+    save.tools.journalCompass = true;
+    save.tools.compass = true;
+    hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
+
+    // While the letter owns the screen, buttons keep the untried marker but callouts do not spawn or expire.
+    expect(journalBtn.classList.contains('tool-untried')).toBe(true);
+    expect(compassBtn.classList.contains('tool-untried')).toBe(true);
+    expect(calloutFor(journalBtn)).toBeNull();
+    expect(calloutFor(compassBtn)).toBeNull();
+
+    // Waiting longer than the 3.4s callout TTL while the letter stays open must not consume them.
+    vi.advanceTimersByTime(5000);
+    expect(calloutFor(journalBtn)).toBeNull();
+    expect(calloutFor(compassBtn)).toBeNull();
+
+    // Closing starts the 460ms tuck animation — callouts remain deferred until settle.
+    expect(hud.closeBottleLetter()).toBe(true);
+    vi.advanceTimersByTime(459);
+    expect(calloutFor(journalBtn)).toBeNull();
+    expect(calloutFor(compassBtn)).toBeNull();
+
+    // On settle, both callouts bloom with their full 3.4s timer.
+    vi.advanceTimersByTime(1);
+    expect(calloutFor(journalBtn)?.querySelector('.tool-callout-key')?.textContent).toBe('J');
+    expect(
+      calloutFor(compassBtn)?.querySelector<HTMLElement>('.tool-callout-glyph')?.dataset.glyph,
+    ).toBe('tap');
+    expect(journalBtn.classList.contains('tool-just-unlocked')).toBe(true);
+    expect(compassBtn.classList.contains('tool-just-unlocked')).toBe(true);
+
+    vi.advanceTimersByTime(3400);
+    expect(calloutFor(journalBtn)).toBeNull();
+    expect(calloutFor(compassBtn)).toBeNull();
+    hud.dispose();
+  });
+
+  it('keeps tool callouts deferred across bottle letter -> queued journal reveal until the reveal settles', () => {
+    const { hud, save } = bootHud();
+    const journalBtn = document.getElementById('journalBtn') as HTMLButtonElement;
+
+    hud.openBottleLetterModal('bottle_01_flute', 'whispering_reeds', 'dusk');
+    save.tools.journalCompass = true;
+    hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
+    hud.openJournalReveal('notes', save);
+    expect(hud.isJournalRevealOpen()).toBe(false);
+
+    // Letter settles and immediately unfolds the queued journal reveal.
+    expect(hud.closeBottleLetter()).toBe(true);
+    vi.advanceTimersByTime(460);
+    expect(hud.isJournalRevealOpen()).toBe(true);
+    expect(calloutFor(journalBtn)).toBeNull();
+
+    // Closing the reveal triggers the deferred [J] callout only after it settles.
+    expect(hud.closeJournalReveal()).toBe(true);
+    vi.advanceTimersByTime(459);
+    expect(calloutFor(journalBtn)).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(calloutFor(journalBtn)?.querySelector('.tool-callout-key')?.textContent).toBe('J');
+    hud.dispose();
+  });
+
+  it('drops deferred callouts if the tool is already tried or relocked before the modal closes', () => {
+    const { hud, save } = bootHud();
+    const journalBtn = document.getElementById('journalBtn') as HTMLButtonElement;
+    const compassBtn = document.getElementById('compassBtn') as HTMLButtonElement;
+
+    hud.openBottleLetterModal('bottle_01_flute', 'whispering_reeds', 'dusk');
+    save.tools.journalCompass = true;
+    save.tools.compass = true;
+    hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
+
+    hud.markToolTried('journalCompass');
+    save.tools.compass = false;
+    hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
+
+    expect(hud.closeBottleLetter()).toBe(true);
+    vi.advanceTimersByTime(460);
+    expect(calloutFor(journalBtn)).toBeNull();
+    expect(calloutFor(compassBtn)).toBeNull();
+    hud.dispose();
+  });
 });

@@ -6,6 +6,10 @@ export interface HudDom {
   sanctuaryProgress: HTMLElement;
   landmarkCount: HTMLElement;
   activeSourcesBadge: HTMLElement;
+  questTracker: HTMLElement | null;
+  questTrackerGlyph: HTMLElement | null;
+  questTrackerText: HTMLElement | null;
+  questTrackerMeta: HTMLElement | null;
   autoDriftBtn: HTMLButtonElement;
   muteBtn: HTMLButtonElement;
   muteTip: HTMLElement;
@@ -111,6 +115,10 @@ export function createHudDom(): HudDom {
     sanctuaryProgress: byId<HTMLElement>('sanctuaryProgress'),
     landmarkCount: byId<HTMLElement>('landmarkCount'),
     activeSourcesBadge: byId<HTMLElement>('activeSourcesBadge'),
+    questTracker: optionalById<HTMLElement>('questTracker'),
+    questTrackerGlyph: optionalById<HTMLElement>('questTrackerGlyph'),
+    questTrackerText: optionalById<HTMLElement>('questTrackerText'),
+    questTrackerMeta: optionalById<HTMLElement>('questTrackerMeta'),
     autoDriftBtn: byId<HTMLButtonElement>('autoDriftBtn', HTMLButtonElement),
     muteBtn: byId<HTMLButtonElement>('muteBtn', HTMLButtonElement),
     muteTip: byId<HTMLElement>('muteTip'),

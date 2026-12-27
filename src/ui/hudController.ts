@@ -17,6 +17,7 @@ import {
   createJournalRevealPayload,
 } from './controllers/journalRevealController';
 import { PopoverController } from './controllers/popoverController';
+import { QuestTrackerController } from './controllers/questTrackerController';
 import { SettingsHelpController } from './controllers/settingsHelpController';
 import { TelemetryController } from './controllers/telemetryController';
 import { UnlockRitualController } from './controllers/unlockRitualController';
@@ -48,6 +49,7 @@ export class HudController {
   private readonly drawers: DrawerController;
   private readonly popovers: PopoverController;
   private readonly settingsHelp: SettingsHelpController;
+  private readonly questTracker: QuestTrackerController;
   private readonly wardrobe: WardrobeController;
   private readonly journal: JournalController;
   private readonly bottleLetter: BottleLetterController;
@@ -131,6 +133,8 @@ export class HudController {
         this.scheduleUnlockRitualPump();
         // A queued Journal fold-in reveal unfolds once the letter has fully tucked away.
         this.journalReveal.flushPending();
+        // Replay deferred tool callouts only if no queued reveal took over the screen.
+        this.settingsHelp.flushDeferredToolCallouts();
         this.triggerCompassClueStarBirthIfDue();
       },
     });
@@ -149,12 +153,22 @@ export class HudController {
       onSettled: () => {
         this.whisper.pulseJournalReceipt(true);
         this.scheduleUnlockRitualPump();
+        this.settingsHelp.flushDeferredToolCallouts();
       },
       isBlocked: () => this.bottleLetter.isOpen() || this.bottleLetter.isClosing(),
     });
     this.journal = new JournalController(this.runtime, () => this.markToolTried('journalCompass'));
     this.wardrobe = new WardrobeController(this.runtime);
-    this.settingsHelp = new SettingsHelpController(this.runtime);
+    this.settingsHelp = new SettingsHelpController(
+      this.runtime,
+      () =>
+        this.bottleLetter.isOpen() ||
+        this.bottleLetter.isClosing() ||
+        this.journalReveal.isOpen() ||
+        this.journalReveal.isClosing(),
+      () => this.questTracker?.refresh(),
+    );
+    this.questTracker = new QuestTrackerController(this.runtime);
     this.unlockRituals = new UnlockRitualController<UnlockRitualPayload>({
       isOverlayOpen: () => this.isOverlayOpen(),
       onReceiveInJournal: () => this.receiveUnlockInJournal(),
@@ -246,6 +260,7 @@ export class HudController {
       this.dom.worldInstrumentWhisper?.classList.add('hidden');
       this.dom.worldInstrumentWhisper?.setAttribute('aria-expanded', 'false');
     }
+    this.questTracker.refresh();
   }
 
   public syncSaveView(save: StillwaterSaveV1): void {
@@ -257,6 +272,7 @@ export class HudController {
     this.hudControls.renderChimeSelector(save, CHIME_TIMBRES);
     this.wardrobe.render(save);
     this.journal.syncWithSave(save);
+    this.questTracker.refresh();
   }
 
   /**
@@ -472,6 +488,7 @@ export class HudController {
     motorActive = false,
   ): void {
     this.telemetry.updateTelemetry(x, z, heading, speed, motorActive);
+    this.questTracker.updatePosition(x, z);
   }
 
   public dispose(): void {
@@ -481,6 +498,7 @@ export class HudController {
     this.journal.dispose();
     this.wardrobe.dispose();
     this.settingsHelp.dispose();
+    this.questTracker.dispose();
     this.whisper.dispose();
     this.telemetry.dispose();
     this.popovers.dispose();
