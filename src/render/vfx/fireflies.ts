@@ -58,6 +58,46 @@ const FIREFLY_RISE_SEC = 0.18;
 const FIREFLY_PEAK_CHARTREUSE = 0xe8f078;
 const FIREFLY_WARM_GOLD = 0xf4cf76;
 const FIREFLY_SUMI_CORE = 0x10161b;
+const BELL_NUDGE_SEC = 4.0;
+const GUIDED_CORRIDOR_MAX_DIST = 680;
+const GUIDED_CORRIDOR_MIN_ALONG = -160;
+const GUIDED_BELL_NEAR_BOAT = 640;
+const GUIDED_BELL_COUNT = 9;
+
+/** Selects world-space corridor indices biased toward the boat→target line (never bow-orbiting). */
+export function selectGuidedCorridorIndices(
+  points: readonly { x: number; z: number }[],
+  boatX: number,
+  boatZ: number,
+  targetX: number,
+  targetZ: number,
+  count: number,
+): ReadonlySet<number> | null {
+  const tdx = toroidalDeltaX(boatX, targetX);
+  const tdz = toroidalDeltaZ(boatZ, targetZ);
+  const tdist = Math.hypot(tdx, tdz);
+  if (tdist <= 60 || count <= 0) return null;
+
+  const dirX = tdx / tdist;
+  const dirZ = tdz / tdist;
+  const candidates: { idx: number; score: number }[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const fdx = toroidalDeltaX(boatX, p.x);
+    const fdz = toroidalDeltaZ(boatZ, p.z);
+    const d = Math.hypot(fdx, fdz);
+    if (d > GUIDED_CORRIDOR_MAX_DIST) continue;
+    const along = fdx * dirX + fdz * dirZ;
+    if (along < GUIDED_CORRIDOR_MIN_ALONG) continue;
+    const perp = Math.abs(-fdx * dirZ + fdz * dirX);
+    candidates.push({
+      idx: i,
+      score: perp * 1.15 + Math.abs(along - 160) * 0.45 + d * 0.25,
+    });
+  }
+  candidates.sort((a, b) => a.score - b.score);
+  return new Set(candidates.slice(0, count).map((c) => c.idx));
+}
 
 /** 34 autonomous world-space fireflies anchored to shrines, reeds, willows and banks. */
 export class FireflySystem {
@@ -180,11 +220,11 @@ export class FireflySystem {
   }
 
   /**
-   * Water Bell call-and-response: for ~3s, nearby fireflies brighten and drift
+   * Water Bell call-and-response: for ~4.0s, nearby fireflies brighten and drift
    * coherently toward the current guidance target before resuming idle wander.
    */
   public triggerBellNudge(boatX: number, boatZ: number): void {
-    this.bellNudgeTimer = 3.0;
+    this.bellNudgeTimer = BELL_NUDGE_SEC;
     this.bellNudgeX = boatX;
     this.bellNudgeZ = boatZ;
   }
@@ -357,38 +397,13 @@ export class FireflySystem {
     // Deplete/refill per-shrine firefly charge pools based on boat proximity & disturbance
     this.updateShrineFireflyPools(dt, boatX, boatZ, fireflyAnchors);
 
-    // Water Bell resonance window decay
+    // Water Bell resonance window decay (always ticks down, even while dormant at daylight)
     if (this.bellNudgeTimer > 0) {
       this.bellNudgeTimer = Math.max(0, this.bellNudgeTimer - dt);
     }
     const bellActive =
       this.bellNudgeTimer > 0 && guidanceTarget !== null && guidanceTarget !== undefined;
-
-    // Passive smart drift: 1–3 ordinary fireflies nearest the boat→target corridor
-    // gently bias their wander toward the prioritized objective (never orbiting the bow).
-    let guidedIdx: ReadonlySet<number> | null = null;
-    if (guidanceTarget) {
-      const tdx = toroidalDeltaX(boatX, guidanceTarget.x);
-      const tdz = toroidalDeltaZ(boatZ, guidanceTarget.z);
-      const tdist = Math.hypot(tdx, tdz);
-      if (tdist > 60) {
-        const dirX = tdx / tdist;
-        const dirZ = tdz / tdist;
-        const candidates: { idx: number; score: number }[] = [];
-        for (let i = 0; i < this.fireflies.length; i++) {
-          const ff = this.fireflies[i];
-          const fdx = toroidalDeltaX(boatX, ff.x);
-          const fdz = toroidalDeltaZ(boatZ, ff.z);
-          const d = Math.hypot(fdx, fdz);
-          if (d > 520) continue;
-          const along = fdx * dirX + fdz * dirZ;
-          if (along < -40) continue;
-          candidates.push({ idx: i, score: d - along * 0.5 });
-        }
-        candidates.sort((a, b) => a.score - b.score);
-        guidedIdx = new Set(candidates.slice(0, 3).map((c) => c.idx));
-      }
-    }
+    const bellFactor = bellActive ? clamp(this.bellNudgeTimer / BELL_NUDGE_SEC, 0, 1) : 0;
 
     // World-space autonomous fireflies: anchored to shrines, reeds, willows & banks (zero camera lock)
     const targetFireflyAlpha =
@@ -414,6 +429,24 @@ export class FireflySystem {
         Math.min(1, dt * 1.4),
       );
     }
+
+    // Legible corridor drift: 5–7 world-space fireflies passively bias along the
+    // boat→target corridor (8–10 during Water Bell resonance), never orbiting the bow.
+    const guidedCount = guidanceTarget
+      ? bellActive
+        ? GUIDED_BELL_COUNT
+        : clamp(Math.round(5 + guidanceTarget.passiveStrength * 2), 5, 7)
+      : 0;
+    const guidedIdx = guidanceTarget
+      ? selectGuidedCorridorIndices(
+          this.fireflies,
+          boatX,
+          boatZ,
+          guidanceTarget.x,
+          guidanceTarget.z,
+          guidedCount,
+        )
+      : null;
 
     this.reflectGfx.clear();
     this.bodyGfx.clear();
@@ -453,15 +486,28 @@ export class FireflySystem {
         ff.prev1.h = ff.h;
       }
 
-      // Natural bioluminescent flash curve: 0.18s chartreuse rise -> ~0.65s warm golden decay -> 1.5-4.5s dark rest
+      const isGuided = Boolean(guidedIdx?.has(idx) && guidanceTarget);
+      const nearBellBoat =
+        bellActive &&
+        Math.hypot(toroidalDeltaX(this.bellNudgeX, ff.x), toroidalDeltaZ(this.bellNudgeZ, ff.z)) <=
+          GUIDED_BELL_NEAR_BOAT;
+      const isBellGuided = isGuided && nearBellBoat;
+
+      // Natural bioluminescent flash curve: 0.18s chartreuse rise -> ~0.65s warm golden decay -> dark rest.
+      // Guided fireflies shorten their rest so 3–5 remain softly lit in a readable drifting stream.
       ff.flashAge += dt;
       let flashIntensity = 0;
       let flashWarmth = 0;
+      const effectiveRest = isBellGuided
+        ? 0.16
+        : isGuided && guidanceTarget
+          ? Math.min(ff.restDuration, lerp(0.85, 0.35, guidanceTarget.passiveStrength))
+          : ff.restDuration;
       if (ff.flashState === 'rest') {
-        if (ff.flashAge >= ff.restDuration) {
+        if (ff.flashAge >= effectiveRest) {
           ff.flashState = 'rise';
           ff.flashAge = 0;
-          ff.flashDuration = 0.57 + Math.random() * 0.16;
+          ff.flashDuration = isGuided ? 0.85 + Math.random() * 0.25 : 0.57 + Math.random() * 0.16;
         }
       } else if (ff.flashState === 'rise') {
         const p = clamp(ff.flashAge / FIREFLY_RISE_SEC, 0, 1);
@@ -482,9 +528,16 @@ export class FireflySystem {
           flashIntensity = 0;
         }
       }
+      if (isGuided && guidanceTarget) {
+        const floor = isBellGuided
+          ? 0.42 + 0.16 * bellFactor
+          : 0.22 + 0.16 * guidanceTarget.passiveStrength;
+        flashIntensity = Math.max(flashIntensity, floor);
+        flashWarmth = Math.max(flashWarmth, isBellGuided ? 0.72 : 0.52);
+      }
 
       // While a shrine's firefly charge is depleted, gently release its fireflies to nearby reeds/willows/banks
-      if (ff.anchorKind === 'shrine') {
+      if (ff.anchorKind === 'shrine' && !isGuided) {
         const charge = this.getShrineCharge(ff.anchorX, ff.anchorZ);
         if (charge < 0.22 && ff.flashState === 'rest' && Math.random() < dt * 0.45) {
           const picked = this.pickFireflyAnchor(camX, camZ, fireflyAnchors, idx, false);
@@ -494,21 +547,30 @@ export class FireflySystem {
         }
       }
 
-      // Independent wander steering
+      // Independent wander steering (gentler while gliding along the guidance corridor)
       ff.wanderTimer -= dt;
       if (ff.wanderTimer <= 0) {
         ff.wanderAngle += (Math.random() - 0.5) * 1.95;
         ff.wanderTimer = 0.75 + Math.random() * 1.75;
       }
       const weave = Math.sin(nowSec * 1.45 + ff.phase) * 0.45;
-      let ax = Math.cos(ff.wanderAngle + weave) * 18;
-      let az = Math.sin(ff.wanderAngle + weave) * 15;
+      const wanderScale = isBellGuided ? 0.22 : isGuided ? 0.45 : 1;
+      let ax = Math.cos(ff.wanderAngle + weave) * 18 * wanderScale;
+      let az = Math.sin(ff.wanderAngle + weave) * 15 * wanderScale;
 
-      // Ecological anchoring: softly orbit shrines or weave around reeds, willows & banks
+      // Ecological anchoring: softly orbit shrines or weave around reeds, willows & banks.
+      // Suppress anchor tether pull-back while guided so fireflies actually glide smoothly
+      // toward the target instead of rubber-banding back to their origin.
       const adx = toroidalDeltaX(ff.x, ff.anchorX);
       const adz = toroidalDeltaZ(ff.z, ff.anchorZ);
       const adist = Math.hypot(adx, adz);
-      if (ff.anchorKind === 'shrine') {
+      if (isGuided) {
+        if (adist > 220) {
+          ff.anchorX = ff.x;
+          ff.anchorZ = ff.z;
+          if (ff.anchorKind === 'shrine') ff.anchorKind = 'reed';
+        }
+      } else if (ff.anchorKind === 'shrine') {
         const orbitR = 52;
         if (adist > 1) {
           const nx = adx / adist;
@@ -528,12 +590,13 @@ export class FireflySystem {
         ff.anchorKind === 'shrine'
           ? 28 + Math.sin(nowSec * 1.05 + ff.phase) * 9
           : 18 + Math.sin(nowSec * 1.35 + ff.phase) * 7;
-      if (boatIsStill) {
+      if (boatIsStill && !isBellGuided) {
         const bdx = toroidalDeltaX(ff.x, boatX);
         const bdz = toroidalDeltaZ(ff.z, boatZ);
         const bdist = Math.hypot(bdx, bdz);
         if (bdist < 220 && bdist > 1) {
-          const proximity = (1 - bdist / 220) * stillnessFactor;
+          const curiosityMul = isGuided ? 0.2 : 1;
+          const proximity = (1 - bdist / 220) * stillnessFactor * curiosityMul;
           const bnx = bdx / bdist;
           const bnz = bdz / bdist;
           if (bdist > 48) {
@@ -550,23 +613,21 @@ export class FireflySystem {
         }
       }
 
-      // Smart sparse guidance: subtle drift toward the prioritized objective,
-      // amplified during the Water Bell call-and-response window near the boat.
-      if (guidedIdx?.has(idx) && guidanceTarget) {
+      // Smart legible guidance drift along the boat→target corridor,
+      // sharpened during the 4.0s Water Bell call-and-response window.
+      if (isGuided && guidanceTarget) {
         const gdx = toroidalDeltaX(ff.x, guidanceTarget.x);
         const gdz = toroidalDeltaZ(ff.z, guidanceTarget.z);
         const gdist = Math.hypot(gdx, gdz);
         if (gdist > 24) {
           const nX = gdx / gdist;
           const nZ = gdz / gdist;
-          const bdx = toroidalDeltaX(this.bellNudgeX, ff.x);
-          const bdz = toroidalDeltaZ(this.bellNudgeZ, ff.z);
-          const nearBoat = Math.hypot(bdx, bdz) <= 480;
-          const nudge = bellActive && nearBoat;
-          const accel = nudge ? 90 : 30 + 26 * guidanceTarget.passiveStrength;
+          const accel = isBellGuided
+            ? 115 + 30 * bellFactor
+            : 58 + 38 * guidanceTarget.passiveStrength;
           ax += nX * accel;
           az += nZ * accel;
-          if (nudge && ff.flashState === 'rest' && Math.random() < dt * 2.4) {
+          if (isBellGuided && ff.flashState === 'rest' && Math.random() < dt * 4.5) {
             ff.flashState = 'rise';
             ff.flashAge = 0;
           }
@@ -577,7 +638,7 @@ export class FireflySystem {
       ff.vz += az * dt;
       ff.vh += (prefH - ff.h) * 2.2 * dt;
 
-      const drag = Math.exp(-1.75 * dt);
+      const drag = Math.exp((isGuided ? -1.35 : -1.75) * dt);
       ff.vx *= drag;
       ff.vz *= drag;
       ff.vh *= Math.exp(-2.6 * dt);
@@ -612,12 +673,17 @@ export class FireflySystem {
       const peakColor = lerpHexColor(FIREFLY_PEAK_CHARTREUSE, fireflyHex, ff.hueVariant * 0.25);
       const glowColor = lerpHexColor(peakColor, FIREFLY_WARM_GOLD, flashWarmth);
 
-      // Soft radial halo Sprite on overLayer
-      const haloAlpha = flashIntensity * this.fireflyAmbientAlpha * 0.84;
+      // Soft radial halo Sprite on overLayer (gently warmed/boosted when drifting in guidance stream)
+      const guidedBoost = isBellGuided ? 1.32 : isGuided ? 1.16 : 1;
+      const haloAlpha = clamp(
+        flashIntensity * this.fireflyAmbientAlpha * 0.84 * guidedBoost,
+        0,
+        0.96,
+      );
       if (haloAlpha > 0.006) {
         ff.haloSprite.visible = true;
         ff.haloSprite.position.set(iso.x, py);
-        const sc = 0.24 + flashIntensity * 0.44;
+        const sc = (0.24 + flashIntensity * 0.44) * (isBellGuided ? 1.24 : isGuided ? 1.12 : 1);
         ff.haloSprite.scale.set(sc, sc);
         ff.haloSprite.tint = glowColor;
         ff.haloSprite.alpha = haloAlpha;
