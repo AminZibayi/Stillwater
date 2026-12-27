@@ -23,6 +23,8 @@ import type {
 import { handleSimEvent } from './worldCallbacks';
 import { isWellInsideChunk } from './worldQueries';
 
+const TUTORIAL_ROW_DISTANCE_M = 15;
+
 /**
  * Fixed-step gameplay simulation: boating physics, bottle collection beat,
  * biome/mooring/wish-lantern rules, scenario direction, mission stepping and stats.
@@ -30,6 +32,7 @@ import { isWellInsideChunk } from './worldQueries';
 export class SimulationSystem {
   private prevHeading: number;
   private prevHeronFlushed = false;
+  private tutorialRowed: boolean;
   private readonly passedBoardwalkSpans = new Set<number>();
   private readonly wishLanternScratch: Array<{
     id: string;
@@ -50,6 +53,14 @@ export class SimulationSystem {
     private readonly mission: MissionSystem,
   ) {
     this.prevHeading = sim.boat.heading;
+    const save = persistence.save;
+    this.tutorialRowed =
+      save.stats.totalDistanceM >= TUTORIAL_ROW_DISTANCE_M ||
+      save.tools.autoDrift ||
+      save.tools.waterBell ||
+      save.litSanctuaries.length > 0 ||
+      save.onboardingReleased ||
+      save.discoveredBiomes.length > 1;
   }
 
   /** Runs one deterministic `1/60 s` simulation step. */
@@ -378,6 +389,18 @@ export class SimulationSystem {
 
     const stepDistM = (speed * dt) / 10;
     save.stats.totalDistanceM += stepDistM;
+    if (
+      !this.tutorialRowed &&
+      (save.stats.totalDistanceM >= TUTORIAL_ROW_DISTANCE_M ||
+        save.tools.autoDrift ||
+        save.tools.waterBell ||
+        save.litSanctuaries.length > 0 ||
+        save.onboardingReleased)
+    ) {
+      this.tutorialRowed = true;
+      (hud as { setTutorialRowed?: (rowed: boolean) => void }).setTutorialRowed?.(true);
+      hud.dismissFirstHint();
+    }
     if (biome.id === 'silver_bend') {
       save.stats.silverBendDistanceM += stepDistM;
     }

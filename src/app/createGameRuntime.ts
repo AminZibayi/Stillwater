@@ -275,8 +275,12 @@ export async function createGameRuntime(): Promise<void> {
 
   const hud = new HudController({
     onToggleAutoDrift: () => {
+      if (!save.tools.autoDrift) return false;
       boat.autoDrift = !boat.autoDrift;
-      if (boat.autoDrift) inputSlice.setClickTarget(null);
+      if (boat.autoDrift) {
+        inputSlice.setClickTarget(null);
+        hud.markToolTried('autoDrift');
+      }
       return boat.autoDrift;
     },
     onToggleAudio: () => audio.toggle(),
@@ -444,6 +448,17 @@ export async function createGameRuntime(): Promise<void> {
   hud.setWeatherButton(servicesSlice.weather);
   hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
   hud.syncSaveView(save);
+  const initialTutorialRowed =
+    save.stats.totalDistanceM >= 15 ||
+    save.tools.autoDrift ||
+    save.tools.waterBell ||
+    save.litSanctuaries.length > 0 ||
+    save.onboardingReleased ||
+    save.discoveredBiomes.length > 1;
+  (hud as { setTutorialRowed?: (rowed: boolean) => void }).setTutorialRowed?.(initialTutorialRowed);
+  if (initialTutorialRowed) {
+    hud.dismissFirstHint();
+  }
   // Hold auto-drift & ambience until the player enters through the splash curtain
   boat.autoDrift = false;
   hud.setAutoDriftActive(false);
@@ -474,6 +489,7 @@ export async function createGameRuntime(): Promise<void> {
       setTime: (t: TimeOfDay) => mission.applyTimeOfDay(t, true),
       setWeather: (w: WeatherMode) => mission.applyWeather(w, true),
       unlockAllTools: () => {
+        save.tools.autoDrift = true;
         save.tools.waterBell = true;
         save.tools.wishLanterns = true;
         save.tools.journalCompass = true;
@@ -525,8 +541,9 @@ export async function createGameRuntime(): Promise<void> {
     if (!uiSlice.splashActive) return;
     uiSlice.setSplashActive(false);
     document.documentElement.dataset.stillwaterState = 'playing';
-    boat.autoDrift = true;
-    hud.setAutoDriftActive(true);
+    const shouldAutoDrift = save.tools.autoDrift;
+    boat.autoDrift = shouldAutoDrift;
+    hud.setAutoDriftActive(shouldAutoDrift);
     audioSystem.ensureUnlocked();
   };
   splashEnterHandler = enterFromSplash;

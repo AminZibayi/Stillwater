@@ -422,7 +422,7 @@ export class InputSystem {
   }
 
   private dismissOnboardingHints(): void {
-    this.ui.hud.dismissFirstHint();
+    // Keep the first-stroke HUD hint visible until SimulationSystem confirms >=150u manual rowing.
     this.render.vfx.dismissWaterHeadphoneCue();
   }
 }
