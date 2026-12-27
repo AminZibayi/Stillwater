@@ -89,4 +89,56 @@ describe('DaytimePetalsLayer', () => {
     runFrames(layer, gfx, 0, 40);
     expect(gfx.calls).toEqual([]);
   });
+
+  it('decays the Water Bell nudge window even while hidden at night', () => {
+    const layer = new DaytimePetalsLayer();
+    const gfx = createFakeGfx();
+    layer.triggerBellNudge(0, 0);
+    // 4.5s at midnight (> 4.0s bell nudge window)
+    runFrames(layer, gfx, 0, 135);
+    expect((layer as unknown as { bellNudgeTimer: number }).bellNudgeTimer).toBe(0);
+  });
+
+  it('drifts corridor petals and glints toward target and accelerates on bell nudge', () => {
+    const makeSeeded = () => {
+      const layer = new DaytimePetalsLayer();
+      const gfx = createFakeGfx();
+      runFrames(layer, gfx, 1, 5);
+      const particles = (
+        layer as unknown as {
+          particles: Array<{ x: number; z: number; vx: number; vz: number; kind: string }>;
+        }
+      ).particles;
+      expect(particles.length).toBe(24);
+      for (let i = 0; i < particles.length; i++) {
+        particles[i].vx = 0;
+        particles[i].vz = 0;
+        if (i < 10) {
+          particles[i].x = 40 + i * 45;
+          particles[i].z = (i % 2 === 0 ? 1 : -1) * 18;
+        } else {
+          particles[i].x = -450 - i * 10;
+          particles[i].z = 420;
+        }
+      }
+      return { layer, gfx, particles };
+    };
+
+    const passive = makeSeeded();
+    const startPassiveX = passive.particles.slice(0, 8).map((p) => p.x);
+    runFrames(passive.layer, passive.gfx, 1, 45);
+    const passiveMoved = passive.particles
+      .slice(0, 8)
+      .reduce((sum, p, i) => sum + (p.x - startPassiveX[i]), 0);
+    expect(passiveMoved / 8).toBeGreaterThan(20);
+
+    const bell = makeSeeded();
+    const startBellX = bell.particles.slice(0, 8).map((p) => p.x);
+    bell.layer.triggerBellNudge(0, 0);
+    runFrames(bell.layer, bell.gfx, 1, 45);
+    const bellMoved = bell.particles
+      .slice(0, 8)
+      .reduce((sum, p, i) => sum + (p.x - startBellX[i]), 0);
+    expect(bellMoved).toBeGreaterThan(passiveMoved * 1.4);
+  });
 });

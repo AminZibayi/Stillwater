@@ -3,7 +3,7 @@ import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import type { Graphics } from 'pixi.js';
 import { lerpHexColor } from './color';
-import type { SmartGuidanceTarget } from './fireflies';
+import { type SmartGuidanceTarget, selectGuidedCorridorIndices } from './fireflies';
 
 interface DaytimeGuideParticle {
   x: number;
@@ -17,13 +17,17 @@ interface DaytimeGuideParticle {
   glintPeriod: number;
 }
 
-const PETAL_COUNT = 10;
-const GLINT_COUNT = 6;
+const PETAL_COUNT = 15;
+const GLINT_COUNT = 9;
 const DAYTIME_PARTICLE_COUNT = PETAL_COUNT + GLINT_COUNT;
 const DAYTIME_RECYCLE_DIST = 940;
-const DAWN_PETAL_BLUSH = 0xf4c8c0;
-const JADE_PETAL_CREAM = 0xf2ebd4;
+const DAWN_PETAL_BLUSH = 0xf7cfc6;
+const JADE_PETAL_CREAM = 0xfaf2dc;
 const GLINT_GOLD = 0xfff3cf;
+const GLINT_GUIDED_GOLD = 0xffe9a6;
+const BELL_NUDGE_SEC = 4.0;
+const GUIDED_BELL_NEAR_BOAT = 640;
+const GUIDED_BELL_COUNT = 10;
 
 /**
  * Daytime counterpart to the smart sparse fireflies: lightweight wind-borne
@@ -56,9 +60,9 @@ export class DaytimePetalsLayer {
     }
   }
 
-  /** Water Bell call-and-response for the daytime layer (same 3.0s window as fireflies). */
+  /** Water Bell call-and-response for the daytime layer (same 4.0s window as fireflies). */
   public triggerBellNudge(boatX: number, boatZ: number): void {
-    this.bellNudgeTimer = 3.0;
+    this.bellNudgeTimer = BELL_NUDGE_SEC;
     this.bellNudgeX = boatX;
     this.bellNudgeZ = boatZ;
   }
@@ -103,31 +107,25 @@ export class DaytimePetalsLayer {
 
     const bellActive =
       this.bellNudgeTimer > 0 && guidanceTarget !== null && guidanceTarget !== undefined;
+    const bellFactor = bellActive ? clamp(this.bellNudgeTimer / BELL_NUDGE_SEC, 0, 1) : 0;
 
-    // Passive smart drift: 1–3 particles nearest the boat→target corridor bias gently
-    let guidedIdx: ReadonlySet<number> | null = null;
-    if (guidanceTarget) {
-      const tdx = toroidalDeltaX(boatX, guidanceTarget.x);
-      const tdz = toroidalDeltaZ(boatZ, guidanceTarget.z);
-      const tdist = Math.hypot(tdx, tdz);
-      if (tdist > 60) {
-        const dirX = tdx / tdist;
-        const dirZ = tdz / tdist;
-        const candidates: { idx: number; score: number }[] = [];
-        for (let i = 0; i < this.particles.length; i++) {
-          const p = this.particles[i];
-          const fdx = toroidalDeltaX(boatX, p.x);
-          const fdz = toroidalDeltaZ(boatZ, p.z);
-          const d = Math.hypot(fdx, fdz);
-          if (d > 520) continue;
-          const along = fdx * dirX + fdz * dirZ;
-          if (along < -40) continue;
-          candidates.push({ idx: i, score: d - along * 0.5 });
-        }
-        candidates.sort((a, b) => a.score - b.score);
-        guidedIdx = new Set(candidates.slice(0, 3).map((c) => c.idx));
-      }
-    }
+    // Legible daytime drift: 6–8 petals/glints along the boat→target corridor
+    // (10 during Water Bell resonance).
+    const guidedCount = guidanceTarget
+      ? bellActive
+        ? GUIDED_BELL_COUNT
+        : clamp(Math.round(6 + guidanceTarget.passiveStrength * 2), 6, 8)
+      : 0;
+    const guidedIdx = guidanceTarget
+      ? selectGuidedCorridorIndices(
+          this.particles,
+          boatX,
+          boatZ,
+          guidanceTarget.x,
+          guidanceTarget.z,
+          guidedCount,
+        )
+      : null;
 
     const cullHalfW = worldViewW * 0.72;
     const cullHalfH = (worldViewH / ISO_SQUASH) * 0.72;
@@ -142,22 +140,29 @@ export class DaytimePetalsLayer {
         continue;
       }
 
+      const isGuided = Boolean(guidedIdx?.has(idx) && guidanceTarget);
+      const nearBellBoat =
+        bellActive &&
+        Math.hypot(toroidalDeltaX(this.bellNudgeX, p.x), toroidalDeltaZ(this.bellNudgeZ, p.z)) <=
+          GUIDED_BELL_NEAR_BOAT;
+      const isBellGuided = isGuided && nearBellBoat;
+
       // Gentle wind-borne drift with sinusoidal yaw; petals ride lower & slower than glints
-      p.yaw += p.yawSpeed * dt;
+      const wanderMul = isBellGuided ? 0.12 : isGuided ? 0.35 : 1;
+      p.yaw += p.yawSpeed * dt * (isGuided ? 0.35 : 1);
       const weave = Math.sin(nowSec * 0.9 + p.phase) * 0.5;
-      const drift = p.kind === 'petal' ? 1 : 0.55;
+      const drift = (p.kind === 'petal' ? 1 : 0.65) * wanderMul;
       let ax = (Math.cos(p.yaw + weave) * 7 - p.vx * 0.4) * drift;
       let az = (Math.sin(p.yaw + weave) * 5 - p.vz * 0.4) * drift;
 
-      if (guidedIdx?.has(idx) && guidanceTarget) {
+      if (isGuided && guidanceTarget) {
         const gdx = toroidalDeltaX(p.x, guidanceTarget.x);
         const gdz = toroidalDeltaZ(p.z, guidanceTarget.z);
         const gdist = Math.hypot(gdx, gdz);
         if (gdist > 24) {
-          const bdx = toroidalDeltaX(this.bellNudgeX, p.x);
-          const bdz = toroidalDeltaZ(this.bellNudgeZ, p.z);
-          const nudge = bellActive && Math.hypot(bdx, bdz) <= 480;
-          const accel = nudge ? 46 : 16 + 14 * guidanceTarget.passiveStrength;
+          const accel = isBellGuided
+            ? 78 + 28 * bellFactor
+            : 38 + 26 * guidanceTarget.passiveStrength;
           ax += (gdx / gdist) * accel;
           az += (gdz / gdist) * accel;
         }
@@ -165,21 +170,29 @@ export class DaytimePetalsLayer {
 
       p.vx += ax * dt;
       p.vz += az * dt;
-      const drag = Math.exp(-0.9 * dt);
+      const drag = Math.exp((isGuided ? -0.72 : -0.9) * dt);
       p.vx *= drag;
       p.vz *= drag;
       p.x += p.vx * dt;
       p.z += p.vz * dt;
 
+      // Gently align guided petals & streaks with their drift velocity for a readable flow
+      const spd = Math.hypot(p.vx, p.vz);
+      if (isGuided && spd > 4) {
+        const targetYaw = Math.atan2(p.vz, p.vx);
+        const diff = Math.atan2(Math.sin(targetYaw - p.yaw), Math.cos(targetYaw - p.yaw));
+        p.yaw += diff * Math.min(1, dt * (isBellGuided ? 4.2 : 2.2));
+      }
+
       if (Math.abs(camDx) >= cullHalfW || Math.abs(camDz) >= cullHalfH) continue;
 
       const iso = worldToIso(p.x, p.z);
       if (p.kind === 'petal') {
-        // Tiny hand-inked watercolor petal: yaw-rotated four-point leaf
+        // Hand-inked watercolor petal: yaw-rotated four-point leaf sized for dawn/jade clarity
         const c = Math.cos(p.yaw);
         const s = Math.sin(p.yaw);
-        const rx = 5.6;
-        const ry = 2.5;
+        const rx = isBellGuided ? 8.4 : isGuided ? 7.8 : 7.0;
+        const ry = isBellGuided ? 3.8 : isGuided ? 3.5 : 3.2;
         const pts: [number, number][] = [
           [-rx, 0],
           [0, -ry],
@@ -190,24 +203,38 @@ export class DaytimePetalsLayer {
         for (let k = 1; k < 4; k++) {
           gfx.lineTo(iso.x + pts[k][0] * c, iso.y + (pts[k][0] * s + pts[k][1]) * ISO_SQUASH);
         }
-        gfx.closePath().fill({ color: petalHex, alpha: this.dayWeight * 0.68 });
-        // Hairline ink rim keeps the watercolor petal legible against dark jade water.
-        gfx.stroke({ width: 0.6, color: 0x5c4a3a, alpha: this.dayWeight * 0.35 });
+        const fillAlpha = this.dayWeight * (isBellGuided ? 0.9 : isGuided ? 0.84 : 0.74);
+        gfx.closePath().fill({ color: petalHex, alpha: fillAlpha });
+        // Hairline ink rim keeps the watercolor petal legible against dawn blush & jade water.
+        gfx.stroke({
+          width: 0.75,
+          color: 0x5c4a3a,
+          alpha: this.dayWeight * (isGuided ? 0.45 : 0.38),
+        });
       } else {
-        // Delicate sunlit surface glint: brief shimmering skim on the water plane
+        // Elongated sunlit surface glint/streak skimming smoothly on the water plane
         const shimmer = Math.sin((nowSec / p.glintPeriod) * Math.PI * 2 + p.phase);
-        const glow = clamp(shimmer, 0, 1) ** 2;
+        const baseGlow = clamp(shimmer, 0, 1) ** 2;
+        const glow = isBellGuided
+          ? Math.max(baseGlow, 0.58 + 0.22 * bellFactor)
+          : isGuided
+            ? Math.max(baseGlow, 0.34)
+            : baseGlow;
         if (glow > 0.06) {
-          const len = 7 + glow * 8;
+          const len = (isGuided ? 11 : 9) + glow * (isBellGuided ? 15 : 12);
           const c = Math.cos(p.yaw);
           const s = Math.sin(p.yaw);
           gfx
             .moveTo(iso.x - c * len, iso.y - s * len * ISO_SQUASH)
             .lineTo(iso.x + c * len, iso.y + s * len * ISO_SQUASH)
             .stroke({
-              width: 1.1 + glow * 0.7,
-              color: GLINT_GOLD,
-              alpha: glow * this.dayWeight * 0.58,
+              width: 1.3 + glow * (isGuided ? 1.0 : 0.8),
+              color: isGuided ? GLINT_GUIDED_GOLD : GLINT_GOLD,
+              alpha: clamp(
+                glow * this.dayWeight * (isBellGuided ? 0.82 : isGuided ? 0.74 : 0.64),
+                0,
+                0.9,
+              ),
               cap: 'round',
             });
         }

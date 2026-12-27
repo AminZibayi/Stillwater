@@ -176,8 +176,13 @@ export class SettingsHelpController implements UiController {
   private readonly toolCallouts = new Map<keyof UnlockedTools, HTMLElement>();
   private readonly calloutTimers = new Map<keyof UnlockedTools, number>();
   private readonly entranceTimers = new Map<keyof UnlockedTools, number>();
+  private readonly deferredToolCallouts = new Set<keyof UnlockedTools>();
 
-  constructor(private readonly runtime: HudRuntime) {
+  constructor(
+    private readonly runtime: HudRuntime,
+    private readonly isCalloutBlocked?: () => boolean,
+    private readonly onInputCopyChanged?: () => void,
+  ) {
     this.onPointerChange = (): void => {
       this.runtime.state.isTouchDevice = this.computeTouch();
       this.syncInputCopy();
@@ -211,6 +216,7 @@ export class SettingsHelpController implements UiController {
     this.syncMooringWhisperText();
     this.syncWorldInstrumentWhisperText();
     this.syncMuteTipText();
+    this.onInputCopyChanged?.();
   }
 
   public syncMuteTipText(): void {
@@ -299,11 +305,31 @@ export class SettingsHelpController implements UiController {
   /** Clears the untried halo immediately on a tool's first real invocation. */
   public markToolTried(toolKey: keyof UnlockedTools): void {
     this.runtime.state.untriedTools.delete(toolKey);
+    this.deferredToolCallouts.delete(toolKey);
     const spec = this.resolveToolCallout(toolKey);
     if (spec) {
       spec.buttonEl.classList.remove('tool-untried');
     }
     this.removeToolCallout(toolKey);
+  }
+
+  /**
+   * Replays arrival cues that were queued while a blocking modal (Bottle Letter or
+   * Journal Reveal) owned the screen. Stays queued if another blocker is still active.
+   */
+  public flushDeferredToolCallouts(): void {
+    if (this.deferredToolCallouts.size === 0 || this.isCalloutBlocked?.()) return;
+    const queued = Array.from(this.deferredToolCallouts);
+    this.deferredToolCallouts.clear();
+    for (const toolKey of queued) {
+      if (
+        !this.runtime.state.currentTools[toolKey] ||
+        !this.runtime.state.untriedTools.has(toolKey)
+      ) {
+        continue;
+      }
+      this.presentToolArrival(toolKey);
+    }
   }
 
   private resolveToolCallout(toolKey: keyof UnlockedTools): ToolCalloutSpec | null {
@@ -333,7 +359,18 @@ export class SettingsHelpController implements UiController {
   private announceToolUnlock(toolKey: keyof UnlockedTools): void {
     const spec = this.resolveToolCallout(toolKey);
     if (!spec) return;
-    spec.buttonEl.classList.add('tool-untried', 'tool-just-unlocked');
+    spec.buttonEl.classList.add('tool-untried');
+    if (this.isCalloutBlocked?.()) {
+      this.deferredToolCallouts.add(toolKey);
+      return;
+    }
+    this.presentToolArrival(toolKey);
+  }
+
+  private presentToolArrival(toolKey: keyof UnlockedTools): void {
+    const spec = this.resolveToolCallout(toolKey);
+    if (!spec) return;
+    spec.buttonEl.classList.add('tool-just-unlocked');
     const existingEntrance = this.entranceTimers.get(toolKey);
     if (existingEntrance !== undefined) window.clearTimeout(existingEntrance);
     this.entranceTimers.set(
@@ -392,6 +429,7 @@ export class SettingsHelpController implements UiController {
   }
 
   private clearToolCue(toolKey: keyof UnlockedTools): void {
+    this.deferredToolCallouts.delete(toolKey);
     const entrance = this.entranceTimers.get(toolKey);
     if (entrance !== undefined) {
       window.clearTimeout(entrance);
@@ -412,6 +450,7 @@ export class SettingsHelpController implements UiController {
   }
 
   public dispose(): void {
+    this.deferredToolCallouts.clear();
     for (const timer of this.calloutTimers.values()) window.clearTimeout(timer);
     this.calloutTimers.clear();
     for (const timer of this.entranceTimers.values()) window.clearTimeout(timer);

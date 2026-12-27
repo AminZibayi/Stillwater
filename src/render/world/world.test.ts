@@ -612,4 +612,123 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       expect(originCh.lantern.lightPool.alpha).toBeGreaterThan(0.15);
     }
   });
+
+  it('calms opening shrine visuals and renders offering basin & stillness calm ring signifiers', () => {
+    const findChunkWithAct = (act: string): { cx: number; cz: number } | null => {
+      for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+        for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+          if (getBiomeShrineAct(getBiomeAt(cx, cz).id) === act) return { cx, cz };
+        }
+      }
+      return null;
+    };
+
+    // 1. Opening shrine (0, 0) unlit never mixes pale-teal acoustic ring (0xaad8d8)
+    const world = new WorldView();
+    world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
+    const originCh = world.chunks.get('0,0');
+    expect(originCh).toBeDefined();
+    if (originCh) {
+      const strokeColors: number[] = [];
+      const origStroke = originCh.lantern.gfx.stroke.bind(originCh.lantern.gfx);
+      vi.spyOn(originCh.lantern.gfx, 'stroke').mockImplementation((style) => {
+        if (
+          style &&
+          typeof style === 'object' &&
+          'color' in style &&
+          typeof style.color === 'number'
+        ) {
+          strokeColors.push(style.color);
+        }
+        return origStroke(style);
+      });
+      world.updateAndRender(
+        createFrameInput(1.0, 0, 0, { weather: 'mist', timeOfDay: 'dusk' }, THEMES.dusk),
+        noopCallbacks,
+      );
+      expect(strokeColors).not.toContain(0xaad8d8);
+      expect(strokeColors).toContain(0xd9b87a);
+      vi.restoreAllMocks();
+    }
+
+    // 2. Offering shrine unlit draws stone basin strictly on gfx (not GlowFilter bulbGfx)
+    const offeringLoc = findChunkWithAct('offering');
+    expect(offeringLoc).not.toBeNull();
+    if (offeringLoc) {
+      const wx = (offeringLoc.cx + 0.5) * CHUNK_SIZE;
+      const wz = (offeringLoc.cz + 0.5) * CHUNK_SIZE;
+      world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
+      const offCh = world.chunks.get(`${offeringLoc.cx},${offeringLoc.cz}`);
+      expect(offCh?.lantern.shrineAct).toBe('offering');
+      if (offCh) {
+        const basinEllipses: number[] = [];
+        const origEllipse = offCh.lantern.gfx.ellipse.bind(offCh.lantern.gfx);
+        vi.spyOn(offCh.lantern.gfx, 'ellipse').mockImplementation((x, y, rx, ry) => {
+          if (Math.abs(x - 19.5) < 0.01) basinEllipses.push(rx);
+          return origEllipse(x, y, rx, ry);
+        });
+        world.updateAndRender(
+          createFrameInput(
+            1.0,
+            offCh.lantern.x,
+            offCh.lantern.z,
+            {
+              weather: 'mist',
+              timeOfDay: 'dusk',
+            },
+            THEMES.dusk,
+          ),
+          noopCallbacks,
+        );
+        expect(basinEllipses.length).toBeGreaterThanOrEqual(5);
+        vi.restoreAllMocks();
+      }
+    }
+
+    // 3. Stillness shrine unlit draws 3 calm concentric mirror rings that brighten as speed drops below 30
+    const stillLoc = findChunkWithAct('stillness');
+    expect(stillLoc).not.toBeNull();
+    if (stillLoc) {
+      const wx = (stillLoc.cx + 0.5) * CHUNK_SIZE;
+      const wz = (stillLoc.cz + 0.5) * CHUNK_SIZE;
+      world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
+      const stillCh = world.chunks.get(`${stillLoc.cx},${stillLoc.cz}`);
+      expect(stillCh?.lantern.shrineAct).toBe('stillness');
+      if (stillCh) {
+        const measureRingAlphas = (boatSpeed: number): number[] => {
+          const alphas: number[] = [];
+          const origStroke = stillCh.lantern.gfx.stroke.bind(stillCh.lantern.gfx);
+          const spy = vi.spyOn(stillCh.lantern.gfx, 'stroke').mockImplementation((style) => {
+            if (
+              style &&
+              typeof style === 'object' &&
+              'color' in style &&
+              (style.color === 0xd9ece8 || style.color === 0xc0dad6) &&
+              typeof style.alpha === 'number'
+            ) {
+              alphas.push(style.alpha);
+            }
+            return origStroke(style);
+          });
+          const frame = createFrameInput(
+            1.0,
+            stillCh.lantern.x,
+            stillCh.lantern.z,
+            { weather: 'mist', timeOfDay: 'dusk' },
+            THEMES.dusk,
+          );
+          frame.boat.vx = boatSpeed;
+          world.updateAndRender(frame, noopCallbacks);
+          spy.mockRestore();
+          return alphas;
+        };
+
+        const fastAlphas = measureRingAlphas(45);
+        const calmAlphas = measureRingAlphas(0);
+        expect(fastAlphas).toHaveLength(3);
+        expect(calmAlphas).toHaveLength(3);
+        expect(calmAlphas[1]).toBeGreaterThan(fastAlphas[1]);
+      }
+    }
+  });
 });

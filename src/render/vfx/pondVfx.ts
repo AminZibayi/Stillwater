@@ -63,6 +63,7 @@ export class PondVfx {
   private readonly lanternGlow: LanternGlowSystem;
   private readonly weather: WeatherSystem;
   private currentSilentGlideAlpha = 0;
+  private pendingBellMotes: { x: number; z: number } | null = null;
 
   constructor() {
     this.shimmerLayer.addChild(this.shimmerGfx);
@@ -242,6 +243,7 @@ export class PondVfx {
   public triggerGuidanceBellNudge(boatX: number, boatZ: number): void {
     this.fireflies.triggerBellNudge(boatX, boatZ);
     this.daytimePetals.triggerBellNudge(boatX, boatZ);
+    this.pendingBellMotes = { x: boatX, z: boatZ };
   }
 
   public spawnConvergenceWave(wx: number, wz: number): void {
@@ -276,6 +278,10 @@ export class PondVfx {
     this.weather.shiftOrigin(shiftX, shiftZ);
     this.fireflies.shiftOrigin(shiftX, shiftZ);
     this.daytimePetals.shiftOrigin(shiftX, shiftZ);
+    if (this.pendingBellMotes) {
+      this.pendingBellMotes.x += shiftX;
+      this.pendingBellMotes.z += shiftZ;
+    }
   }
 
   public updateAndRender(
@@ -391,6 +397,7 @@ export class PondVfx {
     );
 
     // 8.2 Daytime guidance: sparse wind-borne petals & sunlit surface glints (dawn/jade)
+    const daylightFactor = getDaylightFactor(timeOfDay);
     this.daytimePetals.updateAndRender(
       dt,
       nowSec,
@@ -400,10 +407,24 @@ export class PondVfx {
       camZ,
       worldViewW,
       worldViewH,
-      getDaylightFactor(timeOfDay),
+      daylightFactor,
       guidanceTarget,
       og,
     );
+
+    // 8.3 Optional delicate golden guiding motes triggered by Water Bell Space
+    if (this.pendingBellMotes) {
+      if (guidanceTarget) {
+        this.lanternGlow.spawnDirectionalBellMotes(
+          this.pendingBellMotes.x,
+          this.pendingBellMotes.z,
+          guidanceTarget.x,
+          guidanceTarget.z,
+        );
+      }
+      this.pendingBellMotes = null;
+    }
+    this.lanternGlow.updateBellMotes(dt, nowSec, daylightFactor);
 
     // 8.5 Stamp 10 convergence burst & screen-space journal mote ribbon
     this.lanternGlow.updateConvergenceMotes(dt, nowSec);

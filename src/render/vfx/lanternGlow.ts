@@ -1,8 +1,26 @@
+import { toroidalDeltaX, toroidalDeltaZ } from '@/content/biomes';
 import { ISO_SQUASH, worldToIso } from '@/content/palettes';
 import { clamp } from '@/core/math';
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import type { EddySystem } from './eddies';
 import type { RippleSystem, SoftWaterRingOptions } from './ripples';
+
+interface DirectionalBellMote {
+  sprite: Sprite;
+  startX: number;
+  startZ: number;
+  ctrlX: number;
+  ctrlZ: number;
+  targetX: number;
+  targetZ: number;
+  delay: number;
+  age: number;
+  duration: number;
+  baseScale: number;
+  swayAmp: number;
+  swayPhase: number;
+  peakHeight: number;
+}
 
 interface ConvergenceMote {
   sprite: Sprite;
@@ -61,17 +79,80 @@ interface LanternGlowDeps {
   eddies: EddySystem;
 }
 
-/** Luminous ritual ribbons, chime pulses, convergence bursts, journal motes and the water headphone cue. */
+/** Luminous ritual ribbons, chime pulses, convergence bursts, journal motes, bell motes and the water headphone cue. */
 export class LanternGlowSystem {
+  private readonly bellMotes: DirectionalBellMote[] = [];
   private readonly convergenceMotes: ConvergenceMote[] = [];
   private readonly screenMotes: ScreenJournalMote[] = [];
   private waterHeadphoneCue: WaterHeadphoneCue | null = null;
+  private bellMoteCooldown = 0;
 
   constructor(private readonly deps: LanternGlowDeps) {}
 
   public spawnChimePulse(wx: number, wz: number, colorHex: number): void {
     this.deps.ripples.spawnRipple(wx, wz, 160, 2.7, 1.7, 0.78, colorHex);
     this.deps.ripples.spawnRipple(wx, wz, 102, 2.1, 1.15, 0.55, colorHex);
+  }
+
+  /**
+   * Subtle non-spammy Water Bell response: releases 3 delicate golden radial motes
+   * (reusing `glowTex`) and 1 soft water ripple drifting partway from the boat along
+   * the current guidance bearing.
+   */
+  public spawnDirectionalBellMotes(fromX: number, fromZ: number, toX: number, toZ: number): void {
+    if (this.bellMoteCooldown > 0) return;
+    const dx = toroidalDeltaX(fromX, toX);
+    const dz = toroidalDeltaZ(fromZ, toZ);
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 70) return;
+
+    this.bellMoteCooldown = 1.2;
+    const dirX = dx / dist;
+    const dirZ = dz / dist;
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const travelDist = clamp(dist * 0.42, 130, 320);
+    const endX = fromX + dirX * travelDist;
+    const endZ = fromZ + dirZ * travelDist;
+
+    this.deps.ripples.spawnSoftWaterRing(fromX + dirX * 28, fromZ + dirZ * 28, {
+      startRadius: 10,
+      endRadius: 56,
+      duration: 2.0,
+      maxAlpha: 0.34,
+      color: 0xf4d88c,
+      width: 1.15,
+    });
+
+    const bowSign = Math.random() < 0.5 ? 1 : -1;
+    const tints = [0xfae29c, 0xf4cf76, 0xe8f078] as const;
+    for (let i = 0; i < 3; i++) {
+      const sprite = new Sprite(this.deps.glowTex);
+      sprite.anchor.set(0.5);
+      sprite.blendMode = 'screen';
+      sprite.tint = tints[i % tints.length];
+      sprite.alpha = 0;
+      this.deps.convergenceLayer.addChild(sprite);
+
+      const spread = (i - 1) * 14;
+      const bow = (18 + i * 9) * (i % 2 === 0 ? bowSign : -bowSign * 0.65);
+      this.bellMotes.push({
+        sprite,
+        startX: fromX + dirX * (16 + i * 10) + perpX * spread * 0.5,
+        startZ: fromZ + dirZ * (16 + i * 10) + perpZ * spread * 0.5,
+        ctrlX: fromX + dirX * travelDist * 0.52 + perpX * bow,
+        ctrlZ: fromZ + dirZ * travelDist * 0.52 + perpZ * bow,
+        targetX: endX + perpX * spread * 0.8,
+        targetZ: endZ + perpZ * spread * 0.6,
+        delay: i * 0.18,
+        age: 0,
+        duration: 2.4 + i * 0.25,
+        baseScale: i === 0 ? 0.56 : 0.44,
+        swayAmp: 7 + i * 3,
+        swayPhase: i * 1.4,
+        peakHeight: 22 - i * 3,
+      });
+    }
   }
 
   /**
@@ -434,6 +515,43 @@ export class LanternGlowSystem {
     cue.labelText.alpha = 0.78 * envelope * shimmer;
   }
 
+  public updateBellMotes(dt: number, nowSec: number, daylightFactor: number): void {
+    if (this.bellMoteCooldown > 0) {
+      this.bellMoteCooldown = Math.max(0, this.bellMoteCooldown - dt);
+    }
+    const peakAlpha = daylightFactor > 0.45 ? 0.58 : 0.84;
+    for (let i = this.bellMotes.length - 1; i >= 0; i--) {
+      const bm = this.bellMotes[i];
+      if (bm.delay > 0) {
+        bm.delay -= dt;
+        continue;
+      }
+      bm.age += dt;
+      const t = clamp(bm.age / bm.duration, 0, 1);
+      const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      const u = 1 - eased;
+      const sway = Math.sin(t * Math.PI * 2.2 + bm.swayPhase) * bm.swayAmp * Math.sin(t * Math.PI);
+      const wx = u * u * bm.startX + 2 * u * eased * bm.ctrlX + eased * eased * bm.targetX + sway;
+      const wz = u * u * bm.startZ + 2 * u * eased * bm.ctrlZ + eased * eased * bm.targetZ;
+      const height =
+        10 + Math.sin(t * Math.PI) * bm.peakHeight + Math.sin(nowSec * 3.0 + bm.swayPhase) * 3;
+      const fadeIn = clamp(t * 4.5, 0, 1);
+      const fadeOut = clamp((1 - t) * 2.8, 0, 1);
+      const twinkle = 0.8 + 0.2 * Math.sin(nowSec * 5.6 + bm.swayPhase);
+      const sc = bm.baseScale * (0.85 + Math.sin(t * Math.PI) * 0.3);
+      const iso = worldToIso(wx, wz);
+      bm.sprite.position.set(iso.x, iso.y - height);
+      bm.sprite.scale.set(sc, sc);
+      bm.sprite.alpha = Math.min(fadeIn, fadeOut) * twinkle * peakAlpha;
+
+      if (t >= 1) {
+        this.deps.convergenceLayer.removeChild(bm.sprite);
+        bm.sprite.destroy();
+        this.bellMotes.splice(i, 1);
+      }
+    }
+  }
+
   public updateConvergenceMotes(dt: number, nowSec: number): void {
     for (let i = this.convergenceMotes.length - 1; i >= 0; i--) {
       const cm = this.convergenceMotes[i];
@@ -501,6 +619,14 @@ export class LanternGlowSystem {
     if (this.waterHeadphoneCue) {
       this.waterHeadphoneCue.wx += shiftX;
       this.waterHeadphoneCue.wz += shiftZ;
+    }
+    for (const bm of this.bellMotes) {
+      bm.startX += shiftX;
+      bm.startZ += shiftZ;
+      bm.ctrlX += shiftX;
+      bm.ctrlZ += shiftZ;
+      bm.targetX += shiftX;
+      bm.targetZ += shiftZ;
     }
     for (const cm of this.convergenceMotes) {
       cm.x += shiftX;
