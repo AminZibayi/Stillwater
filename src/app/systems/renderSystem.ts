@@ -348,7 +348,7 @@ export class RenderSystem {
     const mag = input.steering.mag;
     const silentGlideAlpha = !boat.motorActive && mag < 0.08 && speed >= 6 && speed <= 48 ? 1 : 0;
 
-    // Update crescent wake, ripples, spiral eddies, droplets, screen-space rain, fireflies
+    // Update crescent wake, ripples, spiral eddies, droplets, screen-space rain, fireflies & scenario spotlights
     vfx.updateAndRender(
       dt,
       elapsed,
@@ -371,6 +371,11 @@ export class RenderSystem {
       services.targetTime,
       silentGlideAlpha,
       fireflyAnchors,
+      {
+        spotlight: scenarioDirector.getActiveSpotlight(),
+        phase: scenarioDirector.getPhase(),
+        phaseElapsed: scenarioDirector.getPhaseElapsed(),
+      },
     );
 
     // Smooth camera follow + continuous unwrapped delta tracking + smooth zoom (75%-200%)
