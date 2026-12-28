@@ -1,6 +1,5 @@
 import {
   type BiomeId,
-  type SignaturePropType,
   getBiomeShrineAct,
   getChunkSignaturePropWorldPos,
   hasFixedWeatherVane,
@@ -8,153 +7,45 @@ import {
 } from '@/content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH, worldToIso } from '@/content/palettes';
 import { clamp } from '@/core/math';
-import { DisposableBag } from '@/render/disposable';
 import { GraphicsContextRegistry } from '@/render/graphicsContextRegistry';
 import { type BottleVisualVariant, getBottleTexture } from '@/render/textures';
 import type { DriftBottlePlacement } from '@/sim/missions/missionController';
 import type { ColliderHandle, StaticColliderRegistry } from '@/sim/physics/staticColliders';
+import { BOATHOUSE_LAYOUT, type ChunkTopology } from '@/sim/world/chunkTopology';
 import {
-  BOATHOUSE_LAYOUT,
-  type ChunkTopology,
-  SIGNATURE_PROP_PHYSICS,
-} from '@/sim/world/chunkTopology';
+  type SpatialFootprint,
+  computeIslandExtents,
+  computeNeighborLandmarkFootprints,
+  evaluateShrineIslandRelation,
+  isPointClearOfFootprints,
+  nudgePointToOpenWater,
+  shouldMountShrineOnIsland,
+} from '@/sim/world/spatialRules';
 import type { WorldSim } from '@/sim/world/worldSim';
 import alea from 'alea';
 import { GlowFilter } from 'pixi-filters/glow';
-import { Container, type Filter, Graphics, Sprite, type Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
+import { createOriginBoathouse, createOutpostPier, createSignatureProp } from './chunkLandmarks';
+import { addEllipticalCollider, isoPtsToWorldHull } from './chunkPlacement';
 import { traceSmoothClosedLoop } from './geometryHelpers';
 import { drawProceduralBottle } from './proceduralArt';
 import type {
-  BiomeSignatureProp,
   Dragonfly,
   DriftBottleActor,
   DriftingLeaf,
   Island,
   LilyPad,
-  MooringPier,
   PondChunk,
   PondFish,
   ReedCluster,
 } from './worldTypes';
 
-/** Recursively detaches and destroys all Pixi filters attached to a container subtree. */
-function destroyFiltersRecursive(node: Container): void {
-  const filters = node.filters;
-  if (filters) {
-    // Detach before destroying so the renderer never keeps a destroyed filter texture bound
-    // to a shader (PixiJS v8 WebGPU BindGroup warning).
-    node.filters = null;
-    if (Array.isArray(filters)) {
-      for (const f of filters) {
-        if (typeof f?.destroy === 'function') {
-          f.destroy();
-        }
-      }
-    } else {
-      const single = filters as unknown as Filter;
-      if (typeof single.destroy === 'function') {
-        single.destroy();
-      }
-    }
-  }
-  for (const child of node.children) {
-    if (child instanceof Container) {
-      destroyFiltersRecursive(child);
-    }
-  }
-}
-
-/**
- * Releases all Pixi display objects, filters, and static collider handles owned by a streamed chunk
- * through a `DisposableBag` so disposal completes in LIFO order even if a child destroy throws.
- */
-export function unloadChunkView(
-  ch: PondChunk,
-  colliders: StaticColliderRegistry,
-  disposeDriftBottle: (db: DriftBottleActor) => void,
-): void {
-  const bag = new DisposableBag();
-  const handles: ColliderHandle[] = [];
-
-  bag.add({ destroy: () => ch.depthContainer.destroy({ children: true }) });
-  for (const isl of ch.islands) {
-    bag.add({ destroy: () => isl.container.destroy({ children: true }) });
-    if (isl.colliderHandle !== undefined) handles.push(isl.colliderHandle);
-  }
-  for (const pad of ch.pads) {
-    bag.add({ destroy: () => pad.container.destroy({ children: true }) });
-  }
-  for (const reed of ch.reeds) {
-    bag.add({ destroy: () => reed.container.destroy({ children: true }) });
-  }
-  for (const f of ch.fish) {
-    bag.add({ destroy: () => f.container.destroy({ children: true }) });
-  }
-  bag.add({
-    destroy: () => {
-      ch.lantern.container.destroy({ children: true });
-      ch.lantern.lightPool.destroy();
-    },
-  });
-  bag.add({ destroy: () => destroyFiltersRecursive(ch.lantern.container) });
-  if (ch.lantern.colliderHandle !== undefined) handles.push(ch.lantern.colliderHandle);
-
-  if (ch.signatureProp) {
-    const prop = ch.signatureProp;
-    bag.add({
-      destroy: () => {
-        prop.container.destroy({ children: true });
-        prop.surfaceGfx?.destroy();
-        prop.airContainer?.destroy({ children: true });
-        if (prop.extraContainers) {
-          for (const extra of prop.extraContainers) {
-            extra.container.destroy({ children: true });
-          }
-        }
-        prop.lightPool?.destroy();
-      },
-    });
-    bag.add({ destroy: () => destroyFiltersRecursive(prop.container) });
-    for (const col of prop.colliders) {
-      if (col.colliderHandle !== undefined) handles.push(col.colliderHandle);
-    }
-  }
-
-  if (ch.pier) {
-    const pier = ch.pier;
-    bag.add({
-      destroy: () => {
-        pier.container.destroy({ children: true });
-        pier.isletContainer?.destroy({ children: true });
-        pier.cabinContainer?.destroy({ children: true });
-        pier.slipGfx.destroy();
-        pier.lightPool.destroy();
-      },
-    });
-    bag.add({ destroy: () => destroyFiltersRecursive(pier.container) });
-    for (const col of pier.colliders) {
-      if (col.colliderHandle !== undefined) handles.push(col.colliderHandle);
-    }
-  }
-
-  if (ch.driftBottle) {
-    const bottle = ch.driftBottle;
-    bag.add({ destroy: () => disposeDriftBottle(bottle) });
-  }
-
-  try {
-    bag.disposeAll();
-  } finally {
-    for (const handle of handles) {
-      colliders.remove(handle);
-    }
-  }
-}
-
 interface ChunkViewDeps {
   depthGroup: Container;
+  terrainLayer: Container;
   entityLayer: Container;
   surfaceLayer: Container;
+  padLayer: Container;
   airLayer: Container;
   lightLayer: Container;
   glowPoolTex: Texture;
@@ -378,9 +269,115 @@ export class ChunkView {
     depthContainer.cacheAsTexture(true);
     this.deps.depthGroup.addChild(depthContainer);
 
-    // 2. Organic mossy islands (+ guaranteed scenic origin sanctuary at (340, -210))
+    // 2. Deterministic spatial reservation pass: fixed landmarks first, then terrain, then flora/fauna
+    const footprints: SpatialFootprint[] = computeNeighborLandmarkFootprints(cx, cz);
+    const lanX = lanPos.x;
+    const lanZ = lanPos.z;
+    const lanR = 11;
+    const lanRx = 12;
+    const lanRz = 9.5;
+    const sigPos = getChunkSignaturePropWorldPos(cx, cz);
+
+    // 2a. Reserve Origin Boathouse & Old Pier at (0,0)
+    if (isOrigin) {
+      for (const col of BOATHOUSE_LAYOUT.colliders) {
+        footprints.push({ x: col.x, z: col.z, rx: col.r, rz: col.r, kind: 'pier', solid: true });
+      }
+      footprints.push({
+        x: BOATHOUSE_LAYOUT.slipX,
+        z: BOATHOUSE_LAYOUT.slipZ,
+        rx: BOATHOUSE_LAYOUT.slipRadius,
+        rz: BOATHOUSE_LAYOUT.slipRadius,
+        kind: 'slip',
+        solid: false,
+      });
+    }
+
+    // 2b. Biome signature landmark prop (reserved before islands, pads, reeds, and fish)
+    const signatureProp = createSignatureProp(
+      this.deps,
+      biome.signatureProp,
+      ox,
+      oz,
+      rng,
+      colliders,
+      sigPos,
+      canonicalCx,
+      canonicalCz,
+    );
+    if (signatureProp) {
+      if (
+        signatureProp.type === 'giant_lotus_altar' &&
+        this.deps.sim.bloomedLotusIds.has(canonKey)
+      ) {
+        signatureProp.lotusAwakenedCount = 5;
+      }
+      for (const col of signatureProp.colliders) {
+        footprints.push({
+          x: col.x,
+          z: col.z,
+          rx: col.r,
+          rz: col.r,
+          kind: 'solid_prop',
+          solid: true,
+        });
+      }
+      if (signatureProp.type === 'giant_lotus_altar') {
+        footprints.push({
+          x: signatureProp.x,
+          z: signatureProp.z,
+          rx: 58,
+          rz: 58,
+          kind: 'soft_prop',
+          solid: false,
+        });
+      } else if (signatureProp.colliders.length === 0) {
+        footprints.push({
+          x: signatureProp.x,
+          z: signatureProp.z,
+          rx: 30,
+          rz: 30,
+          kind: 'soft_prop',
+          solid: false,
+        });
+      }
+    }
+
+    // 2c. Origin Boathouse or Outpost Mooring Pier (reserved before random islands & flora)
+    const pier = isOrigin
+      ? createOriginBoathouse(this.deps, colliders, this.deps.sim.boathouseRestored)
+      : hasPier
+        ? createOutpostPier(
+            this.deps,
+            canonKey,
+            biome.id,
+            cx,
+            cz,
+            lanX,
+            lanZ,
+            signatureProp,
+            colliders,
+            hasPierSundial(canonicalCx, canonicalCz),
+          )
+        : undefined;
+    if (pier && pier.kind === 'outpost') {
+      for (const col of pier.colliders) {
+        footprints.push({ x: col.x, z: col.z, rx: col.r, rz: col.r, kind: 'pier', solid: true });
+      }
+      footprints.push({
+        x: pier.slipX,
+        z: pier.slipZ,
+        rx: pier.slipRadius,
+        rz: pier.slipRadius,
+        kind: 'slip',
+        solid: false,
+      });
+    }
+
+    // 3. Organic mossy islands on `terrainLayer` (above fish & lotus pads, strictly below shrines)
     const islands: Island[] = [];
-    const makeIsland = (x: number, z: number, r: number): void => {
+    const makeIsland = (x: number, z: number, r: number, excludeCenterR = 0): void => {
+      const extents = computeIslandExtents(biome.id, r);
       const pts: { x: number; y: number }[] = [];
       const xStretch = biome.id === 'whispering_reeds' ? 1.42 : 1;
       const zStretch = biome.id === 'whispering_reeds' ? 0.68 : 1;
@@ -393,38 +390,85 @@ export class ChunkView {
           y: Math.sin(a) * r * ISO_SQUASH * zStretch * wob,
         });
       }
-      const rocks = Array.from({ length: 2 + Math.floor(rng() * 2) }, () => ({
-        dx: (rng() - 0.5) * r * 0.85,
-        dy: (rng() - 0.5) * r * ISO_SQUASH * 0.65,
-        rx: 5 + rng() * 6,
-        ry: 3.2 + rng() * 4,
-      }));
-      const tufts = Array.from({ length: 3 + Math.floor(rng() * 3) }, () => ({
-        dx: (rng() - 0.5) * r * 0.98,
-        dy: (rng() - 0.5) * r * ISO_SQUASH * 0.7,
-        h: 11 + rng() * 12,
-        phase: rng() * Math.PI * 2,
-      }));
+      const rocks: { dx: number; dy: number; rx: number; ry: number }[] = [];
+      const rockCount = 2 + Math.floor(rng() * 2);
+      for (let i = 0; i < rockCount; i++) {
+        const dx = (rng() - 0.5) * r * 0.85;
+        const dy = (rng() - 0.5) * r * ISO_SQUASH * 0.65;
+        if (excludeCenterR > 0 && Math.hypot(dx, dy / ISO_SQUASH) < excludeCenterR) continue;
+        rocks.push({ dx, dy, rx: 5 + rng() * 6, ry: 3.2 + rng() * 4 });
+      }
+      const tufts: { dx: number; dy: number; h: number; phase: number }[] = [];
+      const tuftCount = 3 + Math.floor(rng() * 3);
+      for (let i = 0; i < tuftCount; i++) {
+        const dx = (rng() - 0.5) * r * 0.98;
+        const dy = (rng() - 0.5) * r * ISO_SQUASH * 0.7;
+        if (excludeCenterR > 0 && Math.hypot(dx, dy / ISO_SQUASH) < excludeCenterR) continue;
+        tufts.push({ dx, dy, h: 11 + rng() * 12, phase: rng() * Math.PI * 2 });
+      }
 
-      const colliderHandle = colliders.addBall(x, z, r * 0.94);
+      const colliderHandle = colliders.addConvexHull(x, z, isoPtsToWorldHull(pts, 0.96), r * 0.9);
 
       const container = new Container();
       const gfx = new Graphics();
       container.addChild(gfx);
       container.zIndex = Math.round(z);
-      this.deps.entityLayer.addChild(container);
-      islands.push({ x, z, r, pts, rocks, tufts, colliderHandle, container, gfx });
+      this.deps.terrainLayer.addChild(container);
+      islands.push({
+        x,
+        z,
+        r,
+        rx: extents.rx,
+        rz: extents.rz,
+        steerRx: r * xStretch,
+        steerRz: r * zStretch,
+        maxVisualR: extents.maxVisualR,
+        pts,
+        rocks,
+        tufts,
+        colliderHandle,
+        container,
+        gfx,
+      });
+      footprints.push({
+        x,
+        z,
+        rx: extents.rx,
+        rz: extents.rz,
+        kind: 'island',
+        solid: true,
+      });
     };
 
-    if (cx === 0 && cz === 0) {
-      makeIsland(340, -210, 58);
+    // 3a. Shrine mounting decision: either centered on a safe interior island plateau OR water-anchored
+    let mountedOnIsland = false;
+    if (shouldMountShrineOnIsland(canonicalCx, canonicalCz, biome.id)) {
+      const mountR = isOrigin
+        ? 58
+        : biome.id === 'whispering_reeds'
+          ? 62 + rng() * 6
+          : 54 + rng() * 8;
+      const mountExtents = computeIslandExtents(biome.id, mountR);
+      const canMount =
+        isOrigin ||
+        (Math.hypot(lanX, lanZ) >= 240 &&
+          isPointClearOfFootprints(lanX, lanZ, mountExtents.maxVisualR + 36, footprints));
+      if (canMount) {
+        makeIsland(lanX, lanZ, mountR, 26);
+        mountedOnIsland = true;
+      }
     }
-    const sigPos = getChunkSignaturePropWorldPos(cx, cz);
+    if (!mountedOnIsland) {
+      footprints.push({ x: lanX, z: lanZ, rx: lanR, rz: lanR, kind: 'shrine', solid: true });
+    }
+
+    // 3b. Additional biome-weighted scenic islands — strictly clear of shrines, piers, props & seams
     const islandCount = Math.max(1, Math.round(2 * weights.islands));
     for (let i = 0; i < islandCount; i++) {
       const x = ox + 150 + rng() * (CHUNK_SIZE - 300);
       const z = oz + 150 + rng() * (CHUNK_SIZE - 300);
       const r = 40 + rng() * 26;
+      const candExtents = computeIslandExtents(biome.id, r);
       if (Math.hypot(x, z) < 240) continue;
       if (
         cx === 0 &&
@@ -434,12 +478,78 @@ export class ChunkView {
         continue;
       }
       if (cx === 0 && cz === 0 && Math.hypot(x - 340, z + 210) < 180) continue;
-      if (Math.hypot(x - sigPos.x, z - sigPos.z) < r + 100) continue;
-      if (islands.some((isl) => Math.hypot(x - isl.x, z - isl.z) < isl.r + 125)) continue;
+      // Never allow an island edge or body to collide with the chunk's Stone Lantern Shrine
+      if (
+        evaluateShrineIslandRelation(lanX, lanZ, lanR, {
+          x,
+          z,
+          r,
+          rx: candExtents.rx,
+          rz: candExtents.rz,
+          safePlateauRx: candExtents.safePlateauRx,
+          safePlateauRz: candExtents.safePlateauRz,
+        }) !== 'clear'
+      ) {
+        continue;
+      }
+      if (Math.hypot(x - sigPos.x, z - sigPos.z) < candExtents.maxVisualR + 100) continue;
+      if (
+        !isPointClearOfFootprints(
+          x,
+          z,
+          candExtents.maxVisualR + 48,
+          footprints,
+          (fp) => fp.kind !== 'island',
+        )
+      ) {
+        continue;
+      }
+      if (
+        islands.some(
+          (isl) => Math.hypot(x - isl.x, z - isl.z) < isl.maxVisualR + candExtents.maxVisualR + 55,
+        )
+      ) {
+        continue;
+      }
       makeIsland(x, z, r);
     }
 
-    // 3. Biome-weighted notched lily pad clusters
+    // 4. Multi-tier stone tōrō lantern sanctuary (`entityLayer` — always renders above `terrainLayer`)
+    const glow = new GlowFilter({ distance: 14, outerStrength: 0, color: 0xf2c27c });
+    const lanContainer = new Container();
+    const lanGfx = new Graphics();
+    const lanBulbGfx = new Graphics();
+    const lanFrameGfx = new Graphics();
+    // Apply glow filter strictly to the lantern bulb — stone/metal frame stays crisp & unlit
+    lanBulbGfx.filters = [glow];
+    lanContainer.addChild(lanGfx);
+    lanContainer.addChild(lanBulbGfx);
+    lanContainer.addChild(lanFrameGfx);
+
+    const hasWeatherVane = hasFixedWeatherVane(canonicalCx, canonicalCz);
+    let weatherVaneGfx: Graphics | undefined;
+    if (hasWeatherVane) {
+      weatherVaneGfx = new Graphics();
+      weatherVaneGfx.position.set(28, -4);
+      weatherVaneGfx.visible = false;
+      lanContainer.addChild(weatherVaneGfx);
+    }
+
+    lanContainer.zIndex = Math.round(lanZ + 8);
+    this.deps.entityLayer.addChild(lanContainer);
+
+    const lanColliderHandle: ColliderHandle | undefined = mountedOnIsland
+      ? undefined
+      : addEllipticalCollider(colliders, lanX, lanZ, lanRx, lanRz);
+
+    const lightPool = new Sprite(this.deps.glowPoolTex);
+    lightPool.anchor.set(0.5);
+    lightPool.blendMode = 'add';
+    lightPool.scale.set(2.2, 1.45);
+    lightPool.alpha = 0;
+    this.deps.lightLayer.addChild(lightPool);
+
+    // 5. Biome-weighted notched lily pad & lotus clusters (`surfaceLayer`: above fish, below terrain/boat)
     const pads: LilyPad[] = [];
     const padClusterCount = Math.max(1, Math.round(4 * weights.lilyPads));
     const frogChance = clamp(0.42 * weights.frogs, 0.05, 0.85);
@@ -450,7 +560,8 @@ export class ChunkView {
       for (let i = 0; i < n; i++) {
         const px = cxp + (rng() - 0.5) * 68;
         const pz = czp + (rng() - 0.5) * 56;
-        if (islands.some((isl) => Math.hypot(px - isl.x, pz - isl.z) < isl.r + 28)) continue;
+        const padR = 14 + rng() * 8;
+        if (!isPointClearOfFootprints(px, pz, padR + 18, footprints)) continue;
         if (
           cx === 0 &&
           cz === 0 &&
@@ -460,11 +571,16 @@ export class ChunkView {
           continue;
         }
 
+        const wantsLotus = rng() < weights.lotusChance;
+        const hasLotus =
+          wantsLotus &&
+          !pads.some((other) => other.hasLotus && Math.hypot(px - other.x, pz - other.z) < 18);
+
         const container = new Container();
         const gfx = new Graphics();
         container.addChild(gfx);
         container.zIndex = Math.round(pz);
-        this.deps.entityLayer.addChild(container);
+        this.deps.padLayer.addChild(container);
 
         const hasFrog = i === 1 && rng() < frogChance;
         pads.push({
@@ -474,9 +590,9 @@ export class ChunkView {
           oz: 0,
           vx: 0,
           vz: 0,
-          r: 14 + rng() * 8,
+          r: padR,
           notchAngle: rng() * Math.PI * 2,
-          hasLotus: rng() < weights.lotusChance,
+          hasLotus,
           frog: hasFrog
             ? {
                 present: true,
@@ -505,7 +621,7 @@ export class ChunkView {
       }
     }
 
-    // 4. Biome-weighted swaying cattail reed clusters
+    // 6. Biome-weighted swaying cattail reed clusters (`entityLayer`, clear of all solids & slips)
     const reeds: ReedCluster[] = [];
     const reedCount = Math.round(5 * weights.reeds);
     for (let r = 0; r < reedCount; r++) {
@@ -519,7 +635,7 @@ export class ChunkView {
       ) {
         continue;
       }
-      if (islands.some((isl) => Math.hypot(rx - isl.x, rz - isl.z) < isl.r + 18)) continue;
+      if (!isPointClearOfFootprints(rx, rz, 20, footprints)) continue;
       const count = 3 + Math.floor(rng() * 3);
       const stalks = Array.from({ length: count }, (_, idx) => ({
         dx: (idx - count * 0.5) * 4.8 + (rng() - 0.5) * 2.2,
@@ -535,53 +651,21 @@ export class ChunkView {
       reeds.push({ x: rx, z: rz, bend: 0, bendVel: 0, stalks, rustleCooldown: 0, container, gfx });
     }
 
-    // 5. Multi-tier stone tōrō lantern sanctuary with smooth continuous radial glow pool
-    const lanX = lanPos.x;
-    const lanZ = lanPos.z;
-    const glow = new GlowFilter({ distance: 14, outerStrength: 0, color: 0xf2c27c });
-    const lanContainer = new Container();
-    const lanGfx = new Graphics();
-    const lanBulbGfx = new Graphics();
-    const lanFrameGfx = new Graphics();
-    // Apply glow filter strictly to the lantern bulb — stone/metal frame stays crisp & unlit
-    lanBulbGfx.filters = [glow];
-    lanContainer.addChild(lanGfx);
-    lanContainer.addChild(lanBulbGfx);
-    lanContainer.addChild(lanFrameGfx);
-
-    const hasWeatherVane = hasFixedWeatherVane(canonicalCx, canonicalCz);
-    let weatherVaneGfx: Graphics | undefined;
-    if (hasWeatherVane) {
-      weatherVaneGfx = new Graphics();
-      weatherVaneGfx.position.set(28, -4);
-      weatherVaneGfx.visible = false;
-      lanContainer.addChild(weatherVaneGfx);
-    }
-
-    lanContainer.zIndex = Math.round(lanZ + 8);
-    this.deps.entityLayer.addChild(lanContainer);
-
-    const lanR = 16;
-    let lanColliderHandle: ColliderHandle | undefined;
-    const insideIsland = islands.some(
-      (isl) => Math.hypot(lanX - isl.x, lanZ - isl.z) < isl.r * 0.8,
-    );
-    if (!insideIsland) {
-      lanColliderHandle = colliders.addBall(lanX, lanZ, lanR);
-    }
-
-    const lightPool = new Sprite(this.deps.glowPoolTex);
-    lightPool.anchor.set(0.5);
-    lightPool.blendMode = 'add';
-    lightPool.scale.set(2.2, 1.45);
-    lightPool.alpha = 0;
-    this.deps.lightLayer.addChild(lightPool);
-
-    // 6. Biome-weighted silhouetted pond fish
+    // 7. Biome-weighted silhouetted pond fish (strictly spawned in open water outside solids)
     const fishCount = Math.max(2, Math.round(6 * weights.fish));
+    const isSolidFootprint = (fp: SpatialFootprint): boolean => fp.solid;
     const fish: PondFish[] = Array.from({ length: fishCount }, () => {
-      const fx = ox + 100 + rng() * (CHUNK_SIZE - 200);
-      const fz = oz + 100 + rng() * (CHUNK_SIZE - 200);
+      let fx = ox + 100 + rng() * (CHUNK_SIZE - 200);
+      let fz = oz + 100 + rng() * (CHUNK_SIZE - 200);
+      for (let attempt = 0; attempt < 12; attempt++) {
+        if (isPointClearOfFootprints(fx, fz, 22, footprints, isSolidFootprint)) break;
+        fx = ox + 100 + rng() * (CHUNK_SIZE - 200);
+        fz = oz + 100 + rng() * (CHUNK_SIZE - 200);
+      }
+      const openWater = nudgePointToOpenWater(fx, fz, 22, footprints);
+      fx = openWater.x;
+      fz = openWater.z;
+
       const a = rng() * Math.PI * 2;
       const fc = new Container();
       const fg = new Graphics();
@@ -607,19 +691,24 @@ export class ChunkView {
       };
     });
 
-    // 7. Biome-weighted drifting leaves
+    // 8. Biome-weighted drifting leaves (nudged clear of solid terrain at spawn)
     const leafCount = Math.max(2, Math.round(4 * weights.leaves));
-    const leaves: DriftingLeaf[] = Array.from({ length: leafCount }, () => ({
-      x: ox + rng() * CHUNK_SIZE,
-      z: oz + rng() * CHUNK_SIZE,
-      vx: 2.8 + rng() * 3.5,
-      vz: (rng() - 0.5) * 2.5,
-      rot: rng() * Math.PI * 2,
-      rotSpeed: (rng() - 0.5) * 0.5,
-      size: 2.8 + rng() * 1.8,
-    }));
+    const leaves: DriftingLeaf[] = Array.from({ length: leafCount }, () => {
+      const rawX = ox + rng() * CHUNK_SIZE;
+      const rawZ = oz + rng() * CHUNK_SIZE;
+      const open = nudgePointToOpenWater(rawX, rawZ, 10, footprints);
+      return {
+        x: open.x,
+        z: open.z,
+        vx: 2.8 + rng() * 3.5,
+        vz: (rng() - 0.5) * 2.5,
+        rot: rng() * Math.PI * 2,
+        rotSpeed: (rng() - 0.5) * 0.5,
+        size: 2.8 + rng() * 1.8,
+      };
+    });
 
-    // 8. Chunk-resident calm dragonflies (never perched on a pad occupied by a frog!)
+    // 9. Chunk-resident calm dragonflies (never perched on a pad occupied by a frog!)
     const lotusIndices = pads
       .map((p, idx) => (p.hasLotus && !p.frog?.present ? idx : -1))
       .filter((idx) => idx >= 0);
@@ -660,49 +749,7 @@ export class ChunkView {
       };
     });
 
-    // 9. Biome signature landmark prop (with static collider & navigation parity)
-    const signatureProp = this.createSignatureProp(
-      biome.signatureProp,
-      ox,
-      oz,
-      isOrigin,
-      lanX,
-      lanZ,
-      islands,
-      rng,
-      colliders,
-      sigPos,
-      canonicalCx,
-      canonicalCz,
-    );
-    if (
-      signatureProp &&
-      signatureProp.type === 'giant_lotus_altar' &&
-      this.deps.sim.bloomedLotusIds.has(canonKey)
-    ) {
-      signatureProp.lotusAwakenedCount = 5;
-    }
-
-    // 10. Origin Boathouse & Old Pier at (0,0) or deterministic Outpost Mooring Pier
-    const pier = isOrigin
-      ? this.createOriginBoathouse(colliders)
-      : hasPier
-        ? this.createOutpostPier(
-            canonKey,
-            biome.id,
-            ox,
-            oz,
-            lanX,
-            lanZ,
-            islands,
-            signatureProp,
-            rng,
-            colliders,
-            hasPierSundial(canonicalCx, canonicalCz),
-          )
-        : undefined;
-
-    // 11. Drift-Bottle Story Relic (Finale Bottle #10 `bottle_02_bells` is gated behind finaleBottleUnlocked)
+    // 10. Drift-Bottle Story Relic (validated to open water outside all solid footprints)
     let driftBottle: DriftBottleActor | undefined;
     const bottlePlan = this.deps.bottlePlanByChunk.get(canonKey);
     if (
@@ -710,10 +757,11 @@ export class ChunkView {
       this.deps.sim.finaleBottleUnlocked &&
       !this.deps.sim.collectedBottles.has('bottle_02_bells')
     ) {
+      const open = nudgePointToOpenWater(ox - 110, oz - 120, 18, footprints);
       driftBottle = this.createDriftBottleActor(
         'bottle_02_bells',
-        ox - 110,
-        oz - 120,
+        open.x,
+        open.z,
         rng() * Math.PI * 2,
         biome.id,
       );
@@ -722,12 +770,13 @@ export class ChunkView {
       bottlePlan.bottleId !== 'bottle_02_bells' &&
       !this.deps.sim.collectedBottles.has(bottlePlan.bottleId)
     ) {
-      const bx = ox + (bottlePlan.x - canonicalCx * CHUNK_SIZE);
-      const bz = oz + (bottlePlan.z - canonicalCz * CHUNK_SIZE);
+      const rawBx = ox + (bottlePlan.x - canonicalCx * CHUNK_SIZE);
+      const rawBz = oz + (bottlePlan.z - canonicalCz * CHUNK_SIZE);
+      const open = nudgePointToOpenWater(rawBx, rawBz, 18, footprints);
       driftBottle = this.createDriftBottleActor(
         bottlePlan.bottleId,
-        bx,
-        bz,
+        open.x,
+        open.z,
         rng() * Math.PI * 2,
         biome.id,
       );
@@ -751,12 +800,15 @@ export class ChunkView {
         x: lanX,
         z: lanZ,
         r: lanR,
+        rx: lanRx,
+        rz: lanRz,
         lit: this.deps.sim.litSanctuaries.has(lanId),
         glowBoost: isOrigin ? 0.5 : 0,
         pitchIdx,
         shrineAct: getBiomeShrineAct(biome.id),
         stillnessT: 0,
         hasWeatherVane,
+        mountedOnIsland,
         colliderHandle: lanColliderHandle,
         container: lanContainer,
         gfx: lanGfx,
@@ -772,328 +824,6 @@ export class ChunkView {
       fish,
       leaves,
       dragonflies,
-    };
-  }
-
-  private createOriginBoathouse(colliders: StaticColliderRegistry): MooringPier {
-    const rng = alea('origin-boathouse-islet-v1');
-    const r = 58;
-    const isletPts: { x: number; y: number }[] = [];
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2;
-      const wob = 0.86 + rng() * 0.24;
-      isletPts.push({ x: Math.cos(a) * r * wob, y: Math.sin(a) * r * ISO_SQUASH * wob });
-    }
-    const isletRocks = [
-      { dx: -24, dy: -6, rx: 7.5, ry: 4.4 },
-      { dx: 18, dy: -9, rx: 6.0, ry: 3.6 },
-    ];
-    const isletTufts = Array.from({ length: 5 }, (_, i) => ({
-      dx: -32 + i * 15 + (rng() - 0.5) * 4,
-      dy: -10 + (rng() - 0.5) * 14,
-      h: 12 + rng() * 9,
-      phase: rng() * Math.PI * 2,
-    }));
-
-    const isletContainer = new Container();
-    const isletGfx = new Graphics();
-    isletContainer.addChild(isletGfx);
-    isletContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.isletZ - 24);
-    this.deps.entityLayer.addChild(isletContainer);
-
-    const cabinContainer = new Container();
-    const cabinGfx = new Graphics();
-    cabinContainer.addChild(cabinGfx);
-    cabinContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.cabinZ + 6);
-    this.deps.entityLayer.addChild(cabinContainer);
-
-    const container = new Container();
-    const gfx = new Graphics();
-    const bulbGfx = new Graphics();
-    const glow = new GlowFilter({ distance: 12, outerStrength: 1.9, color: 0xf2c27c });
-    bulbGfx.filters = [glow];
-    container.addChild(gfx);
-    container.addChild(bulbGfx);
-    container.zIndex = Math.round(BOATHOUSE_LAYOUT.pierZ + 12);
-    this.deps.entityLayer.addChild(container);
-
-    const slipGfx = new Graphics();
-    this.deps.surfaceLayer.addChild(slipGfx);
-
-    const lightPool = new Sprite(this.deps.glowPoolTex);
-    lightPool.anchor.set(0.5);
-    lightPool.blendMode = 'add';
-    lightPool.scale.set(2.4, 1.55);
-    lightPool.alpha = 0.36;
-    this.deps.lightLayer.addChild(lightPool);
-
-    const colliderEntries: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[] =
-      [];
-    for (const c of BOATHOUSE_LAYOUT.colliders) {
-      const colliderHandle = colliders.addBall(c.x, c.z, c.r);
-      colliderEntries.push({ x: c.x, z: c.z, r: c.r, colliderHandle });
-    }
-
-    return {
-      id: 'pier:boathouse',
-      kind: 'boathouse',
-      biomeId: 'lantern_cove',
-      x: BOATHOUSE_LAYOUT.pierX,
-      z: BOATHOUSE_LAYOUT.pierZ,
-      slipX: BOATHOUSE_LAYOUT.slipX,
-      slipZ: BOATHOUSE_LAYOUT.slipZ,
-      slipRadius: BOATHOUSE_LAYOUT.slipRadius,
-      restored: this.deps.sim.boathouseRestored,
-      colliders: colliderEntries,
-      container,
-      gfx,
-      bulbGfx,
-      glow,
-      lightPool,
-      slipGfx,
-      isletContainer,
-      isletGfx,
-      isletPts,
-      isletRocks,
-      isletTufts,
-      cabinContainer,
-      cabinGfx,
-    };
-  }
-
-  private createOutpostPier(
-    key: string,
-    biomeId: BiomeId,
-    ox: number,
-    oz: number,
-    lanX: number,
-    lanZ: number,
-    islands: Island[],
-    signatureProp: BiomeSignatureProp | undefined,
-    rng: () => number,
-    colliders: StaticColliderRegistry,
-    hasSundial = false,
-  ): MooringPier | undefined {
-    let px = ox + CHUNK_SIZE * 0.5;
-    let pz = oz + CHUNK_SIZE * 0.5;
-    let placed = false;
-
-    for (let attempt = 0; attempt < 18; attempt++) {
-      const candX = ox + 210 + rng() * (CHUNK_SIZE - 420);
-      const candZ = oz + 210 + rng() * (CHUNK_SIZE - 420);
-      if (Math.hypot(candX - lanX, candZ - lanZ) < 125) continue;
-      if (signatureProp && Math.hypot(candX - signatureProp.x, candZ - signatureProp.z) < 120) {
-        continue;
-      }
-      if (islands.some((isl) => Math.hypot(candX - isl.x, candZ - isl.z) < isl.r + 88)) continue;
-      px = candX;
-      pz = candZ;
-      placed = true;
-      break;
-    }
-    if (!placed) return undefined;
-
-    const container = new Container();
-    const gfx = new Graphics();
-    const bulbGfx = new Graphics();
-    const glow = new GlowFilter({ distance: 10, outerStrength: 1.6, color: 0xf2c27c });
-    bulbGfx.filters = [glow];
-    container.addChild(gfx);
-    container.addChild(bulbGfx);
-    container.zIndex = Math.round(pz + 4);
-    this.deps.entityLayer.addChild(container);
-
-    const slipGfx = new Graphics();
-    this.deps.surfaceLayer.addChild(slipGfx);
-
-    const lightPool = new Sprite(this.deps.glowPoolTex);
-    lightPool.anchor.set(0.5);
-    lightPool.blendMode = 'add';
-    lightPool.scale.set(1.75, 1.15);
-    lightPool.alpha = 0.28;
-    this.deps.lightLayer.addChild(lightPool);
-
-    const colR = 30;
-    const colliderHandle = colliders.addBall(px, pz, colR);
-
-    let sundialGfx: Graphics | undefined;
-    if (hasSundial) {
-      sundialGfx = new Graphics();
-      sundialGfx.position.set(-10, -2);
-      container.addChild(sundialGfx);
-    }
-
-    return {
-      id: `pier:${key}`,
-      kind: 'outpost',
-      biomeId,
-      x: px,
-      z: pz,
-      slipX: px + 56,
-      slipZ: pz + 40,
-      slipRadius: 58,
-      restored: false,
-      hasSundial,
-      colliders: [{ x: px, z: pz, r: colR, colliderHandle }],
-      container,
-      gfx,
-      bulbGfx,
-      glow,
-      lightPool,
-      slipGfx,
-      sundialGfx,
-    };
-  }
-
-  private createSignatureProp(
-    type: SignaturePropType,
-    ox: number,
-    oz: number,
-    _isOrigin: boolean,
-    _lanX: number,
-    _lanZ: number,
-    _islands: Island[],
-    rng: () => number,
-    colliders: StaticColliderRegistry,
-    sigPos?: { x: number; z: number },
-    canonicalCx = 0,
-    canonicalCz = 0,
-  ): BiomeSignatureProp | undefined {
-    const px = sigPos ? sigPos.x : ox + CHUNK_SIZE * 0.5;
-    const pz = sigPos ? sigPos.z : oz + CHUNK_SIZE * 0.5;
-
-    const container = new Container();
-    const gfx = new Graphics();
-    container.addChild(gfx);
-
-    let surfaceGfx: Graphics | undefined;
-    let airContainer: Container | undefined;
-    let airGfx: Graphics | undefined;
-    let extraContainers:
-      | { container: Container; gfx: Graphics; x: number; z: number }[]
-      | undefined;
-
-    if (type === 'willow_canopy') {
-      surfaceGfx = new Graphics();
-      this.deps.surfaceLayer.addChild(surfaceGfx);
-      this.deps.airLayer.addChild(container);
-      const specWillow = SIGNATURE_PROP_PHYSICS.willow_canopy;
-      const tx = px + (specWillow.trunkOffsetX ?? -56);
-      const tz = pz + (specWillow.trunkOffsetZ ?? -18);
-      const tc = new Container();
-      const tg = new Graphics();
-      tc.addChild(tg);
-      tc.zIndex = Math.round(tz);
-      this.deps.entityLayer.addChild(tc);
-      extraContainers = [{ container: tc, gfx: tg, x: tx, z: tz }];
-    } else if (type === 'giant_lotus_altar') {
-      // Floating surface altar stays cleanly beneath boat hull
-      surfaceGfx = new Graphics();
-      this.deps.surfaceLayer.addChild(surfaceGfx);
-      container.visible = false;
-      this.deps.entityLayer.addChild(container);
-    } else if (type === 'mirror_torii') {
-      // Reflection pool on surfaceLayer, twin pillars z-sorted independently, lintel overhead on airLayer
-      surfaceGfx = new Graphics();
-      this.deps.surfaceLayer.addChild(surfaceGfx);
-      container.visible = false;
-      this.deps.entityLayer.addChild(container);
-
-      const offset = SIGNATURE_PROP_PHYSICS.mirror_torii.pillarOffsetX ?? 62;
-      extraContainers = [-offset, offset].map((dx) => {
-        const pc = new Container();
-        const pg = new Graphics();
-        pc.addChild(pg);
-        pc.zIndex = Math.round(pz);
-        this.deps.entityLayer.addChild(pc);
-        return { container: pc, gfx: pg, x: px + dx, z: pz };
-      });
-
-      airContainer = new Container();
-      airGfx = new Graphics();
-      airContainer.addChild(airGfx);
-      this.deps.airLayer.addChild(airContainer);
-    } else {
-      if (type === 'shrine_plinth' || type === 'sun_cairn') {
-        surfaceGfx = new Graphics();
-        this.deps.surfaceLayer.addChild(surfaceGfx);
-      }
-      if (type === 'ruined_boardwalk') {
-        airContainer = new Container();
-        airGfx = new Graphics();
-        airContainer.addChild(airGfx);
-        this.deps.airLayer.addChild(airContainer);
-      }
-      container.zIndex = Math.round(pz);
-      this.deps.entityLayer.addChild(container);
-    }
-
-    const colliderEntries: { x: number; z: number; r: number; colliderHandle?: ColliderHandle }[] =
-      [];
-    const addCollider = (cx: number, cz: number, r: number): void => {
-      const colliderHandle = colliders.addBall(cx, cz, r);
-      colliderEntries.push({ x: cx, z: cz, r, colliderHandle });
-    };
-
-    const spec = SIGNATURE_PROP_PHYSICS[type];
-    if (spec.solid) {
-      if (spec.pillarOffsetX) {
-        addCollider(px - spec.pillarOffsetX, pz, spec.colliderRadius);
-        addCollider(px + spec.pillarOffsetX, pz, spec.colliderRadius);
-      } else if (spec.trunkOffsetX !== undefined && spec.trunkOffsetZ !== undefined) {
-        addCollider(px + spec.trunkOffsetX, pz + spec.trunkOffsetZ, spec.colliderRadius);
-      } else {
-        addCollider(px, pz, spec.colliderRadius);
-      }
-    }
-
-    let lightPool: Sprite | undefined;
-    if (
-      type === 'giant_lotus_altar' ||
-      type === 'hollow_stump' ||
-      type === 'shrine_plinth' ||
-      type === 'mirror_torii'
-    ) {
-      lightPool = new Sprite(this.deps.glowPoolTex);
-      lightPool.anchor.set(0.5);
-      lightPool.blendMode = 'add';
-      lightPool.scale.set(1.9, 1.25);
-      lightPool.alpha = 0.24;
-      this.deps.lightLayer.addChild(lightPool);
-    }
-
-    return {
-      type,
-      x: px,
-      z: pz,
-      canonicalCx,
-      canonicalCz,
-      ox: 0,
-      oz: 0,
-      vx: 0,
-      vz: 0,
-      bend: 0,
-      bendVel: 0,
-      phase: rng() * Math.PI * 2,
-      lotusAwakenedCount: type === 'giant_lotus_altar' ? 0 : undefined,
-      heronPresent: type === 'ruined_boardwalk' ? true : undefined,
-      heronState: type === 'ruined_boardwalk' ? 'idle' : undefined,
-      heronStateTimer: type === 'ruined_boardwalk' ? 5.5 : undefined,
-      heronWatchCallFired: type === 'ruined_boardwalk' ? false : undefined,
-      heronFlushed: type === 'ruined_boardwalk' ? false : undefined,
-      heronFlightT: type === 'ruined_boardwalk' ? 0 : undefined,
-      heronFlightDir: type === 'ruined_boardwalk' ? 1 : undefined,
-      heronReturnTimer: type === 'ruined_boardwalk' ? 0 : undefined,
-      reedPostCooldowns: type === 'wind_chime_post' ? [0, 0, 0] : undefined,
-      lastBuoyBeatIdx: type === 'bell_buoy' ? -1 : undefined,
-      colliders: colliderEntries,
-      container,
-      gfx,
-      surfaceGfx,
-      airContainer,
-      airGfx,
-      extraContainers,
-      lightPool,
     };
   }
 }

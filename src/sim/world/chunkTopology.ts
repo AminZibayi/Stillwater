@@ -145,26 +145,73 @@ export function computeChunkCoverage(
   };
 }
 
-export const SIGNATURE_PROP_PHYSICS: Record<
-  SignaturePropType,
-  {
-    solid: boolean;
-    colliderRadius: number;
-    pillarOffsetX?: number;
-    trunkOffsetX?: number;
-    trunkOffsetZ?: number;
-  }
-> = {
+export interface SignaturePropPhysicsSpec {
+  solid: boolean;
+  colliderRadius: number;
+  colliderRx?: number;
+  colliderRz?: number;
+  shape?: 'ball' | 'roundCuboid' | 'hex';
+  pillarOffsetX?: number;
+  trunkOffsetX?: number;
+  trunkOffsetZ?: number;
+}
+
+export const SIGNATURE_PROP_PHYSICS: Record<SignaturePropType, SignaturePropPhysicsSpec> = {
   wind_chime_post: { solid: false, colliderRadius: 0 },
-  willow_canopy: { solid: true, colliderRadius: 22, trunkOffsetX: -56, trunkOffsetZ: -18 },
+  willow_canopy: {
+    solid: true,
+    colliderRadius: 20,
+    colliderRx: 21,
+    colliderRz: 20,
+    shape: 'roundCuboid',
+    trunkOffsetX: -56,
+    trunkOffsetZ: -18,
+  },
   giant_lotus_altar: { solid: false, colliderRadius: 0 },
   bell_buoy: { solid: false, colliderRadius: 0 },
-  shrine_plinth: { solid: true, colliderRadius: 24 },
-  offering_rock: { solid: true, colliderRadius: 28 },
-  ruined_boardwalk: { solid: true, colliderRadius: 22, pillarOffsetX: 18 },
-  sun_cairn: { solid: true, colliderRadius: 22 },
-  mirror_torii: { solid: true, colliderRadius: 13, pillarOffsetX: 62 },
-  hollow_stump: { solid: true, colliderRadius: 26 },
+  shrine_plinth: {
+    solid: true,
+    colliderRadius: 18,
+    colliderRx: 18,
+    colliderRz: 18,
+    shape: 'hex',
+  },
+  offering_rock: {
+    solid: true,
+    colliderRadius: 24,
+    colliderRx: 25,
+    colliderRz: 23,
+    shape: 'roundCuboid',
+  },
+  ruined_boardwalk: {
+    solid: true,
+    colliderRadius: 14,
+    colliderRx: 27,
+    colliderRz: 10,
+    shape: 'roundCuboid',
+  },
+  sun_cairn: {
+    solid: true,
+    colliderRadius: 16,
+    colliderRx: 17,
+    colliderRz: 15,
+    shape: 'roundCuboid',
+  },
+  mirror_torii: {
+    solid: true,
+    colliderRadius: 8,
+    colliderRx: 8.5,
+    colliderRz: 7.5,
+    shape: 'roundCuboid',
+    pillarOffsetX: 62,
+  },
+  hollow_stump: {
+    solid: true,
+    colliderRadius: 21,
+    colliderRx: 22,
+    colliderRz: 20,
+    shape: 'roundCuboid',
+  },
 };
 
 export const BOATHOUSE_LAYOUT = {
@@ -180,8 +227,8 @@ export const BOATHOUSE_LAYOUT = {
   slipZ: -56,
   slipRadius: 68,
   colliders: [
-    { x: -192, z: -182, r: 56 },
-    { x: -142, z: -140, r: 24 },
-    { x: -120, z: -118, r: 18 },
+    { x: -192, z: -182, r: 55, rx: 56, rz: 54, kind: 'islet' as const },
+    { x: -140, z: -138, r: 14, rx: 16, rz: 14, kind: 'deck' as const },
+    { x: -112, z: -116, r: 12, rx: 16, rz: 10, kind: 'deck' as const },
   ],
 } as const;

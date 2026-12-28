@@ -17,6 +17,7 @@ import {
 import { CHUNK_SIZE, ISO_SQUASH } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import { SeededRng } from '@/core/prng';
+import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import { type ChunkStreamView, computeChunkCoverage, resolveChunkTopology } from './chunkTopology';
 import type {
   SimChunkGameplay,
@@ -25,6 +26,11 @@ import type {
   SimPadLeapState,
 } from './simChunkGameplay';
 import { type ScheduledChimeLit, SimTimerQueue } from './simTimerQueue';
+import {
+  isBreachArcClear,
+  pushPointOutsideSolids,
+  steerVelocityAroundSolids,
+} from './spatialRules';
 import {
   WishLanternSim,
   type WishLanternStepHooks,
@@ -117,6 +123,7 @@ interface FishFrame {
   fishBreachFreqMul: number;
   waterWildlifeScale: number;
   visible: boolean;
+  solids?: readonly IslandObstacle[];
 }
 
 interface FishStepEvents {
@@ -853,8 +860,17 @@ export class WorldSim {
 
   /** Advances one fish's swimming/breaching state and returns discrete callback events. */
   public stepFish(f: SimFish, frame: FishFrame): FishStepEvents {
-    const { dt, nowSec, boatX, boatZ, alertMul, fishBreachFreqMul, waterWildlifeScale, visible } =
-      frame;
+    const {
+      dt,
+      nowSec,
+      boatX,
+      boatZ,
+      alertMul,
+      fishBreachFreqMul,
+      waterWildlifeScale,
+      visible,
+      solids = [],
+    } = frame;
     const events: FishStepEvents = { breachStarted: false, splash: false };
     f.phase += dt * 4.8 * (0.7 + waterWildlifeScale * 0.3);
     if (f.breaching) {
@@ -864,10 +880,23 @@ export class WorldSim {
       const p = f.breachT / f.breachDur;
       if (p >= 1) {
         f.breaching = false;
+        if (solids.length > 0) {
+          const clamped = pushPointOutsideSolids(f.x, f.z, 14, solids);
+          f.x = clamped.x;
+          f.z = clamped.z;
+        }
         events.splash = true;
       }
       return events;
     }
+
+    const canBreachSafely = (): boolean => {
+      if (solids.length === 0) return true;
+      const curSpd = Math.hypot(f.vx, f.vz) || 1;
+      const bvx = (f.vx / curSpd) * 64;
+      const bvz = (f.vz / curSpd) * 44;
+      return isBreachArcClear(f.x, f.z, bvx, bvz, 1.13, solids, 16);
+    };
 
     const dx = f.x - boatX;
     const dz = f.z - boatZ;
@@ -876,7 +905,7 @@ export class WorldSim {
     if (dist < 135 * alertMul && dist > 1) {
       f.vx += (dx / dist) * 115 * dt;
       f.vz += (dz / dist) * 85 * dt;
-      if (dist < 82 * alertMul && this.rng.next() < dt * 1.8) {
+      if (dist < 82 * alertMul && this.rng.next() < dt * 1.8 && canBreachSafely()) {
         f.nextJumpTimer = 7 + this.rng.next() * 13;
         this.startFishBreach(f);
         events.breachStarted = true;
@@ -884,18 +913,26 @@ export class WorldSim {
     } else {
       f.vx += ((f.homeX - f.x) * 0.14 + Math.cos(nowSec * 0.55 + f.phase * 0.1) * 14) * dt;
       f.vz += ((f.homeZ - f.z) * 0.14 + Math.sin(nowSec * 0.48 + f.phase * 0.1) * 10) * dt;
-      // Occasional autonomous flip-flop breach while visible on the pond
+      // Occasional autonomous flip-flop breach while visible on open water
       if (
         f.nextJumpTimer <= 0 &&
         visible &&
         dist < 520 &&
-        this.rng.next() < fishBreachFreqMul * waterWildlifeScale * 0.85
+        this.rng.next() < fishBreachFreqMul * waterWildlifeScale * 0.85 &&
+        canBreachSafely()
       ) {
         f.nextJumpTimer = (7 + this.rng.next() * 13) / Math.max(0.5, fishBreachFreqMul);
         this.startFishBreach(f);
         events.breachStarted = true;
       }
     }
+
+    if (solids.length > 0 && !f.breaching) {
+      const steered = steerVelocityAroundSolids(f.x, f.z, f.vx, f.vz, 14, 34, solids, dt, 145);
+      f.vx = steered.vx;
+      f.vz = steered.vz;
+    }
+
     const spd = Math.hypot(f.vx, f.vz);
     if (spd > 56) {
       f.vx = (f.vx / spd) * 56;
@@ -903,14 +940,41 @@ export class WorldSim {
     }
     f.x += f.vx * dt;
     f.z += f.vz * dt;
+
+    if (solids.length > 0 && !f.breaching) {
+      const clamped = pushPointOutsideSolids(f.x, f.z, 12, solids);
+      if (clamped.pushed) {
+        f.x = clamped.x;
+        f.z = clamped.z;
+      }
+    }
     return events;
   }
 
-  /** Drifts one leaf with the biome current and integrates its rotation. */
-  public stepLeaf(lf: SimLeaf, dt: number, nowSec: number): void {
+  /** Drifts one leaf with the biome current, deflecting gently around solid shorelines. */
+  public stepLeaf(
+    lf: SimLeaf,
+    dt: number,
+    nowSec: number,
+    solids: readonly IslandObstacle[] = [],
+  ): void {
     const lCur = getBiomeCurrentAt(lf.x, lf.z, nowSec);
-    lf.x += (lf.vx + lCur.vx * 0.45 + Math.sin(nowSec * 0.7 + lf.rot) * 2.5) * dt;
-    lf.z += (lf.vz + lCur.vz * 0.45 + Math.cos(nowSec * 0.6 + lf.rot) * 1.8) * dt;
+    let dvx = lf.vx + lCur.vx * 0.45 + Math.sin(nowSec * 0.7 + lf.rot) * 2.5;
+    let dvz = lf.vz + lCur.vz * 0.45 + Math.cos(nowSec * 0.6 + lf.rot) * 1.8;
+    if (solids.length > 0) {
+      const steered = steerVelocityAroundSolids(lf.x, lf.z, dvx, dvz, 6, 18, solids, dt, 65);
+      dvx = steered.vx;
+      dvz = steered.vz;
+    }
+    lf.x += dvx * dt;
+    lf.z += dvz * dt;
+    if (solids.length > 0) {
+      const clamped = pushPointOutsideSolids(lf.x, lf.z, 6, solids);
+      if (clamped.pushed) {
+        lf.x = clamped.x;
+        lf.z = clamped.z;
+      }
+    }
     lf.rot += lf.rotSpeed * dt;
   }
 

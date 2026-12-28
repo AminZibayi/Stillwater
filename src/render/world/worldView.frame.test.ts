@@ -65,7 +65,9 @@ function round(value: number): number {
 function snapshot(world: WorldView): string {
   const rows: FingerprintRow[] = [];
   collectTransforms(world.entityLayer as unknown as TransformNode, 'entityLayer', rows);
+  collectTransforms(world.subsurfaceLayer as unknown as TransformNode, 'subsurfaceLayer', rows);
   collectTransforms(world.surfaceLayer as unknown as TransformNode, 'surfaceLayer', rows);
+  collectTransforms(world.terrainLayer as unknown as TransformNode, 'terrainLayer', rows);
   collectTransforms(world.airLayer as unknown as TransformNode, 'airLayer', rows);
   collectTransforms(world.lightLayer as unknown as TransformNode, 'lightLayer', rows);
   rows.sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
