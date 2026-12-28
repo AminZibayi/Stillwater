@@ -144,6 +144,15 @@ export class InputSystem {
           mission.releaseWishLantern();
         }
         break;
+      case 'toggle_auto_drift':
+        if (persistence.save.tools.autoDrift) {
+          const next = !sim.boat.autoDrift;
+          sim.boat.autoDrift = next;
+          if (next) input.setClickTarget(null);
+          ui.hud.setAutoDriftActive(next);
+          ui.hud.markToolTried('autoDrift');
+        }
+        break;
       case 'toggle_audio':
         void services.audio.toggle().then((on) => ui.hud.setAudioActive(on));
         break;

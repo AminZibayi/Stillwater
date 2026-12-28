@@ -148,6 +148,12 @@ const GUIDE_ENTRIES: readonly GuideEntry[] = [
     touch: m.guide_row_audio_touch,
   },
   {
+    label: m.guide_row_auto_drift,
+    desktop: m.guide_row_auto_drift_desktop,
+    touch: m.guide_row_auto_drift_touch,
+    requiresTool: 'autoDrift',
+  },
+  {
     label: m.guide_row_journal,
     desktop: m.guide_row_journal_desktop,
     touch: m.guide_row_journal_touch,
@@ -348,7 +354,7 @@ export class SettingsHelpController implements UiController {
     const dom = this.runtime.dom;
     switch (toolKey) {
       case 'autoDrift':
-        return { toolKey, buttonEl: dom.autoDriftBtn, desktopKeycap: '', touchGlyph: 'tap' };
+        return { toolKey, buttonEl: dom.autoDriftBtn, desktopKeycap: 'G', touchGlyph: 'tap' };
       case 'waterBell':
         return { toolKey, buttonEl: dom.btnChime, desktopKeycap: 'Space', touchGlyph: 'ring' };
       case 'wishLanterns':

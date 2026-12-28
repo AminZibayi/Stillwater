@@ -219,9 +219,8 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
     const callout = calloutFor(autoDriftBtn);
     expect(callout).not.toBeNull();
     expect(callout?.dataset.toolCallout).toBe('autoDrift');
-    expect(callout?.classList.contains('tool-callout--no-key')).toBe(true);
     expect(callout?.classList.contains('tool-callout--below')).toBe(true);
-    expect(callout?.querySelector('.tool-callout-key')).toBeNull();
+    expect(callout?.querySelector('.tool-callout-key')?.textContent).toBe('G');
     expect(callout?.querySelector<HTMLElement>('.tool-callout-glyph')?.dataset.glyph).toBe('tap');
 
     vi.advanceTimersByTime(10000);
