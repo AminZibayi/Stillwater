@@ -527,12 +527,12 @@ export function steerVelocityAroundSolids(
     const avoidRz = (s.rz ?? s.r) + margin + lookahead;
     const norm = (dx * dx) / (avoidRx * avoidRx) + (dz * dz) / (avoidRz * avoidRz);
     if (norm >= 1) continue;
-    const dist = Math.sqrt((dx * dx) / (avoidRx * avoidRx) + (dz * dz) / (avoidRz * avoidRz));
+    const dist = Math.sqrt(norm);
     const gradX = dx / (avoidRx * avoidRx);
     const gradZ = dz / (avoidRz * avoidRz);
-    const gradLen = Math.hypot(gradX, gradZ) || 1;
-    const nx = gradX / gradLen;
-    const nz = gradZ / gradLen;
+    const gradLen = Math.hypot(gradX, gradZ);
+    const nx = gradLen > 0 ? gradX / gradLen : 1;
+    const nz = gradLen > 0 ? gradZ / gradLen : 0;
     const t = Math.max(0, 1 - dist);
     // Radial push away from solid center
     outVx += nx * strength * t * dt;

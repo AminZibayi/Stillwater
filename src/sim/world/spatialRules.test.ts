@@ -131,6 +131,11 @@ describe('Runtime Solid Avoidance & Breach Safety', () => {
     // Fish at x=25 moving east directly toward island at (100, 100)
     const steered = steerVelocityAroundSolids(25, 100, 40, 0, 14, 34, solids, 0.25, 145);
     expect(steered.vx).toBeLessThan(40);
+
+    // Exact center produces a finite, non-zero unit push rather than a zero normal
+    const centered = steerVelocityAroundSolids(100, 100, 0, 0, 14, 34, solids, 0.25, 145);
+    expect(centered.vx).toBeGreaterThan(0);
+    expect(Number.isFinite(centered.vz)).toBe(true);
   });
 
   it('blocks fish breach arcs that would launch from or land inside an island', () => {
