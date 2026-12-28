@@ -1,5 +1,6 @@
 import {
   type BiomeId,
+  getBiomeAt,
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
   getChunkSignaturePropWorldPos,
@@ -394,7 +395,30 @@ export function computeNeighborLandmarkFootprints(cx: number, cz: number): Spati
 
       const lan = getChunkLanternWorldPos(ncx, ncz);
       if (lan.x >= minX && lan.x <= maxX && lan.z >= minZ && lan.z <= maxZ) {
-        out.push({ x: lan.x, z: lan.z, rx: 46, rz: 46, kind: 'neighbor_landmark', solid: true });
+        const neighborBiomeId = getBiomeAt(cnx, cnz).id;
+        if (shouldMountShrineOnIsland(cnx, cnz, neighborBiomeId)) {
+          // Match chunkView's upper-bound mount radius so seam neighbors never clip the island rim.
+          const maxMountR =
+            cnx === 0 && cnz === 0 ? 58 : neighborBiomeId === 'whispering_reeds' ? 68 : 62;
+          const ext = computeIslandExtents(neighborBiomeId, maxMountR);
+          out.push({
+            x: lan.x,
+            z: lan.z,
+            rx: ext.rx,
+            rz: ext.rz,
+            kind: 'neighbor_landmark',
+            solid: true,
+          });
+        } else {
+          out.push({
+            x: lan.x,
+            z: lan.z,
+            rx: 46,
+            rz: 46,
+            kind: 'neighbor_landmark',
+            solid: true,
+          });
+        }
       }
 
       const sig = getChunkSignaturePropWorldPos(ncx, ncz);
