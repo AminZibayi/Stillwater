@@ -23,7 +23,7 @@ import type {
 import { isSlackTideNow, resolveSmartGuidanceTarget } from './worldQueries';
 
 /** Loads currently-streamed unlit shrines with their biome for guidance targeting. */
-function collectUnlitShrineCandidates(
+export function collectUnlitShrineCandidates(
   worldSim: WorldSim,
 ): { x: number; z: number; biomeId: BiomeId }[] {
   const out: { x: number; z: number; biomeId: BiomeId }[] = [];
@@ -36,7 +36,7 @@ function collectUnlitShrineCandidates(
 }
 
 /** Loads currently-streamed Outpost Pier positions that host a Stone Sundial. */
-function collectOutpostPierCandidates(worldSim: WorldSim): { x: number; z: number }[] {
+export function collectOutpostPierCandidates(worldSim: WorldSim): { x: number; z: number }[] {
   const out: { x: number; z: number }[] = [];
   for (const ch of worldSim.chunkGameplay.values()) {
     if (ch.pier?.kind === 'outpost' && ch.pier.hasSundial) {

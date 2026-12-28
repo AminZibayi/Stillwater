@@ -1,5 +1,6 @@
 import { clamp, easeInOutCubic, lerp } from '@/core/math';
 import type { CraftType } from '@/core/saveTypes';
+import { toroidalDeltaX, toroidalDeltaZ } from '@/core/torus';
 import type RAPIER from '@dimforge/rapier2d-compat';
 
 export type StrokePhase = 'rest' | 'catch' | 'drive' | 'release' | 'recovery' | 'switch';
@@ -29,6 +30,8 @@ interface BoatEnvironment {
   windVz?: number;
   dragMul?: number;
   moored?: boolean;
+  /** When set, Auto-Drift gently follows the active quest/firefly objective. */
+  guidanceTarget?: { x: number; z: number } | null;
 }
 
 interface LanternChoreoState {
@@ -742,14 +745,36 @@ export class BoatSimulation {
       mag < 0.08 &&
       this.autoDrift
     ) {
-      const wander = this.driftBiasAngle + Math.sin(nowSec * 0.16) * 0.36;
-      dirX = Math.cos(wander);
-      dirZ = Math.sin(wander);
-      mag = 0.68;
+      const target = env?.guidanceTarget ?? null;
+      if (target) {
+        const tdx = toroidalDeltaX(this.x, target.x);
+        const tdz = toroidalDeltaZ(this.z, target.z);
+        const tdist = Math.hypot(tdx, tdz);
+        if (tdist > 95) {
+          const baseAngle = Math.atan2(tdz, tdx);
+          const sway = Math.sin(nowSec * 0.4) * 0.12;
+          const steerAngle = baseAngle + sway;
+          dirX = Math.cos(steerAngle);
+          dirZ = Math.sin(steerAngle);
+          const arrivalEase = clamp((tdist - 95) / 110, 0.35, 1);
+          mag = 0.68 * arrivalEase;
+          this.driftBiasAngle = baseAngle;
+        } else {
+          // Arrived beside the guided landmark: let the boat settle peacefully.
+          dirX = 0;
+          dirZ = 0;
+          mag = 0;
+        }
+      } else {
+        const wander = this.driftBiasAngle + Math.sin(nowSec * 0.16) * 0.36;
+        dirX = Math.cos(wander);
+        dirZ = Math.sin(wander);
+        mag = 0.68;
+      }
 
       // Gentle stuck-recovery safeguard if auto-drift stalls near an island
       const spd = Math.hypot(this.vx, this.vz);
-      if (spd < 10) {
+      if (mag > 0.08 && spd < 10) {
         this.stuckTimer += dt;
         if (this.stuckTimer > 1.2) {
           this.driftBiasAngle += 1.05;
