@@ -85,9 +85,9 @@ export function playSketchbookRustle(
   const v = graph.paperPool.next();
   positionPanner(v.panner, targetX, targetZ);
   const at = getQuantizedTime(state.pulseSec, 0.11);
-  v.filter?.frequency.setValueAtTime(1650, at);
-  triggerNoiseVoice(v.synth, '16n', at, 0.5);
-  triggerNoiseVoice(v.synth, '16n', at + 0.14, 0.32);
+  const startAt = triggerNoiseVoice(v.synth, '16n', at, 0.5);
+  v.filter?.frequency.setValueAtTime(1650, startAt);
+  triggerNoiseVoice(v.synth, '16n', startAt + 0.14, 0.32);
 }
 
 /** Short paper-air brush + muted wooden thump when the mote tucks into the Journal. */
