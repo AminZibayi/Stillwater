@@ -284,8 +284,8 @@ export class ChunkView {
         footprints.push({
           x: col.x + ox,
           z: col.z + oz,
-          rx: col.r,
-          rz: col.r,
+          rx: col.rx ?? col.r,
+          rz: col.rz ?? col.r,
           kind: 'pier',
           solid: true,
         });
@@ -323,8 +323,8 @@ export class ChunkView {
         footprints.push({
           x: col.x,
           z: col.z,
-          rx: col.r,
-          rz: col.r,
+          rx: col.rx ?? col.r,
+          rz: col.rz ?? col.r,
           kind: 'solid_prop',
           solid: true,
         });
@@ -369,7 +369,14 @@ export class ChunkView {
         : undefined;
     if (pier && pier.kind === 'outpost') {
       for (const col of pier.colliders) {
-        footprints.push({ x: col.x, z: col.z, rx: col.r, rz: col.r, kind: 'pier', solid: true });
+        footprints.push({
+          x: col.x,
+          z: col.z,
+          rx: col.rx ?? col.r,
+          rz: col.rz ?? col.r,
+          kind: 'pier',
+          solid: true,
+        });
       }
       footprints.push({
         x: pier.slipX,
@@ -466,7 +473,7 @@ export class ChunkView {
       }
     }
     if (!mountedOnIsland) {
-      footprints.push({ x: lanX, z: lanZ, rx: lanR, rz: lanR, kind: 'shrine', solid: true });
+      footprints.push({ x: lanX, z: lanZ, rx: lanRx, rz: lanRz, kind: 'shrine', solid: true });
     }
 
     // 3b. Additional biome-weighted scenic islands — strictly clear of shrines, piers, props & seams
