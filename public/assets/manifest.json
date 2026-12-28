@@ -30,14 +30,12 @@
       "journal/08_dragonfly_reach.png",
       "journal/09_moonlit_inlet.png",
       "journal/10_cattail_hollow.png",
-      "journal/11_firefly_drift.png",
       "journal/11_breeze_reeds.png",
       "journal/12_morning_chorus.png",
       "journal/13_lantern_tide.png",
       "journal/14_raindrop_sanctuary.png",
-      "journal/14_silver_mist.png",
       "journal/15_starlight_mirror.png",
-      "journal/16_silver_mist_veil.png"
+      "journal/14_silver_mist.png"
     ],
     "postcards": [
       "postcards/01_cream_linen.png",
@@ -50,12 +48,7 @@
       "bottles/bottle_amber_glass.png",
       "bottles/letter_wax_seal.png"
     ],
-    "map": [
-      "map/sanctuary_chart_illustrated.png",
-      "map/sanctuary_chart_illustrated.webp",
-      "map/sanctuary_chart_parchment.png",
-      "map/sanctuary_chart_parchment.webp"
-    ],
+    "map": ["map/sanctuary_chart_illustrated.webp", "map/sanctuary_chart_parchment.webp"],
     "ui": [
       "ui/compass_bow_pointer.png",
       "ui/compass_clue_star.png",
@@ -66,26 +59,20 @@
       "ui/weather_glass_dial.png",
       "ui/weather_glass_hand.png"
     ],
-    "props": [
-      "props/bow_wish_lantern.png",
-      "props/shrine_weather_vane.png",
-      "props/stone_sundial.png",
-      "props/submerged_slate_marker.png",
-      "props/three_flame_plinth.png"
-    ],
-    "wildlife": [
-      "wildlife/grey_heron_flight.png",
-      "wildlife/grey_heron_idle.png",
-      "wildlife/grey_heron_sheet.png",
-      "wildlife/grey_heron_watch.png",
-      "wildlife/gunwale_frog.png"
-    ],
     "rituals": [
       "rituals/01_silent_oar.png",
       "rituals/02_still_water.png",
       "rituals/03_lotus_awakening.png",
       "rituals/04_lantern_chain.png",
       "rituals/05_current_dance.png"
+    ],
+    "splash": [
+      "splash/boat.png",
+      "splash/boat.webp",
+      "splash/lantern.png",
+      "splash/lantern.webp",
+      "splash/lotus.png",
+      "splash/lotus.webp"
     ]
   }
 }

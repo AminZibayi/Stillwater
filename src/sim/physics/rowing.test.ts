@@ -130,6 +130,19 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
     expect(openWater).toEqual({ x: 500, z: 500 });
   });
 
+  it('allows close north/south shrine clearance and avoids stretching only in its contour', () => {
+    const shrine: IslandObstacle[] = [{ x: 0, z: 0, r: 11, rx: 12, rz: 9.5 }];
+    const northTarget = projectTargetOutOfIslands(0, -28, shrine);
+    expect(northTarget).toEqual({ x: 0, z: -28 });
+
+    const clamped = projectTargetOutOfIslands(0, -5, shrine);
+    expect(Math.abs(clamped.z)).toBeCloseTo(9.5 + 11 + 6, 1);
+
+    const reedIsland: IslandObstacle[] = [{ x: 100, z: 0, r: 70, rx: 100, rz: 48 }];
+    const steered = applyIslandAvoidance(0, -72, 1, 0, reedIsland);
+    expect(steered.mx).toBeGreaterThan(0.98);
+  });
+
   it('smoothly deflects steering tangentially around approaching islands', () => {
     const islands: IslandObstacle[] = [{ x: 100, z: 0, r: 50 }];
     // Boat heading straight east toward the island center with slight +z offset

@@ -2,6 +2,7 @@ import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import { wakeSampleStride } from '@/render/vfx/wake';
 import type { PondChunk } from '@/render/world/worldTypes';
+import { pushPointOutsideSolids } from '@/sim/world/spatialRules';
 import type { ChunkFloraState, WorldPassContext } from './passContext';
 
 const INK = 0x10161b;
@@ -15,7 +16,7 @@ export function renderLilyPadsAndFrogs(
   ch: PondChunk,
   flora: ChunkFloraState,
 ): void {
-  const { dt, nowSec, boatX, boatZ, wake, alertMul, cb, sim, isVisible, hex } = ctx;
+  const { dt, nowSec, boatX, boatZ, wake, alertMul, cb, sim, isVisible, hex, solids } = ctx;
   for (const pad of ch.pads) {
     const px = pad.x + pad.ox;
     const pz = pad.z + pad.oz;
@@ -46,6 +47,15 @@ export function renderLilyPadsAndFrogs(
     pad.vz += (-pad.oz * 5.2 - pad.vz * 3.4) * dt;
     pad.ox += pad.vx * dt;
     pad.oz += pad.vz * dt;
+    if (solids.length > 0) {
+      const clamped = pushPointOutsideSolids(pad.x + pad.ox, pad.z + pad.oz, pad.r + 4, solids);
+      if (clamped.pushed) {
+        pad.ox = clamped.x - pad.x;
+        pad.oz = clamped.z - pad.z;
+        pad.vx *= 0.4;
+        pad.vz *= 0.4;
+      }
+    }
 
     if (pad.frog) {
       const fg = pad.frog;

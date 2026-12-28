@@ -397,6 +397,7 @@ export const STATIC_MESSAGES = {
   hud_sources_badge_title: m.hud_sources_badge_title,
   hud_toolbar_aria: m.hud_toolbar_aria,
   hud_auto_drift: m.hud_auto_drift,
+  hud_auto_drift_tip: m.hud_auto_drift_tip,
   hud_audio_aria: m.hud_audio_aria,
   hud_audio_on_key: m.hud_audio_on_key,
   hud_journal_aria: m.hud_journal_aria,
