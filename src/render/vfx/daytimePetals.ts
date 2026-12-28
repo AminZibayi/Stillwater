@@ -27,7 +27,10 @@ const GLINT_GOLD = 0xfff3cf;
 const GLINT_GUIDED_GOLD = 0xffe9a6;
 const BELL_NUDGE_SEC = 4.0;
 const GUIDED_BELL_NEAR_BOAT = 640;
-const GUIDED_BELL_COUNT = 10;
+const GUIDED_BELL_COUNT = 8;
+const DAYTIME_SEPARATION_DIST = 62;
+const DAYTIME_ARRIVAL_SOFT_DIST = 165;
+const DAYTIME_ARRIVAL_INNER_DIST = 72;
 
 /**
  * Daytime counterpart to the smart sparse fireflies: lightweight wind-borne
@@ -109,12 +112,12 @@ export class DaytimePetalsLayer {
       this.bellNudgeTimer > 0 && guidanceTarget !== null && guidanceTarget !== undefined;
     const bellFactor = bellActive ? clamp(this.bellNudgeTimer / BELL_NUDGE_SEC, 0, 1) : 0;
 
-    // Legible daytime drift: 6–8 petals/glints along the boat→target corridor
-    // (10 during Water Bell resonance).
+    // Legible daytime drift: 5–7 petals/glints along the boat→target corridor
+    // (8 during Water Bell resonance), kept airy and dispersed.
     const guidedCount = guidanceTarget
       ? bellActive
         ? GUIDED_BELL_COUNT
-        : clamp(Math.round(6 + guidanceTarget.passiveStrength * 2), 6, 8)
+        : clamp(Math.round(5 + guidanceTarget.passiveStrength * 2), 5, 7)
       : 0;
     const guidedIdx = guidanceTarget
       ? selectGuidedCorridorIndices(
@@ -148,8 +151,8 @@ export class DaytimePetalsLayer {
       const isBellGuided = isGuided && nearBellBoat;
 
       // Gentle wind-borne drift with sinusoidal yaw; petals ride lower & slower than glints
-      const wanderMul = isBellGuided ? 0.12 : isGuided ? 0.35 : 1;
-      p.yaw += p.yawSpeed * dt * (isGuided ? 0.35 : 1);
+      const wanderMul = isBellGuided ? 0.36 : isGuided ? 0.65 : 1;
+      p.yaw += p.yawSpeed * dt * (isGuided ? 0.5 : 1);
       const weave = Math.sin(nowSec * 0.9 + p.phase) * 0.5;
       const drift = (p.kind === 'petal' ? 1 : 0.65) * wanderMul;
       let ax = (Math.cos(p.yaw + weave) * 7 - p.vx * 0.4) * drift;
@@ -159,12 +162,42 @@ export class DaytimePetalsLayer {
         const gdx = toroidalDeltaX(p.x, guidanceTarget.x);
         const gdz = toroidalDeltaZ(p.z, guidanceTarget.z);
         const gdist = Math.hypot(gdx, gdz);
-        if (gdist > 24) {
-          const accel = isBellGuided
-            ? 78 + 28 * bellFactor
-            : 38 + 26 * guidanceTarget.passiveStrength;
-          ax += (gdx / gdist) * accel;
-          az += (gdz / gdist) * accel;
+        if (gdist > 1) {
+          const nX = gdx / gdist;
+          const nZ = gdz / gdist;
+          const baseAccel = isBellGuided
+            ? 66 + 24 * bellFactor
+            : 32 + 22 * guidanceTarget.passiveStrength;
+          // Taper inward pull smoothly near the landmark and eddy around it instead of clumping.
+          const arrivalPull = clamp(
+            (gdist - DAYTIME_ARRIVAL_INNER_DIST) /
+              (DAYTIME_ARRIVAL_SOFT_DIST - DAYTIME_ARRIVAL_INNER_DIST),
+            0,
+            1,
+          );
+          const sway = Math.sin(nowSec * 0.8 + p.phase) * (isBellGuided ? 11 : 14);
+          ax += nX * baseAccel * arrivalPull - nZ * sway;
+          az += nZ * baseAccel * arrivalPull + nX * sway;
+          if (gdist < DAYTIME_ARRIVAL_SOFT_DIST) {
+            const swirlDir = idx % 2 === 0 ? 1 : -1;
+            const swirlStrength = (1 - arrivalPull) * 18;
+            ax += -nZ * swirlDir * swirlStrength;
+            az += nX * swirlDir * swirlStrength;
+          }
+        }
+      }
+
+      // Soft personal separation so guided petals & glints stay airy and never pile into one spot.
+      for (let j = 0; j < this.particles.length; j++) {
+        if (j === idx) continue;
+        const other = this.particles[j];
+        const sdx = toroidalDeltaX(other.x, p.x);
+        const sdz = toroidalDeltaZ(other.z, p.z);
+        const sdist = Math.hypot(sdx, sdz);
+        if (sdist > 0.5 && sdist < DAYTIME_SEPARATION_DIST) {
+          const push = (1 - sdist / DAYTIME_SEPARATION_DIST) * 34;
+          ax += (sdx / sdist) * push;
+          az += (sdz / sdist) * push;
         }
       }
 
