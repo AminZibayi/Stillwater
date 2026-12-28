@@ -62,7 +62,10 @@ const BELL_NUDGE_SEC = 4.0;
 const GUIDED_CORRIDOR_MAX_DIST = 680;
 const GUIDED_CORRIDOR_MIN_ALONG = -160;
 const GUIDED_BELL_NEAR_BOAT = 640;
-const GUIDED_BELL_COUNT = 9;
+const GUIDED_BELL_COUNT = 7;
+const FIREFLY_SEPARATION_DIST = 58;
+const FIREFLY_ARRIVAL_SOFT_DIST = 160;
+const FIREFLY_ARRIVAL_INNER_DIST = 68;
 
 /** Selects world-space corridor indices biased toward the boat→target line (never bow-orbiting). */
 export function selectGuidedCorridorIndices(
@@ -430,12 +433,12 @@ export class FireflySystem {
       );
     }
 
-    // Legible corridor drift: 5–7 world-space fireflies passively bias along the
-    // boat→target corridor (8–10 during Water Bell resonance), never orbiting the bow.
+    // Legible corridor drift: 4–6 world-space fireflies passively bias along the
+    // boat→target corridor (7 during Water Bell resonance), never orbiting the bow.
     const guidedCount = guidanceTarget
       ? bellActive
         ? GUIDED_BELL_COUNT
-        : clamp(Math.round(5 + guidanceTarget.passiveStrength * 2), 5, 7)
+        : clamp(Math.round(4 + guidanceTarget.passiveStrength * 2), 4, 6)
       : 0;
     const guidedIdx = guidanceTarget
       ? selectGuidedCorridorIndices(
@@ -554,7 +557,7 @@ export class FireflySystem {
         ff.wanderTimer = 0.75 + Math.random() * 1.75;
       }
       const weave = Math.sin(nowSec * 1.45 + ff.phase) * 0.45;
-      const wanderScale = isBellGuided ? 0.22 : isGuided ? 0.45 : 1;
+      const wanderScale = isBellGuided ? 0.42 : isGuided ? 0.72 : 1;
       let ax = Math.cos(ff.wanderAngle + weave) * 18 * wanderScale;
       let az = Math.sin(ff.wanderAngle + weave) * 15 * wanderScale;
 
@@ -614,23 +617,50 @@ export class FireflySystem {
       }
 
       // Smart legible guidance drift along the boat→target corridor,
-      // sharpened during the 4.0s Water Bell call-and-response window.
+      // tapered into a loose ambient swirl near the target so fireflies never clump.
       if (isGuided && guidanceTarget) {
         const gdx = toroidalDeltaX(ff.x, guidanceTarget.x);
         const gdz = toroidalDeltaZ(ff.z, guidanceTarget.z);
         const gdist = Math.hypot(gdx, gdz);
-        if (gdist > 24) {
+        if (gdist > 1) {
           const nX = gdx / gdist;
           const nZ = gdz / gdist;
-          const accel = isBellGuided
-            ? 115 + 30 * bellFactor
-            : 58 + 38 * guidanceTarget.passiveStrength;
-          ax += nX * accel;
-          az += nZ * accel;
+          const baseAccel = isBellGuided
+            ? 96 + 26 * bellFactor
+            : 46 + 30 * guidanceTarget.passiveStrength;
+          // Taper inward pull gently as fireflies near the landmark and drift freely around it.
+          const arrivalPull = clamp(
+            (gdist - FIREFLY_ARRIVAL_INNER_DIST) /
+              (FIREFLY_ARRIVAL_SOFT_DIST - FIREFLY_ARRIVAL_INNER_DIST),
+            0,
+            1,
+          );
+          const sway = Math.sin(nowSec * 0.9 + ff.phase) * (isBellGuided ? 14 : 18);
+          ax += nX * baseAccel * arrivalPull - nZ * sway;
+          az += nZ * baseAccel * arrivalPull + nX * sway;
+          if (gdist < FIREFLY_ARRIVAL_SOFT_DIST) {
+            const swirlStrength = (1 - arrivalPull) * 24;
+            ax += -nZ * ff.orbitDir * swirlStrength;
+            az += nX * ff.orbitDir * swirlStrength;
+          }
           if (isBellGuided && ff.flashState === 'rest' && Math.random() < dt * 4.5) {
             ff.flashState = 'rise';
             ff.flashAge = 0;
           }
+        }
+      }
+
+      // Soft personal separation so drifting/guiding fireflies stay airy and never pile into a ball.
+      for (let j = 0; j < this.fireflies.length; j++) {
+        if (j === idx) continue;
+        const other = this.fireflies[j];
+        const sdx = toroidalDeltaX(other.x, ff.x);
+        const sdz = toroidalDeltaZ(other.z, ff.z);
+        const sdist = Math.hypot(sdx, sdz);
+        if (sdist > 0.5 && sdist < FIREFLY_SEPARATION_DIST) {
+          const push = (1 - sdist / FIREFLY_SEPARATION_DIST) * 44;
+          ax += (sdx / sdist) * push;
+          az += (sdz / sdist) * push;
         }
       }
 
