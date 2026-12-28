@@ -89,14 +89,20 @@ describe('Drift-Bottle Spawn Plan, Compass Bearing & Spatial Beacon', () => {
       expect(getBiomeAt(placement.cx, placement.cz).id).toBe(bottle.biomeId);
       expect(getBiomeAtWorld(placement.x, placement.z).id).toBe(bottle.biomeId);
 
-      expect(placement.x).toBeGreaterThanOrEqual(placement.cx * CHUNK_SIZE + 200);
-      expect(placement.x).toBeLessThanOrEqual((placement.cx + 1) * CHUNK_SIZE - 200);
-      expect(placement.z).toBeGreaterThanOrEqual(placement.cz * CHUNK_SIZE + 200);
-      expect(placement.z).toBeLessThanOrEqual((placement.cz + 1) * CHUNK_SIZE - 200);
+      expect(placement.x).toBeGreaterThanOrEqual(placement.pickupCx * CHUNK_SIZE + 200);
+      expect(placement.x).toBeLessThanOrEqual((placement.pickupCx + 1) * CHUNK_SIZE - 200);
+      expect(placement.z).toBeGreaterThanOrEqual(placement.pickupCz * CHUNK_SIZE + 200);
+      expect(placement.z).toBeLessThanOrEqual((placement.pickupCz + 1) * CHUNK_SIZE - 200);
 
       const sigProp = getChunkSignaturePropWorldPos(placement.cx, placement.cz);
       expect(placement.targetX).toBe(sigProp.x);
       expect(placement.targetZ).toBe(sigProp.z);
+
+      if (placement.bottleId !== 'bottle_02_bells') {
+        expect(
+          toroidalDistance(placement.x, placement.z, placement.targetX, placement.targetZ),
+        ).toBeGreaterThanOrEqual(750);
+      }
 
       if (placement.biomeId === 'lantern_cove') {
         expect(toroidalDistance(placement.x, placement.z, 0, 0)).toBeGreaterThanOrEqual(160);
@@ -225,14 +231,14 @@ describe('All 10 Multi-Step Stamps', () => {
     controller.onReedPostBrushed(save, 1);
     expect(controller.getReedPostStage()).toBe(0);
 
-    // Ascending order opens 6s harmonic tail window
+    // Ascending order opens 10s harmonic tail window
     expect(controller.onReedPostBrushed(save, 0).progressEvent?.count).toBe(1);
     expect(controller.onReedPostBrushed(save, 1).progressEvent?.count).toBe(2);
     expect(controller.onReedPostBrushed(save, 2).progressEvent?.count).toBe(3);
-    expect(controller.getReedHarmonicWindowSec()).toBeCloseTo(6.0, 5);
+    expect(controller.getReedHarmonicWindowSec()).toBeCloseTo(10.0, 5);
 
     // Letting window expire resets gently
-    controller.advanceTime(6.1);
+    controller.advanceTime(10.1);
     expect(controller.getReedHarmonicWindowSec()).toBe(0);
     const lateChime = controller.onChime(save, {
       boatX: 100,

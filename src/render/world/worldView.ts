@@ -143,7 +143,7 @@ export class WorldView {
     };
 
     for (const plan of getDriftBottleSpawnPlan()) {
-      this.bottlePlanByChunk.set(`${plan.cx},${plan.cz}`, plan);
+      this.bottlePlanByChunk.set(`${plan.pickupCx},${plan.pickupCz}`, plan);
     }
 
     this.chunkView = new ChunkView({

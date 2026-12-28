@@ -186,7 +186,8 @@ export function updateAndRenderSignaturePropView(
           color: prop.reedPostCooldowns[pi] > 1.2 ? 0xf4cf76 : rippleHex,
           alpha: activeGlow,
         });
-        const h = 34 + (pi === 1 ? 7 : 0);
+        // Clearly ascending heights left -> right (deepest -> highest pitch)
+        const h = 28 + pi * 9;
         const tip = rx + prop.bend + sway;
         g.moveTo(rx, ry + 2)
           .quadraticCurveTo(rx + (prop.bend + sway) * 0.4, ry - h * 0.5, tip, ry - h)
