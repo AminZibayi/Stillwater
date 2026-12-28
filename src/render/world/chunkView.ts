@@ -278,14 +278,21 @@ export class ChunkView {
     const lanRz = 9.5;
     const sigPos = getChunkSignaturePropWorldPos(cx, cz);
 
-    // 2a. Reserve Origin Boathouse & Old Pier at (0,0)
+    // 2a. Reserve Origin Boathouse & Old Pier at the wrapped origin chunk offset
     if (isOrigin) {
       for (const col of BOATHOUSE_LAYOUT.colliders) {
-        footprints.push({ x: col.x, z: col.z, rx: col.r, rz: col.r, kind: 'pier', solid: true });
+        footprints.push({
+          x: col.x + ox,
+          z: col.z + oz,
+          rx: col.r,
+          rz: col.r,
+          kind: 'pier',
+          solid: true,
+        });
       }
       footprints.push({
-        x: BOATHOUSE_LAYOUT.slipX,
-        z: BOATHOUSE_LAYOUT.slipZ,
+        x: BOATHOUSE_LAYOUT.slipX + ox,
+        z: BOATHOUSE_LAYOUT.slipZ + oz,
         rx: BOATHOUSE_LAYOUT.slipRadius,
         rz: BOATHOUSE_LAYOUT.slipRadius,
         kind: 'slip',
@@ -345,7 +352,7 @@ export class ChunkView {
 
     // 2c. Origin Boathouse or Outpost Mooring Pier (reserved before random islands & flora)
     const pier = isOrigin
-      ? createOriginBoathouse(this.deps, colliders, this.deps.sim.boathouseRestored)
+      ? createOriginBoathouse(this.deps, colliders, this.deps.sim.boathouseRestored, ox, oz)
       : hasPier
         ? createOutpostPier(
             this.deps,
@@ -469,15 +476,14 @@ export class ChunkView {
       const z = oz + 150 + rng() * (CHUNK_SIZE - 300);
       const r = 40 + rng() * 26;
       const candExtents = computeIslandExtents(biome.id, r);
-      if (Math.hypot(x, z) < 240) continue;
+      if (Math.hypot(x, z) < 240 || (isOrigin && Math.hypot(x - ox, z - oz) < 240)) continue;
       if (
-        cx === 0 &&
-        cz === 0 &&
-        Math.hypot(x - BOATHOUSE_LAYOUT.isletX, z - BOATHOUSE_LAYOUT.isletZ) < 245
+        isOrigin &&
+        Math.hypot(x - (BOATHOUSE_LAYOUT.isletX + ox), z - (BOATHOUSE_LAYOUT.isletZ + oz)) < 245
       ) {
         continue;
       }
-      if (cx === 0 && cz === 0 && Math.hypot(x - 340, z + 210) < 180) continue;
+      if (isOrigin && Math.hypot(x - (ox + 340), z - (oz - 210)) < 180) continue;
       // Never allow an island edge or body to collide with the chunk's Stone Lantern Shrine
       if (
         evaluateShrineIslandRelation(lanX, lanZ, lanR, {
@@ -563,10 +569,10 @@ export class ChunkView {
         const padR = 14 + rng() * 8;
         if (!isPointClearOfFootprints(px, pz, padR + 18, footprints)) continue;
         if (
-          cx === 0 &&
-          cz === 0 &&
-          (Math.hypot(px - BOATHOUSE_LAYOUT.isletX, pz - BOATHOUSE_LAYOUT.isletZ) < 145 ||
-            Math.hypot(px - BOATHOUSE_LAYOUT.slipX, pz - BOATHOUSE_LAYOUT.slipZ) < 75)
+          isOrigin &&
+          (Math.hypot(px - (BOATHOUSE_LAYOUT.isletX + ox), pz - (BOATHOUSE_LAYOUT.isletZ + oz)) <
+            145 ||
+            Math.hypot(px - (BOATHOUSE_LAYOUT.slipX + ox), pz - (BOATHOUSE_LAYOUT.slipZ + oz)) < 75)
         ) {
           continue;
         }
@@ -628,10 +634,10 @@ export class ChunkView {
       const rx = ox + 85 + rng() * (CHUNK_SIZE - 170);
       const rz = oz + 85 + rng() * (CHUNK_SIZE - 170);
       if (
-        cx === 0 &&
-        cz === 0 &&
-        (Math.hypot(rx - BOATHOUSE_LAYOUT.isletX, rz - BOATHOUSE_LAYOUT.isletZ) < 145 ||
-          Math.hypot(rx - BOATHOUSE_LAYOUT.slipX, rz - BOATHOUSE_LAYOUT.slipZ) < 75)
+        isOrigin &&
+        (Math.hypot(rx - (BOATHOUSE_LAYOUT.isletX + ox), rz - (BOATHOUSE_LAYOUT.isletZ + oz)) <
+          145 ||
+          Math.hypot(rx - (BOATHOUSE_LAYOUT.slipX + ox), rz - (BOATHOUSE_LAYOUT.slipZ + oz)) < 75)
       ) {
         continue;
       }

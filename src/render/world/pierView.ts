@@ -31,10 +31,10 @@ export function renderMooringPierView(
 
   const iso = worldToIso(pier.x, pier.z);
   const slipIso = worldToIso(pier.slipX, pier.slipZ);
+  const boathouseOx = pier.kind === 'boathouse' ? pier.x - BOATHOUSE_LAYOUT.pierX : 0;
+  const boathouseOz = pier.kind === 'boathouse' ? pier.z - BOATHOUSE_LAYOUT.pierZ : 0;
   pier.container.position.set(iso.x, iso.y);
-  pier.container.zIndex = Math.round(
-    pier.kind === 'boathouse' ? BOATHOUSE_LAYOUT.pierZ + 12 : pier.z + 4,
-  );
+  pier.container.zIndex = Math.round(pier.kind === 'boathouse' ? pier.z + 12 : pier.z + 4);
 
   const lanHex = rgbToHex(palette.lanternGlow);
   const lanRefHex = rgbToHex(palette.lanternReflect);
@@ -98,12 +98,14 @@ export function renderMooringPierView(
   if (pier.kind === 'boathouse') {
     // 1. Organic crescent islet matching pond island language (zIndex behind cabin & boat)
     if (pier.isletContainer && pier.isletGfx && pier.isletPts) {
-      const iIso = worldToIso(BOATHOUSE_LAYOUT.isletX, BOATHOUSE_LAYOUT.isletZ);
+      const isletX = BOATHOUSE_LAYOUT.isletX + boathouseOx;
+      const isletZ = BOATHOUSE_LAYOUT.isletZ + boathouseOz;
+      const iIso = worldToIso(isletX, isletZ);
       pier.isletContainer.position.set(iIso.x, iIso.y);
-      pier.isletContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.isletZ - 24);
+      pier.isletContainer.zIndex = Math.round(isletZ - 24);
       const ig = pier.isletGfx;
       ig.clear();
-      const rimPulse = 1.07 + Math.sin(nowSec * 1.3 + BOATHOUSE_LAYOUT.isletX * 0.02) * 0.016;
+      const rimPulse = 1.07 + Math.sin(nowSec * 1.3 + isletX * 0.02) * 0.016;
       traceSmoothClosedLoop(
         ig,
         pier.isletPts.map((p) => ({ x: p.x * rimPulse, y: p.y * rimPulse + 2 })),
@@ -164,9 +166,11 @@ export function renderMooringPierView(
 
     // 2. Architectural 2.5D Timber Boathouse Cabin (swept curved roof, proper porch eave, zero skew)
     if (pier.cabinContainer && pier.cabinGfx) {
-      const cIso = worldToIso(BOATHOUSE_LAYOUT.cabinX, BOATHOUSE_LAYOUT.cabinZ);
+      const cabinX = BOATHOUSE_LAYOUT.cabinX + boathouseOx;
+      const cabinZ = BOATHOUSE_LAYOUT.cabinZ + boathouseOz;
+      const cIso = worldToIso(cabinX, cabinZ);
       pier.cabinContainer.position.set(cIso.x, cIso.y);
-      pier.cabinContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.cabinZ + 6);
+      pier.cabinContainer.zIndex = Math.round(cabinZ + 6);
       const cg = pier.cabinGfx;
       cg.clear();
 

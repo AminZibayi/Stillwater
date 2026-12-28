@@ -27,6 +27,8 @@ export function createOriginBoathouse(
   deps: ChunkLandmarkDeps,
   colliders: StaticColliderRegistry,
   boathouseRestored: boolean,
+  ox = 0,
+  oz = 0,
 ): MooringPier {
   const rng = alea('origin-boathouse-islet-v1');
   const r = 58;
@@ -50,13 +52,13 @@ export function createOriginBoathouse(
   const isletContainer = new Container();
   const isletGfx = new Graphics();
   isletContainer.addChild(isletGfx);
-  isletContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.isletZ);
+  isletContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.isletZ + oz);
   deps.terrainLayer.addChild(isletContainer);
 
   const cabinContainer = new Container();
   const cabinGfx = new Graphics();
   cabinContainer.addChild(cabinGfx);
-  cabinContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.cabinZ + 6);
+  cabinContainer.zIndex = Math.round(BOATHOUSE_LAYOUT.cabinZ + oz + 6);
   deps.entityLayer.addChild(cabinContainer);
 
   const container = new Container();
@@ -66,7 +68,7 @@ export function createOriginBoathouse(
   bulbGfx.filters = [glow];
   container.addChild(gfx);
   container.addChild(bulbGfx);
-  container.zIndex = Math.round(BOATHOUSE_LAYOUT.pierZ + 12);
+  container.zIndex = Math.round(BOATHOUSE_LAYOUT.pierZ + oz + 12);
   deps.entityLayer.addChild(container);
 
   const slipGfx = new Graphics();
@@ -81,13 +83,15 @@ export function createOriginBoathouse(
 
   const colliderEntries: ColliderEntry[] = [];
   for (const c of BOATHOUSE_LAYOUT.colliders) {
+    const cx = c.x + ox;
+    const cz = c.z + oz;
     const colliderHandle =
       c.kind === 'islet'
-        ? colliders.addConvexHull(c.x, c.z, isoPtsToWorldHull(isletPts, 0.96), c.r)
-        : addEllipticalCollider(colliders, c.x, c.z, c.rx, c.rz);
+        ? colliders.addConvexHull(cx, cz, isoPtsToWorldHull(isletPts, 0.96), c.r)
+        : addEllipticalCollider(colliders, cx, cz, c.rx, c.rz);
     colliderEntries.push({
-      x: c.x,
-      z: c.z,
+      x: cx,
+      z: cz,
       r: c.r,
       rx: c.rx,
       rz: c.rz,
@@ -99,10 +103,10 @@ export function createOriginBoathouse(
     id: 'pier:boathouse',
     kind: 'boathouse',
     biomeId: 'lantern_cove',
-    x: BOATHOUSE_LAYOUT.pierX,
-    z: BOATHOUSE_LAYOUT.pierZ,
-    slipX: BOATHOUSE_LAYOUT.slipX,
-    slipZ: BOATHOUSE_LAYOUT.slipZ,
+    x: BOATHOUSE_LAYOUT.pierX + ox,
+    z: BOATHOUSE_LAYOUT.pierZ + oz,
+    slipX: BOATHOUSE_LAYOUT.slipX + ox,
+    slipZ: BOATHOUSE_LAYOUT.slipZ + oz,
     slipRadius: BOATHOUSE_LAYOUT.slipRadius,
     restored: boathouseRestored,
     colliders: colliderEntries,
