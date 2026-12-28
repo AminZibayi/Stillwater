@@ -179,6 +179,10 @@ export class PondAudioEngine {
     this.applyMix();
   }
 
+  public getVolume(channel: VolumeChannel): number {
+    return this.state.volumes[channel];
+  }
+
   private applyMix(): void {
     if (!this.initialized) return;
     const now = Tone.now();
