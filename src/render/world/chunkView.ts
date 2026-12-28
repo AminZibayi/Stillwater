@@ -284,8 +284,8 @@ export class ChunkView {
         footprints.push({
           x: col.x + ox,
           z: col.z + oz,
-          rx: col.rx ?? col.r,
-          rz: col.rz ?? col.r,
+          rx: col.rx,
+          rz: col.rz,
           kind: 'pier',
           solid: true,
         });
