@@ -161,7 +161,7 @@ export function renderSkiff(
   const rig = boat.rig;
   const choreo = boat.lanternChoreo;
   const holdingLantern = choreo.stage !== 'idle';
-  const pickupKin = getPickupKinematics(scene.pickupPose);
+  const pickupKin = getPickupKinematics(scene.pickupPose, holdingLantern);
   const roll = boat.roll + pickupKin.rollBias;
   const midRollY = roll * 40;
 
