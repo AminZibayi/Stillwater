@@ -1,8 +1,13 @@
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import { HORIZON_CREST, sampleHorizonY } from '@/render/shaders/horizonCurve';
-import { type SkyMoodState, resolveSkyState, stepSkyMoodState } from '@/render/shaders/skyShader';
+import {
+  SkyCanopyFilter,
+  type SkyMoodState,
+  resolveSkyState,
+  stepSkyMoodState,
+} from '@/render/shaders/skyShader';
 import skySrc from '@/render/shaders/skyShader.ts?raw';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const TIMES = ['dawn', 'jade', 'dusk', 'midnight'] as const;
 const WEATHERS = ['still', 'breeze', 'mist', 'rain'] as const;
@@ -158,6 +163,78 @@ describe('stepSkyMoodState smooth transitions', () => {
     for (let i = 0; i < 600; i++) tick(state, 1 / 60, 'dusk', 'rain');
     expect(state.sunVisibility).toBeLessThan(0.001);
     expect(state.cloudCover).toBeGreaterThan(0.9);
+  });
+});
+
+describe('SkyCanopyFilter.snapTo', () => {
+  beforeAll(() => {
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        getContext: () => null,
+      }),
+    });
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('immediately snaps dusk -> dawn colors, celestials, clouds, and weather in one call', () => {
+    const filter = new SkyCanopyFilter();
+    filter.update(1 / 60, 1.5, 240, 1280, 38, 'dusk', 'rain', 0.4, 1);
+
+    const dawn = resolveSkyState('dawn', 'mist');
+    filter.snapTo('dawn', 'mist', 0.85, 0.5);
+
+    const u = filter.resources.skyUniforms.uniforms;
+    const zc = u.uZenithColor as Float32Array;
+    const mc = u.uMidColor as Float32Array;
+    const hc = u.uHorizonColor as Float32Array;
+    const sp = u.uSunParams as Float32Array;
+    const mp = u.uMoonParams as Float32Array;
+    const w = u.uWeather as Float32Array;
+    const res = u.uResolution as Float32Array;
+
+    expect(zc[0]).toBeCloseTo(dawn.zenith[0] / 255, 5);
+    expect(zc[1]).toBeCloseTo(dawn.zenith[1] / 255, 5);
+    expect(zc[2]).toBeCloseTo(dawn.zenith[2] / 255, 5);
+    expect(mc[0]).toBeCloseTo(dawn.mid[0] / 255, 5);
+    expect(mc[3]).toBeCloseTo(dawn.cloudCover, 5);
+    expect(hc[0]).toBeCloseTo(dawn.horizon[0] / 255, 5);
+    expect(hc[1]).toBeCloseTo(dawn.horizon[1] / 255, 5);
+    expect(hc[2]).toBeCloseTo(dawn.horizon[2] / 255, 5);
+    expect(sp[0]).toBeCloseTo(dawn.sunNx, 5);
+    expect(sp[3]).toBeCloseTo(dawn.sunVisibility, 5);
+    expect(mp[3]).toBeCloseTo(dawn.moonVisibility, 5);
+    expect(w[0]).toBe(1);
+    expect(w[1]).toBe(0);
+    expect(w[2]).toBe(0);
+    expect(w[3]).toBeCloseTo(0.85, 5);
+    // Preserves previously synced resolution/camera uniforms.
+    expect(res[0]).toBe(1280);
+    expect(res[2]).toBe(240);
+    expect(res[3]).toBeCloseTo(1.5, 5);
+  });
+
+  it('snaps stars and moon immediately for midnight still and respects starAlphaMul', () => {
+    const filter = new SkyCanopyFilter();
+    filter.snapTo('dusk', 'still');
+    filter.snapTo('midnight', 'still', 1, 0.5);
+
+    const midnight = resolveSkyState('midnight', 'still');
+    const u = filter.resources.skyUniforms.uniforms;
+    const zc = u.uZenithColor as Float32Array;
+    const sp = u.uSunParams as Float32Array;
+    const mp = u.uMoonParams as Float32Array;
+    const w = u.uWeather as Float32Array;
+
+    expect(sp[3]).toBe(0);
+    expect(mp[3]).toBe(1);
+    expect(zc[3]).toBeCloseTo(midnight.starIntensity * 0.5, 5);
+    expect(w[0]).toBe(0);
+    expect(w[1]).toBe(0);
+    expect(w[2]).toBe(0);
+    expect(w[3]).toBe(1);
   });
 });
 

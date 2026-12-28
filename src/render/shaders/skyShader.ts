@@ -980,6 +980,25 @@ export class SkyCanopyFilter extends Filter {
     });
   }
 
+  /**
+   * Immediately snaps all sky mood colors, celestial visibility, cloud, star, and weather
+   * uniforms to the resolved target state with zero lerp lag (e.g., dev instant-snap).
+   */
+  public snapTo(
+    timeOfDay: TimeOfDay,
+    weather: WeatherMode,
+    awakenedRatio = 1,
+    starAlphaMul = 1,
+  ): void {
+    this.state = resolveSkyState(timeOfDay, weather);
+    this.mistBlend = weather === 'mist' ? 1 : 0;
+    this.rainBlend = weather === 'rain' ? 1 : 0;
+    this.breezeBlend = weather === 'breeze' ? 1 : 0;
+    this.awakenedBlend = Math.max(0, Math.min(1, awakenedRatio));
+    this.initialized = true;
+    this.syncMoodUniforms(starAlphaMul);
+  }
+
   public update(
     dt: number,
     timeSec: number,
@@ -989,6 +1008,7 @@ export class SkyCanopyFilter extends Filter {
     timeOfDay: TimeOfDay,
     weather: WeatherMode,
     awakenedRatio = 1,
+    starAlphaMul = 1,
   ): void {
     const target = resolveSkyState(timeOfDay, weather);
     const targetMist = weather === 'mist' ? 1 : 0;
@@ -1023,11 +1043,18 @@ export class SkyCanopyFilter extends Filter {
     res[2] = camX;
     res[3] = timeSec;
 
+    this.syncMoodUniforms(starAlphaMul);
+  }
+
+  private syncMoodUniforms(starAlphaMul: number): void {
+    const u = this.resources.skyUniforms.uniforms;
+
     const zc = u.uZenithColor as Float32Array;
     zc[0] = this.state.zenith[0] / 255;
     zc[1] = this.state.zenith[1] / 255;
     zc[2] = this.state.zenith[2] / 255;
-    zc[3] = this.state.starIntensity;
+    const starMul = Number.isFinite(starAlphaMul) ? Math.max(0, starAlphaMul) : 1;
+    zc[3] = Math.max(0, Math.min(1, this.state.starIntensity * starMul));
 
     const mc = u.uMidColor as Float32Array;
     mc[0] = this.state.mid[0] / 255;

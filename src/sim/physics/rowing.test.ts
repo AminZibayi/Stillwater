@@ -130,6 +130,24 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
     expect(openWater).toEqual({ x: 500, z: 500 });
   });
 
+  it('supports independent boat tuning overrides and finite noclip state', () => {
+    const boat = new BoatSimulation();
+    boat.tuning = { ...boat.tuning, maxSpeedMul: 2.5, turnMul: 0.25, noclip: true };
+    expect(boat.tuning.maxSpeedMul).toBe(2.5);
+    expect(boat.tuning.turnMul).toBe(0.25);
+    expect(boat.tuning.noclip).toBe(true);
+
+    boat.teleport(200, 100);
+    boat.step(0.016, 1, 0, 0, 0, noopCallbacks, [{ x: 200, z: 100, r: 55 }]);
+    boat.teleport(200, 100);
+
+    boat.tuning.noclip = false;
+    boat.step(0.016, 2, 0, 0, 0, noopCallbacks, [{ x: 200, z: 100, r: 55 }]);
+    expect(Math.hypot(boat.x - 200, boat.z - 100)).toBeGreaterThanOrEqual(55 + 52 - 0.1);
+    expect(Number.isFinite(boat.x)).toBe(true);
+    expect(Number.isFinite(boat.z)).toBe(true);
+  });
+
   it('allows close north/south shrine clearance and avoids stretching only in its contour', () => {
     const shrine: IslandObstacle[] = [{ x: 0, z: 0, r: 11, rx: 12, rz: 9.5 }];
     const northTarget = projectTargetOutOfIslands(0, -28, shrine);
@@ -634,5 +652,20 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
     });
     expect(launch.lastSteeringInputMag).toBe(0);
     expect(launch.isActivelyThrusting).toBe(false);
+  });
+
+  it('teleports atomically and resets velocity and active bottle approach', () => {
+    const boat = new BoatSimulation();
+    boat.vx = 95;
+    boat.vz = -40;
+    boat.startBottleApproach({ id: 'b1', x: 200, z: 100 });
+    boat.teleport(640, -320, 1.25);
+
+    expect(boat.x).toBe(640);
+    expect(boat.z).toBe(-320);
+    expect(boat.vx).toBe(0);
+    expect(boat.vz).toBe(0);
+    expect(boat.heading).toBe(1.25);
+    expect(boat.bottleApproach.phase).toBe('idle');
   });
 });

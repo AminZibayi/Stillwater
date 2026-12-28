@@ -368,6 +368,7 @@ export interface PersistenceSlice {
   readonly save: StillwaterSaveV1;
   persistNow(): boolean;
   schedulePersist(): void;
+  cancelAndDispose(): void;
 }
 
 export function createPersistenceSlice(deps: {
@@ -381,6 +382,9 @@ export function createPersistenceSlice(deps: {
     },
     schedulePersist() {
       deps.coordinator.schedulePersist();
+    },
+    cancelAndDispose() {
+      deps.coordinator.cancelAndDispose();
     },
   };
 }

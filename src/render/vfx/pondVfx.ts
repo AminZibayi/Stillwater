@@ -13,6 +13,10 @@ import { EddySystem } from '@/render/vfx/eddies';
 import { type FireflyAnchor, FireflySystem } from '@/render/vfx/fireflies';
 import { LanternGlowSystem } from '@/render/vfx/lanternGlow';
 import { RippleSystem, type SoftWaterRingOptions } from '@/render/vfx/ripples';
+import {
+  ScenarioSpotlightSystem,
+  type SpotlightRenderInput,
+} from '@/render/vfx/scenarioSpotlights';
 import { StampReflectionSystem } from '@/render/vfx/stampReflection';
 import { type WakeSample, WakeSystem } from '@/render/vfx/wake';
 import { WeatherSystem } from '@/render/vfx/weather';
@@ -55,6 +59,7 @@ export class PondVfx {
   private readonly fireflies: FireflySystem;
   private readonly lanternGlow: LanternGlowSystem;
   private readonly weather: WeatherSystem;
+  private readonly spotlight: ScenarioSpotlightSystem;
   private currentSilentGlideAlpha = 0;
 
   constructor() {
@@ -73,6 +78,10 @@ export class PondVfx {
     // True continuous exponential-falloff radial glow texture (zero banding!)
     this.glowTex = createRadialGlowTexture(48);
     this.wake = this.wakeSystem.samples;
+
+    this.spotlight = new ScenarioSpotlightSystem(this.glowTex);
+    this.underLayer.addChild(this.spotlight.underLayer);
+    this.overLayer.addChild(this.spotlight.overLayer);
 
     this.stamps = new StampReflectionSystem(this.glowTex, this.waterStampLayer, this.waterStampGfx);
     this.fireflies = new FireflySystem(
@@ -226,6 +235,7 @@ export class PondVfx {
     this.eddies.shiftOrigin(shiftX, shiftZ);
     this.weather.shiftOrigin(shiftX, shiftZ);
     this.fireflies.shiftOrigin(shiftX, shiftZ);
+    this.spotlight.shiftOrigin(shiftX, shiftZ);
   }
 
   public updateAndRender(
@@ -250,6 +260,7 @@ export class PondVfx {
     timeOfDay: TimeOfDay = 'dusk',
     silentGlideAlpha = 0,
     fireflyAnchors?: readonly FireflyAnchor[],
+    spotlight?: SpotlightRenderInput,
   ): void {
     this.currentSilentGlideAlpha = clamp(silentGlideAlpha, 0, 1);
     const safeZoom = Math.max(0.25, cameraZoom);
@@ -344,5 +355,18 @@ export class PondVfx {
     this.lanternGlow.updateAwakeningMotes(dt, nowSec);
     this.lanternGlow.updateConvergenceMotes(dt, nowSec);
     this.lanternGlow.updateScreenMotes(dt);
+
+    // 9. ScenarioDirector active phenomenon & biome moment spotlight visuals
+    this.spotlight.updateAndRender({
+      dt,
+      nowSec,
+      boatX,
+      boatZ,
+      camX,
+      camZ,
+      worldViewW,
+      worldViewH,
+      input: spotlight,
+    });
   }
 }
