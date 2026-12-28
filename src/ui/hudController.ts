@@ -239,6 +239,13 @@ export class HudController {
     }
   }
 
+  public setReedPostStage(stage: number): void {
+    const next = Math.max(0, Math.min(3, Math.floor(stage)));
+    if (this.runtime.state.reedPostStage === next) return;
+    this.runtime.state.reedPostStage = next;
+    this.questTracker.refresh();
+  }
+
   public pulseWishLanternRefill(): void {
     this.whisper.pulseWishLanternRefill();
   }

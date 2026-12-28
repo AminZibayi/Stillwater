@@ -137,6 +137,7 @@ export function handleSimEvent(
         event.x,
         event.z,
       );
+      hud.setReedPostStage?.(missionController.getReedPostStage());
       break;
     }
     case 'finalePlinthLit': {

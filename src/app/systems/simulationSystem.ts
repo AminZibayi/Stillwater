@@ -33,6 +33,7 @@ export class SimulationSystem {
   private prevHeading: number;
   private prevHeronFlushed = false;
   private tutorialRowed: boolean;
+  private lastReedPostStage = 0;
   private readonly passedBoardwalkSpans = new Set<number>();
   private readonly wishLanternScratch: Array<{
     id: string;
@@ -385,6 +386,11 @@ export class SimulationSystem {
       dt,
     );
     world.setLotusTriangleLit(missionController.getLotusTriangleLit());
+    const reedStage = missionController.getReedPostStage();
+    if (reedStage !== this.lastReedPostStage) {
+      this.lastReedPostStage = reedStage;
+      hud.setReedPostStage(reedStage);
+    }
     mission.handleMissionResult(stepRes, boat.x, boat.z);
 
     const stepDistM = (speed * dt) / 10;

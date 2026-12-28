@@ -102,6 +102,7 @@ export interface UnlockRitualPayload {
 export interface HudState {
   hintDismissed: boolean;
   tutorialRowed: boolean;
+  reedPostStage: number;
   journalDirty: boolean;
   journalRenderedOnce: boolean;
   latestSave: StillwaterSaveV1 | null;
@@ -122,6 +123,7 @@ export function createHudState(): HudState {
   return {
     hintDismissed: false,
     tutorialRowed: false,
+    reedPostStage: 0,
     journalDirty: false,
     journalRenderedOnce: false,
     latestSave: null,

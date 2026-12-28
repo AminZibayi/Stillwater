@@ -131,10 +131,12 @@ export class MissionSystem {
     for (const bottleId of res.completedBottles) {
       const b = DRIFT_BOTTLE_CATALOG.find((item) => item.id === bottleId);
       if (b) {
+        const copy = getBottleCopy(b.id);
+        hud.showToolUnlockWhisper(m.hud_discovery_stamp_earned({ name: copy.stampName }), 400);
         this.rituals.queue({
           dedupeKey: `stamp:${b.id}`,
           style: 'water-reflection',
-          title: getBottleCopy(b.id).title,
+          title: copy.title,
           subtitle: m.hud_discovery_stamp_earned_generic(),
           stampAssetPath: b.stampImage,
           worldAnchor: ritualAnchor,
@@ -317,6 +319,7 @@ export class MissionSystem {
       signatureProp: nearbyProps[0] ?? null,
     });
     world.setLotusTriangleLit(missionController.getLotusTriangleLit());
+    hud.setReedPostStage?.(missionController.getReedPostStage());
     this.handleMissionResult(chimeRes, boat.x, boat.z);
   }
 

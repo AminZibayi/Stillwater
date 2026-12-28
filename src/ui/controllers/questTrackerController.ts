@@ -116,12 +116,22 @@ function formatQuestCopy(
         meta: '',
       };
     case 'onboard_follow_bottle':
+      if (quest.progress === 3 && quest.shrineAct === 'acoustic') {
+        return {
+          glyph,
+          text: isTouch ? m.quest_onboard_ring_bell_touch() : m.quest_onboard_ring_bell_desktop(),
+          meta: `${formatNumber(3)}/${formatNumber(3)}`,
+        };
+      }
       return {
         glyph,
         text: m.quest_onboard_follow_bottle({
           bottleTitle: quest.bottleId ? getBottleCopy(quest.bottleId).title : '',
         }),
-        meta: '',
+        meta:
+          quest.progress !== undefined && quest.total !== undefined
+            ? `${formatNumber(quest.progress)}/${formatNumber(quest.total)}`
+            : '',
       };
     case 'onboard_visit_sundial':
       return {
@@ -130,12 +140,22 @@ function formatQuestCopy(
         meta: '',
       };
     case 'encounter_track_bottle':
+      if (quest.progress === 3 && quest.shrineAct === 'acoustic') {
+        return {
+          glyph,
+          text: isTouch ? m.quest_onboard_ring_bell_touch() : m.quest_onboard_ring_bell_desktop(),
+          meta: `${formatNumber(3)}/${formatNumber(3)}`,
+        };
+      }
       return {
         glyph,
         text: m.quest_encounter_track_bottle({
           bottleTitle: quest.bottleId ? getBottleCopy(quest.bottleId).title : '',
         }),
-        meta: '',
+        meta:
+          quest.progress !== undefined && quest.total !== undefined
+            ? `${formatNumber(quest.progress)}/${formatNumber(quest.total)}`
+            : '',
       };
     case 'encounter_awaken_water': {
       const progress = formatProgress(quest.progress, quest.total);
@@ -213,6 +233,7 @@ export class QuestTrackerController implements UiController {
       ? resolveAmbientQuest({
           save,
           rowedEnough: state.tutorialRowed,
+          reedPostStage: state.reedPostStage,
           currentBiomeId: this.currentBiomeId,
           worldInstrumentNearby: state.nearbyWorldInstrument !== null,
         })

@@ -65,6 +65,8 @@ interface AmbientQuestInput {
   currentBiomeLitCount?: number;
   /** Optional precomputed lit-shrine count for `lantern_cove`. */
   lanternCoveLitCount?: number;
+  /** Progress (`0..3`) through the Whispering Reeds bamboo chime post puzzle. */
+  reedPostStage?: number;
 }
 
 function isKnownBottleId(id: string | null): id is BottleId {
@@ -165,10 +167,24 @@ export function resolveAmbientQuest(input: AmbientQuestInput): AmbientQuestState
       };
     }
     if (isKnownBottleId(save.activeBottleId)) {
+      const reedStage =
+        save.activeBottleId === 'bottle_01_flute' ? Math.max(0, input.reedPostStage ?? 0) : 0;
+      if (reedStage >= 3) {
+        return {
+          id: 'onboard_follow_bottle',
+          kind: 'onboarding',
+          bottleId: save.activeBottleId,
+          shrineAct: 'acoustic',
+          progress: 3,
+          total: 3,
+          hasTouchCopy: true,
+        };
+      }
       return {
         id: 'onboard_follow_bottle',
         kind: 'onboarding',
         bottleId: save.activeBottleId,
+        ...(reedStage > 0 ? { progress: reedStage, total: 3 } : {}),
       };
     }
     if (worldInstrumentNearby) {
@@ -182,10 +198,24 @@ export function resolveAmbientQuest(input: AmbientQuestInput): AmbientQuestState
 
   // Post-onboarding: quiet and empty unless a world encounter is active.
   if (isKnownBottleId(save.activeBottleId)) {
+    const reedStage =
+      save.activeBottleId === 'bottle_01_flute' ? Math.max(0, input.reedPostStage ?? 0) : 0;
+    if (reedStage >= 3) {
+      return {
+        id: 'encounter_track_bottle',
+        kind: 'encounter',
+        bottleId: save.activeBottleId,
+        shrineAct: 'acoustic',
+        progress: 3,
+        total: 3,
+        hasTouchCopy: true,
+      };
+    }
     return {
       id: 'encounter_track_bottle',
       kind: 'encounter',
       bottleId: save.activeBottleId,
+      ...(reedStage > 0 ? { progress: reedStage, total: 3 } : {}),
     };
   }
   if (worldInstrumentNearby) {
