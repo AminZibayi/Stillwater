@@ -1,5 +1,7 @@
-import { solveTwoBoneIK } from '@/sim/physics/rowingSim';
+import { getCostume } from '@/content/cosmetics';
+import { BoatSimulation, projBoat3D, solveTwoBoneIK } from '@/sim/physics/rowingSim';
 import { describe, expect, it } from 'vitest';
+import { computeTorsoSpine } from './boat/costumeRenderer';
 import {
   QUIET_LAUNCH_FOREARM,
   QUIET_LAUNCH_UPPER_ARM,
@@ -7,6 +9,12 @@ import {
   computeQuietLaunchArmRig,
   getPickupKinematics,
 } from './boat/quietLaunchIk';
+import {
+  SKIFF_FOREARM,
+  SKIFF_UPPER_ARM,
+  computeSkiffKaiPaddlePose,
+  solveSkiffElbow,
+} from './boat/skiffRenderer';
 
 const UPPER_ARM = 14.2;
 const FOREARM = 13.8;
@@ -273,5 +281,62 @@ describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
     expect(crossFromShoulder(holding.pNearSh, holding.nearHand, holding.nearElbow)).toBeGreaterThan(
       0,
     );
+  });
+});
+
+describe('Skiff Concept B + Rig 2 Kai paddle & skeleton anatomy bounds', () => {
+  it('keeps both hands forward of the torso, elbows downward, and shaft collinear across all stroke phases', () => {
+    const costume = getCostume('classic_rower');
+    const boat = new BoatSimulation();
+    const hip = { x: -4, y: 0, z: 4.5 };
+
+    for (const side of [1, -1] as const) {
+      for (const strokeWeight of [0, 0.5, 1]) {
+        for (let t = 0; t <= 0.99; t += 0.05) {
+          boat.strokeSide = side;
+          boat.strokeWeight = strokeWeight;
+          boat.strokeT = t;
+          const rig = boat.computePaddleRig3D();
+          const roll = side * 0.03 * strokeWeight;
+          const lean = strokeWeight === 0 ? 0.08 : t < 0.2 ? 0.34 : t < 0.55 ? -0.2 : 0.15;
+          const pHip = projBoat3D(hip, roll);
+          const spine = computeTorsoSpine(pHip, costume, lean, side * 0.35, 1.0, 2.0);
+          const pose = computeSkiffKaiPaddlePose(rig, t, strokeWeight, roll);
+
+          // Both hands stay cleanly in front of the rower (never behind her back)
+          expect(pose.nearHand.x).toBeGreaterThan(pHip.x + 4);
+          expect(pose.farHand.x).toBeGreaterThan(pHip.x + 4);
+
+          // Upper grip, lower grip, and pommel lie collinearly on the rigid paddle shaft
+          const v1x = pose.pUpper.x - pose.pBlade.x;
+          const v1y = pose.pUpper.y - pose.pBlade.y;
+          const v2x = pose.pLower.x - pose.pBlade.x;
+          const v2y = pose.pLower.y - pose.pBlade.y;
+          const cross = Math.abs(v1x * v2y - v1y * v2x);
+          expect(cross).toBeLessThan(1e-3);
+
+          // Both elbows stay finite, preserve bone lengths, and hang cleanly below shoulders
+          const nearElbow = solveSkiffElbow(
+            spine.pNearSh,
+            pose.nearHand,
+            SKIFF_UPPER_ARM,
+            SKIFF_FOREARM,
+          );
+          const farElbow = solveSkiffElbow(
+            spine.pFarSh,
+            pose.farHand,
+            SKIFF_UPPER_ARM,
+            SKIFF_FOREARM,
+          );
+          for (const pt of [nearElbow, farElbow]) finitePoint(pt);
+          expect(Math.abs(dist(spine.pNearSh, nearElbow) - SKIFF_UPPER_ARM)).toBeLessThan(1e-3);
+          expect(Math.abs(dist(spine.pFarSh, farElbow) - SKIFF_UPPER_ARM)).toBeLessThan(1e-3);
+          expect(nearElbow.y).toBeGreaterThan(spine.pNearSh.y);
+          expect(farElbow.y).toBeGreaterThan(spine.pFarSh.y);
+          // Upper grip never locks the arm out horizontally far from the body
+          expect(pose.upperGrip3D.x).toBeLessThanOrEqual(12.85);
+        }
+      }
+    }
   });
 });

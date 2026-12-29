@@ -45,6 +45,8 @@ export class BoatRenderer {
     scarfWave: 0,
     clothLag: 0,
     clothVel: 0,
+    clothNodes: [0, 0, 0],
+    clothNodeVels: [0, 0, 0],
     prevLean: 0,
     propAngle: 0.45,
     pickupPose: { active: false, side: 'starboard', progress: 0 },
@@ -179,13 +181,25 @@ export class BoatRenderer {
     const speed = Math.hypot(boat.vx, boat.vz);
     this.scene.scarfWave = lerp(this.scene.scarfWave, clamp(speed / 65, 0.18, 1.35), 0.12);
 
-    // Rig 2 spring-damped secondary cloth & hair chain impulse from stroke & boat speed
+    // Rig 2 3-node spring-damped secondary cloth & hair chain driven by velocity & stroke accel
     const leanRate = dt > 0.001 ? clamp((boat.torsoLean - this.scene.prevLean) / dt, -4, 4) : 0;
     this.scene.prevLean = boat.torsoLean;
     const targetLag = clamp(speed / 72 - leanRate * 0.22, -0.65, 1.45);
-    this.scene.clothVel +=
-      ((targetLag - this.scene.clothLag) * 26 - this.scene.clothVel * 5.2) * dt;
-    this.scene.clothLag = clamp(this.scene.clothLag + this.scene.clothVel * dt, -0.9, 1.8);
+    const nodes = this.scene.clothNodes;
+    const vels = this.scene.clothNodeVels;
+    const springs: readonly [number, number][] = [
+      [30, 6.2],
+      [24, 5.4],
+      [18, 4.6],
+    ];
+    for (let i = 0; i < 3; i++) {
+      const target = i === 0 ? targetLag : nodes[i - 1];
+      const [k, d] = springs[i];
+      vels[i] += ((target - nodes[i]) * k - vels[i] * d) * dt;
+      nodes[i] = clamp(nodes[i] + vels[i] * dt, -0.95, 1.85);
+    }
+    this.scene.clothLag = nodes[0];
+    this.scene.clothVel = vels[0];
 
     if (this.getActiveCraft() === 'quiet_launch') {
       renderQuietLaunch(

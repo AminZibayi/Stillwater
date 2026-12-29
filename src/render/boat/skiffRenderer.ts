@@ -1,15 +1,20 @@
 import type { BoatSkin, RowerCostume } from '@/content/cosmetics';
 import { type PondPalette, rgbToHex } from '@/content/palettes';
-import { clamp, lerp } from '@/core/math';
+import { clamp, easeInOutCubic, lerp } from '@/core/math';
 import {
   type BoatSimulation,
   type PaddleRig3D,
+  type Vec2,
+  type Vec3,
   projBoat3D,
   solveTwoBoneIK,
 } from '@/sim/physics/rowingSim';
 import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, INK } from './boatScene';
 import {
+  type WristStyle,
+  computeBowCompanionGlance,
+  computeTorsoSpine,
   drawArmAndHand,
   drawCostumeHead,
   drawCostumeTorso,
@@ -17,6 +22,160 @@ import {
 } from './costumeRenderer';
 import { getPickupKinematics } from './quietLaunchIk';
 import { drawHeldLantern } from './quietLaunchRenderer';
+
+export const SKIFF_UPPER_ARM = 11.6;
+export const SKIFF_FOREARM = 11.2;
+
+export interface SkiffKaiPaddlePose {
+  blade3D: Vec3;
+  lowerGrip3D: Vec3;
+  upperGrip3D: Vec3;
+  pommel3D: Vec3;
+  waterHit3D: Vec3 | null;
+  pBlade: Vec2;
+  pLower: Vec2;
+  pUpper: Vec2;
+  pPommel: Vec2;
+  pWaterHit: Vec2 | null;
+  nearHand: Vec2;
+  farHand: Vec2;
+  oarShaftAng: number;
+}
+
+/**
+ * Computes a physically natural forward-facing Kai paddle pose whose straight
+ * shaft connects the simulation blade to both hands cleanly in front of the
+ * rower's chest/lap (never behind her back), synced to stroke phase & roll.
+ */
+export function computeSkiffKaiPaddlePose(
+  rig: PaddleRig3D,
+  strokeT: number,
+  strokeWeight: number,
+  roll: number,
+): SkiffKaiPaddlePose {
+  const w = clamp(strokeWeight, 0, 1);
+  const t = strokeT;
+  const s = rig.activeSide;
+
+  let fwd = 0.52;
+  let lift = 0.2;
+  if (w >= 0.05) {
+    if (t < 0.13) {
+      const p = easeInOutCubic(t / 0.13);
+      fwd = 0.92;
+      lift = lerp(0.45, 0.0, p);
+    } else if (t < 0.52) {
+      const p = easeInOutCubic((t - 0.13) / 0.39);
+      fwd = lerp(0.92, 0.14, p);
+      lift = 0.0;
+    } else if (t < 0.64) {
+      const p = easeInOutCubic((t - 0.52) / 0.12);
+      fwd = lerp(0.14, 0.3, p);
+      lift = lerp(0.0, 0.6, p);
+    } else if (t < 0.88) {
+      const p = easeInOutCubic((t - 0.64) / 0.24);
+      fwd = lerp(0.3, 0.92, p);
+      lift = 0.6;
+    } else {
+      const p = easeInOutCubic((t - 0.88) / 0.12);
+      fwd = 0.85;
+      lift = 0.72 + Math.sin(p * Math.PI) * 0.22;
+    }
+  }
+
+  // Blend smoothly from a poised resting Kai blade angle onto the sim blade;
+  // during above-water release/recovery, keep the blade skimming low beside the hull
+  // so the shaft never slashes horizontally behind the rower's neck/shoulders.
+  const simBladeX = rig.inWater ? rig.blade.x : clamp(rig.blade.x, -15.5, 25.0);
+  const simBladeZ = rig.inWater ? rig.blade.z : Math.min(rig.blade.z, 4.2);
+  const blade3D: Vec3 = {
+    x: lerp(19.0, simBladeX, w),
+    y: lerp(s * 17.0, rig.blade.y, w),
+    z: lerp(2.0, simBladeZ, w),
+  };
+
+  const lowerTarget: Vec3 = {
+    x: lerp(10.0, lerp(5.4, 12.6, fwd), w),
+    y: s * lerp(8.2, 10.6, w),
+    z: lerp(13.0, lerp(12.2, 14.2, lift), w),
+  };
+
+  const vx = lowerTarget.x - blade3D.x;
+  const vy = lowerTarget.y - blade3D.y;
+  const vz = lowerTarget.z - blade3D.z;
+  const vLen = Math.hypot(vx, vy, vz) || 1;
+  const upperGrip3D: Vec3 = {
+    x: clamp(lowerTarget.x + (vx / vLen) * 8.4, 5.2, 12.8),
+    y: lowerTarget.y + (vy / vLen) * 8.4,
+    z: clamp(lowerTarget.z + Math.max(0.54, vz / vLen) * 8.4, 15.8, 19.2),
+  };
+
+  // Collinear straight shaft from blade3D -> lowerGrip3D -> upperGrip3D -> pommel3D
+  const px = upperGrip3D.x - blade3D.x;
+  const py = upperGrip3D.y - blade3D.y;
+  const pz = upperGrip3D.z - blade3D.z;
+  const poleLen = Math.hypot(px, py, pz) || 1;
+  const ux = px / poleLen;
+  const uy = py / poleLen;
+  const uz = pz / poleLen;
+
+  const gripSpan = Math.min(9.0, poleLen * 0.42);
+  const lowerGrip3D: Vec3 = {
+    x: upperGrip3D.x - ux * gripSpan,
+    y: upperGrip3D.y - uy * gripSpan,
+    z: upperGrip3D.z - uz * gripSpan,
+  };
+  const pommel3D: Vec3 = {
+    x: upperGrip3D.x + ux * 3.4,
+    y: upperGrip3D.y + uy * 3.4,
+    z: upperGrip3D.z + uz * 3.4,
+  };
+
+  let waterHit3D: Vec3 | null = null;
+  if (rig.inWater && blade3D.z < 0 && lowerGrip3D.z > 0) {
+    const frac = -blade3D.z / (lowerGrip3D.z - blade3D.z);
+    waterHit3D = {
+      x: lerp(blade3D.x, lowerGrip3D.x, frac),
+      y: lerp(blade3D.y, lowerGrip3D.y, frac),
+      z: 0,
+    };
+  }
+
+  const pBlade = projBoat3D(blade3D, roll);
+  const pLower = projBoat3D(lowerGrip3D, roll);
+  const pUpper = projBoat3D(upperGrip3D, roll);
+  const pPommel = projBoat3D(pommel3D, roll);
+  const pWaterHit = waterHit3D ? projBoat3D(waterHit3D, roll) : null;
+
+  // Paddle-side arm takes the lower shaft grip; opposite-side arm drives the upper grip
+  const nearHand = s >= 0 ? pLower : pUpper;
+  const farHand = s >= 0 ? pUpper : pLower;
+  const oarShaftAng =
+    Math.atan2(pUpper.y - pLower.y, pUpper.x - pLower.x) + (rig.feather - 0.5) * 0.16;
+
+  return {
+    blade3D,
+    lowerGrip3D,
+    upperGrip3D,
+    pommel3D,
+    waterHit3D,
+    pBlade,
+    pLower,
+    pUpper,
+    pPommel,
+    pWaterHit,
+    nearHand,
+    farHand,
+    oarShaftAng,
+  };
+}
+
+/** Keeps skiff rowing elbows hanging naturally downward below the shoulder-to-hand line. */
+export function solveSkiffElbow(sh: Vec2, hand: Vec2, upperLen: number, forearmLen: number): Vec2 {
+  const a = solveTwoBoneIK(sh, hand, upperLen, forearmLen, 1);
+  const b = solveTwoBoneIK(sh, hand, upperLen, forearmLen, -1);
+  return a.y >= b.y ? a : b;
+}
 
 interface SkiffStyleColors {
   hi: number;
@@ -184,6 +343,8 @@ export function renderSkiff(
     1,
   );
 
+  const paddlePose = computeSkiffKaiPaddlePose(rig, boat.strokeT, boat.strokeWeight, roll);
+
   // [Z=0] Soft hull water shadow, lantern reflection pool & waterline sheen
   gUnder.ellipse(1, 13.4, 41, 6.4).fill({ color: 0x070c11, alpha: 0.32 });
   if (totalWarmth > 0.08) {
@@ -197,10 +358,10 @@ export function renderSkiff(
     .quadraticCurveTo(0, 17.0 + midRollY * 0.18, bowX - 5, 10.6 + midRollY * 0.14)
     .stroke({ width: 1.2, color: wakeHex, alpha: 0.46, cap: 'round' });
 
-  // Underwater blade silhouette & far-side paddle
-  if (!holdingLantern && rig.inWater) drawPaddleUnderwater(gUnder, rig, roll);
+  // Underwater blade silhouette & far-side lower paddle (occluded behind boat hull)
+  if (!holdingLantern && rig.inWater) drawPaddleUnderwater(gUnder, rig, paddlePose);
   if (!holdingLantern && rig.activeSide < 0) {
-    drawPaddleAboveWater(gUnder, rig, roll, skin, sc);
+    drawPaddleAboveWater(gUnder, rig, paddlePose, skin, sc, 'lower');
   }
 
   // [Z=1] Boat interior, floorboards/mat, ribs & beveled bench
@@ -316,65 +477,87 @@ export function renderSkiff(
     gUnder.roundRect(-11.4, benchY + 0.7, 14.3, 2.8, 0.9).fill({ color: sc.benchHi, alpha: 0.7 });
   }
 
-  // [Z=2] Rig 2 articulated seated legs & scapular-reach far arm
+  // [Z=2] Rig 2 articulated seated legs & shared 2-segment curved spine shoulders
   const hip = { x: -4, y: 0, z: 4.5 };
   const pHip = projBoat3D(hip, roll);
+  const hipWorld = { x: pHip.x, y: pHip.y + pickupKin.hipShiftY };
   const lean = boat.torsoLean + pickupKin.leanBias;
   const twist = boat.torsoTwist + pickupKin.twistBias;
-  drawSeatedLegs(gUnder, pHip, lean, costume);
+  drawSeatedLegs(gUnder, hipWorld, lean, costume);
 
-  const shReach = clamp(lean * 3.8, -2.0, 2.2);
-  const chest = {
-    x: hip.x + Math.sin(lean) * 21 + shReach,
-    y: hip.y + Math.sin(twist) * 3.2,
-    z: hip.z + Math.cos(lean) * 21 - boat.shoulderDrop,
-  };
-  const shHalf = 7.0;
-  const pNearSh = projBoat3D(
-    { x: chest.x - Math.sin(twist) * shHalf, y: chest.y + Math.cos(twist) * shHalf, z: chest.z },
-    roll,
+  const spine = computeTorsoSpine(
+    hipWorld,
+    costume,
+    lean,
+    twist,
+    boat.shoulderDrop,
+    nowSec,
+    boat.headGaze,
+    boat.headBob,
   );
-  const pFarSh = projBoat3D(
-    { x: chest.x + Math.sin(twist) * shHalf, y: chest.y - Math.cos(twist) * shHalf, z: chest.z },
-    roll,
-  );
+  const { pNearSh, pFarSh } = spine;
 
   const pLantern = projBoat3D(choreo.localPos, roll);
-  const pH1 = holdingLantern ? { x: pLantern.x - 4, y: pLantern.y + 2 } : projBoat3D(rig.h1, roll);
-  const pH2 = holdingLantern ? { x: pLantern.x + 4, y: pLantern.y + 1 } : projBoat3D(rig.h2, roll);
-  const baseNearHand = holdingLantern || rig.activeSide >= 0 ? pH1 : pH2;
+  const baseNearHand = holdingLantern
+    ? { x: pLantern.x - 4, y: pLantern.y + 2 }
+    : paddlePose.nearHand;
   const reachHand = projBoat3D(pickupKin.handTarget, roll);
+  const isPickingUp = !holdingLantern && pickupKin.reachWeight > 0.15;
   const nearHand = holdingLantern
     ? baseNearHand
     : {
         x: lerp(baseNearHand.x, reachHand.x, pickupKin.reachWeight),
         y: lerp(baseNearHand.y, reachHand.y, pickupKin.reachWeight),
       };
-  const farHand = holdingLantern || rig.activeSide >= 0 ? pH2 : pH1;
+  const farHand = holdingLantern ? { x: pLantern.x + 4, y: pLantern.y + 1 } : paddlePose.farHand;
 
-  const farElbow = solveTwoBoneIK(pFarSh, farHand, 14.2, 13.8, 1);
-  const gripAngle = holdingLantern ? -0.15 : undefined;
-  drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false, costume, gripAngle, choreo.warmth);
+  // Pose-aware wrist flexion (feathered oar grip vs cupped lantern cradle vs bottle reach)
+  const nearWristStyle: WristStyle = holdingLantern ? 'lantern' : isPickingUp ? 'pickup' : 'oar';
+  const farWristStyle: WristStyle = holdingLantern ? 'lantern' : 'oar';
+  const nearGripAngle = holdingLantern ? -0.18 : isPickingUp ? undefined : paddlePose.oarShaftAng;
+  const farGripAngle = holdingLantern ? -0.12 : paddlePose.oarShaftAng;
+
+  const armStretch = 1 + 0.2 * pickupKin.reachWeight;
+  const farElbow = solveSkiffElbow(pFarSh, farHand, SKIFF_UPPER_ARM, SKIFF_FOREARM);
+  drawArmAndHand(
+    gUnder,
+    pFarSh,
+    farElbow,
+    farHand,
+    false,
+    costume,
+    farGripAngle,
+    choreo.warmth,
+    farWristStyle,
+  );
 
   // Rower 2-segment curved spine torso & story-grounded costume details
-  scene.torsoGroup.position.set(pHip.x, pHip.y + pickupKin.hipShiftY);
-  scene.torsoGroup.rotation = lean * 0.72;
-  const dropOffset = boat.shoulderDrop * 0.6;
-  drawCostumeTorso(scene, gTorso, costume, twist, dropOffset, nowSec, choreo.warmth, lanHex, lean);
-
-  // Head & costume headwear (tracking curved spine top + Rig 2 spring lag)
-  const spineArch = clamp(lean * 4.8, -3.2, 3.8);
-  scene.headGroup.position.set(
-    1.6 + spineArch * 0.85 + boat.headGaze * 3.4,
-    -33.0 + dropOffset + boat.headBob * 0.4,
+  scene.torsoGroup.position.set(hipWorld.x, hipWorld.y);
+  scene.torsoGroup.rotation = spine.torsoRot;
+  drawCostumeTorso(
+    scene,
+    gTorso,
+    costume,
+    twist,
+    spine.dropOffset,
+    nowSec,
+    choreo.warmth,
+    lanHex,
+    lean,
+    spine.headLocal,
   );
-  scene.headGroup.rotation = -lean * 0.24 + boat.headGaze * 0.36 + pickupKin.headBias;
+
+  // Head & costume headwear (tracking curved spine top + subtle companion glance)
+  const companionGlance = holdingLantern ? 0 : computeBowCompanionGlance(scene, boat);
+  scene.headGroup.position.set(spine.headLocal.x, spine.headLocal.y);
+  scene.headGroup.rotation =
+    -lean * 0.24 + boat.headGaze * 0.36 + pickupKin.headBias + companionGlance;
   drawCostumeHead(gHead, costume, nowSec, scene.clothLag);
 
   // [Z=3] Outer skiff hull (3-value water-ink craft + skin details)
   drawBoatOuterHull(gOver, skin, sc, sternX, sternY, bowX, bowY, nearMidY, midRollY, nowSec);
 
-  // [Z=4] Near-side paddle (or resting oar during lantern ritual) + IK near arm
+  // [Z=4] Paddle handle/shaft (full on near side, upper grip above gunwale on far side) + IK near arm
   if (holdingLantern) {
     gOver.moveTo(-18, -8).lineTo(26, -3).stroke({ width: 3.6, color: INK, cap: 'round' });
     gOver
@@ -382,11 +565,28 @@ export function renderSkiff(
       .lineTo(26, -3)
       .stroke({ width: 2.0, color: skin.palette.oar, cap: 'round' });
   } else if (rig.activeSide >= 0) {
-    drawPaddleAboveWater(gOver, rig, roll, skin, sc);
+    drawPaddleAboveWater(gOver, rig, paddlePose, skin, sc, 'full');
+  } else {
+    drawPaddleAboveWater(gOver, rig, paddlePose, skin, sc, 'upper');
   }
 
-  const nearElbow = solveTwoBoneIK(pNearSh, nearHand, 14.2, 13.8, 1);
-  drawArmAndHand(gOver, pNearSh, nearElbow, nearHand, true, costume, gripAngle, choreo.warmth);
+  const nearElbow = solveSkiffElbow(
+    pNearSh,
+    nearHand,
+    SKIFF_UPPER_ARM * armStretch,
+    SKIFF_FOREARM * armStretch,
+  );
+  drawArmAndHand(
+    gOver,
+    pNearSh,
+    nearElbow,
+    nearHand,
+    true,
+    costume,
+    nearGripAngle,
+    choreo.warmth,
+    nearWristStyle,
+  );
 
   // Choreographed held / kindling / lowering wish lantern
   if (holdingLantern) {
@@ -394,8 +594,8 @@ export function renderSkiff(
   }
 
   // [Z=5] Crisp waterline meniscus at oar entry
-  if (!holdingLantern && rig.inWater && rig.waterHit) {
-    const pw = projBoat3D(rig.waterHit, roll);
+  if (!holdingLantern && rig.inWater && paddlePose.pWaterHit) {
+    const pw = paddlePose.pWaterHit;
     gOver.ellipse(pw.x, pw.y, 6.6, 2.7).stroke({ width: 1.25, color: wakeHex, alpha: 0.78 });
   }
 }
@@ -772,10 +972,10 @@ function drawBoatOuterHull(
   }
 }
 
-function drawPaddleUnderwater(g: Graphics, rig: PaddleRig3D, roll: number): void {
-  if (!rig.waterHit) return;
-  const pw = projBoat3D(rig.waterHit, roll);
-  const pb = projBoat3D(rig.blade, roll);
+function drawPaddleUnderwater(g: Graphics, rig: PaddleRig3D, pose: SkiffKaiPaddlePose): void {
+  if (!pose.pWaterHit) return;
+  const pw = pose.pWaterHit;
+  const pb = pose.pBlade;
   const bladeH = lerp(4.8, 1.5, rig.feather);
   g.moveTo(pw.x, pw.y).lineTo(pb.x, pb.y).stroke({ width: 2.8, color: 0x5c849a, alpha: 0.36 });
   g.ellipse(pb.x, pb.y, 10.2, bladeH).fill({ color: 0x6f8d9c, alpha: 0.36 });
@@ -784,13 +984,13 @@ function drawPaddleUnderwater(g: Graphics, rig: PaddleRig3D, roll: number): void
 function drawPaddleAboveWater(
   g: Graphics,
   rig: PaddleRig3D,
-  roll: number,
+  pose: SkiffKaiPaddlePose,
   skin: BoatSkin,
   sc: SkiffStyleColors,
+  segment: 'full' | 'lower' | 'upper',
 ): void {
-  const pTop = projBoat3D(rig.h2, roll);
-  const pEnd =
-    rig.inWater && rig.waterHit ? projBoat3D(rig.waterHit, roll) : projBoat3D(rig.blade, roll);
+  const pTop = pose.pPommel;
+  const pEnd = rig.inWater && pose.pWaterHit ? pose.pWaterHit : pose.pBlade;
   const dx = pEnd.x - pTop.x;
   const dy = pEnd.y - pTop.y;
   const len = Math.hypot(dx, dy) || 1;
@@ -799,35 +999,46 @@ function drawPaddleAboveWater(
   const nx = -uy;
   const ny = ux;
 
+  // For far-side strokes, split at the lower-hand crossing so the blade & lower shaft
+  // stay behind the far gunwale while the upper handle sits cleanly in front of her chest
+  const pSplit = pose.pLower;
+  const segStart = segment === 'lower' ? pSplit : pTop;
+  const segEnd = segment === 'upper' ? pSplit : pEnd;
+
   // Tapered shaft ink outline + sunlit wood body
-  g.moveTo(pTop.x, pTop.y).lineTo(pEnd.x, pEnd.y).stroke({ width: 4.1, color: INK, cap: 'round' });
-  g.moveTo(pTop.x, pTop.y)
-    .lineTo(pEnd.x, pEnd.y)
+  g.moveTo(segStart.x, segStart.y)
+    .lineTo(segEnd.x, segEnd.y)
+    .stroke({ width: 4.1, color: INK, cap: 'round' });
+  g.moveTo(segStart.x, segStart.y)
+    .lineTo(segEnd.x, segEnd.y)
     .stroke({ width: 2.2, color: skin.palette.oar, cap: 'round' });
 
   // Sculpted grip pommel or bamboo internode rings
-  if (sc.oarStyle === 'bamboo') {
-    for (const nt of [0.18, 0.38, 0.58]) {
-      const rx = pTop.x + dx * nt;
-      const ry = pTop.y + dy * nt;
-      g.moveTo(rx - nx * 1.6, ry - ny * 1.6)
-        .lineTo(rx + nx * 1.6, ry + ny * 1.6)
-        .stroke({ width: 1.35, color: 0x5c4c24 });
+  if (segment !== 'lower') {
+    if (sc.oarStyle === 'bamboo') {
+      for (const nt of [0.18, 0.38]) {
+        const rx = pTop.x + dx * nt;
+        const ry = pTop.y + dy * nt;
+        g.moveTo(rx - nx * 1.6, ry - ny * 1.6)
+          .lineTo(rx + nx * 1.6, ry + ny * 1.6)
+          .stroke({ width: 1.35, color: 0x5c4c24 });
+      }
+    } else {
+      g.circle(pTop.x, pTop.y, 2.0).fill(sc.oarWrap).stroke({ width: 1.0, color: INK });
     }
-  } else {
-    g.circle(pTop.x, pTop.y, 2.0).fill(sc.oarWrap).stroke({ width: 1.0, color: INK });
   }
 
-  // Hand-wrap / crimson cord collar
-  const wrapT = sc.oarStyle === 'bamboo' ? 0.72 : 0.38;
-  const wx0 = pTop.x + dx * (wrapT - 0.08);
-  const wy0 = pTop.y + dy * (wrapT - 0.08);
-  const wx1 = pTop.x + dx * (wrapT + 0.08);
-  const wy1 = pTop.y + dy * (wrapT + 0.08);
-  g.moveTo(wx0, wy0).lineTo(wx1, wy1).stroke({ width: 4.5, color: INK, cap: 'butt' });
-  g.moveTo(wx0, wy0).lineTo(wx1, wy1).stroke({ width: 2.7, color: sc.oarWrap, cap: 'butt' });
+  // Hand-wrap / crimson cord collar around lower grip
+  if (segment !== 'upper') {
+    const wx0 = pSplit.x - ux * 3.0;
+    const wy0 = pSplit.y - uy * 3.0;
+    const wx1 = pSplit.x + ux * 3.0;
+    const wy1 = pSplit.y + uy * 3.0;
+    g.moveTo(wx0, wy0).lineTo(wx1, wy1).stroke({ width: 4.5, color: INK, cap: 'butt' });
+    g.moveTo(wx0, wy0).lineTo(wx1, wy1).stroke({ width: 2.7, color: sc.oarWrap, cap: 'butt' });
+  }
 
-  if (!rig.inWater) {
+  if (segment !== 'upper' && !rig.inWater) {
     // Sculpted Kai leaf-blade (or faceted origami diamond blade) respecting feather angle
     const bladeH = lerp(4.6, 1.5, rig.feather);
     const bladeLen = 14.5;

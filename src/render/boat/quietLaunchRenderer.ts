@@ -2,16 +2,23 @@ import type { BoatSkin, RowerCostume } from '@/content/cosmetics';
 import { type PondPalette, rgbToHex } from '@/content/palettes';
 import { clamp, lerp } from '@/core/math';
 import { drawWishLanternGeometry } from '@/render/world/wishLanternArt';
-import type { Vec2 } from '@/sim/physics/rowingSim';
+import { type Vec2, solveTwoBoneIK } from '@/sim/physics/rowingSim';
 import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, CREAM, INK, type LaunchBoatState } from './boatScene';
 import {
+  type WristStyle,
+  computeBowCompanionGlance,
+  computeTorsoSpine,
   drawArmAndHand,
   drawCostumeHead,
   drawCostumeTorso,
   drawSeatedLegs,
 } from './costumeRenderer';
-import { computeQuietLaunchArmRig } from './quietLaunchIk';
+import {
+  QUIET_LAUNCH_FOREARM,
+  QUIET_LAUNCH_UPPER_ARM,
+  computeQuietLaunchArmRig,
+} from './quietLaunchIk';
 
 interface KarakuriLaunchTheme {
   hi: number;
@@ -188,8 +195,8 @@ export function renderQuietLaunch(
     lanternLocalPos: choreo.localPos,
     pickup: scene.pickupPose,
   });
-  const { pickupKin, roll, pHip, lean, twist, pNearSh, pFarSh, pLantern } = armRig;
-  const { pTillerBase, pTillerGrip, nearHand, farHand, nearElbow, farElbow } = armRig;
+  const { pickupKin, roll, pHip, lean, twist, pLantern } = armRig;
+  const { pTillerBase, pTillerGrip, nearHand, farHand } = armRig;
   const midRollY = roll * 40;
   const speed = Math.hypot(boat.vx, boat.vz);
 
@@ -336,23 +343,70 @@ export function renderQuietLaunch(
     .fill(theme.bench)
     .stroke({ width: 1.2, color: INK });
 
-  // [Z=2] Rig 2 seated legs, far arm, 2-segment curved spine torso & head
-  drawSeatedLegs(gUnder, pHip, lean, costume);
+  // [Z=2] Rig 2 seated legs, shared 2-segment curved spine shoulders, far arm & head
+  const hipWorld = { x: pHip.x, y: pHip.y + pickupKin.hipShiftY };
+  drawSeatedLegs(gUnder, hipWorld, lean, costume);
 
-  const gripAngle = holdingLantern ? -0.15 : undefined;
-  drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false, costume, gripAngle, choreo.warmth);
-
-  scene.torsoGroup.position.set(pHip.x, pHip.y + pickupKin.hipShiftY);
-  scene.torsoGroup.rotation = lean * 0.72;
-  const dropOffset = boat.shoulderDrop * 0.6;
-  drawCostumeTorso(scene, gTorso, costume, twist, dropOffset, nowSec, choreo.warmth, lanHex, lean);
-
-  const spineArch = clamp(lean * 4.8, -3.2, 3.8);
-  scene.headGroup.position.set(
-    1.6 + spineArch * 0.85 + boat.headGaze * 3.4,
-    -33.0 + dropOffset + boat.headBob * 0.4,
+  const spine = computeTorsoSpine(
+    hipWorld,
+    costume,
+    lean,
+    twist,
+    boat.shoulderDrop,
+    nowSec,
+    boat.headGaze,
+    boat.headBob,
   );
-  scene.headGroup.rotation = -lean * 0.24 + boat.headGaze * 0.36 + pickupKin.headBias;
+  const { pNearSh, pFarSh } = spine;
+  const farElbow = solveTwoBoneIK(pFarSh, farHand, QUIET_LAUNCH_UPPER_ARM, QUIET_LAUNCH_FOREARM, 1);
+  const nearElbow = solveTwoBoneIK(
+    pNearSh,
+    nearHand,
+    QUIET_LAUNCH_UPPER_ARM,
+    QUIET_LAUNCH_FOREARM,
+    holdingLantern ? 1 : -1,
+  );
+
+  const isPickingUp = !holdingLantern && pickupKin.reachWeight > 0.15;
+  const leverBaseX = clamp(pTillerBase.x, -36, -15);
+  const leverBaseY = pTillerBase.y + 4.5;
+  const tillerAng = Math.atan2(pTillerGrip.y - leverBaseY, pTillerGrip.x - leverBaseX);
+  const nearWristStyle: WristStyle = holdingLantern ? 'lantern' : isPickingUp ? 'pickup' : 'tiller';
+  const farWristStyle: WristStyle = holdingLantern ? 'lantern' : 'oar';
+  const nearGripAngle = holdingLantern ? -0.18 : isPickingUp ? undefined : tillerAng;
+  const farGripAngle = holdingLantern ? -0.12 : undefined;
+
+  drawArmAndHand(
+    gUnder,
+    pFarSh,
+    farElbow,
+    farHand,
+    false,
+    costume,
+    farGripAngle,
+    choreo.warmth,
+    farWristStyle,
+  );
+
+  scene.torsoGroup.position.set(hipWorld.x, hipWorld.y);
+  scene.torsoGroup.rotation = spine.torsoRot;
+  drawCostumeTorso(
+    scene,
+    gTorso,
+    costume,
+    twist,
+    spine.dropOffset,
+    nowSec,
+    choreo.warmth,
+    lanHex,
+    lean,
+    spine.headLocal,
+  );
+
+  const companionGlance = holdingLantern ? 0 : computeBowCompanionGlance(scene, boat);
+  scene.headGroup.position.set(spine.headLocal.x, spine.headLocal.y);
+  scene.headGroup.rotation =
+    -lean * 0.24 + boat.headGaze * 0.36 + pickupKin.headBias + companionGlance;
   drawCostumeHead(gHead, costume, nowSec, scene.clothLag);
 
   // [Z=3] Stepped curved foredeck, gooseneck bow lantern & swallowtail pennon + 3-value outer hull
@@ -376,8 +430,6 @@ export function renderQuietLaunch(
   drawSidePaddlebox(gOver, theme, midRollY, scene.propAngle, motorThrottle, nowSec);
 
   // Articulated brass helm tiller arm & near IK arm
-  const leverBaseX = clamp(pTillerBase.x, -36, -15);
-  const leverBaseY = pTillerBase.y + 4.5;
   gOver
     .moveTo(leverBaseX, leverBaseY)
     .lineTo(pTillerGrip.x, pTillerGrip.y)
@@ -391,7 +443,17 @@ export function renderQuietLaunch(
     .fill(theme.metal)
     .stroke({ width: 1.0, color: INK });
 
-  drawArmAndHand(gOver, pNearSh, nearElbow, nearHand, true, costume, gripAngle, choreo.warmth);
+  drawArmAndHand(
+    gOver,
+    pNearSh,
+    nearElbow,
+    nearHand,
+    true,
+    costume,
+    nearGripAngle,
+    choreo.warmth,
+    nearWristStyle,
+  );
 
   if (holdingLantern) {
     drawHeldLantern(gOver, pLantern, choreo.warmth, lanHex, nowSec);

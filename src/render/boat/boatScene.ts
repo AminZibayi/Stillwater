@@ -35,6 +35,9 @@ export interface BoatRenderScene {
   scarfWave: number;
   clothLag: number;
   clothVel: number;
+  /** Rig 2 3-node spring-damped secondary chain (root -> mid -> tip). */
+  clothNodes: [number, number, number];
+  clothNodeVels: [number, number, number];
   prevLean: number;
   propAngle: number;
   pickupPose: PickupPoseState;

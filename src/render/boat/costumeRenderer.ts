@@ -5,6 +5,97 @@ import type { BoatSimulation, Vec2 } from '@/sim/physics/rowingSim';
 import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, CREAM, CREAM_FAR, INK } from './boatScene';
 
+export type WristStyle = 'oar' | 'tiller' | 'lantern' | 'pickup';
+
+export interface TorsoSpineRig {
+  torsoRot: number;
+  waistX: number;
+  waistY: number;
+  chestX: number;
+  chestY: number;
+  spineArch: number;
+  dropOffset: number;
+  breath: number;
+  torsoW: number;
+  scapularReach: number;
+  pNearSh: Vec2;
+  pFarSh: Vec2;
+  headLocal: Vec2;
+}
+
+/**
+ * Shared 2-segment curved spine solver (Pelvis -> Waist -> Chest) used by both
+ * the torso renderer and shoulder IK sockets so arms stay locked to the shoulders
+ * across every lean, twist, reach, pickup, and lantern cradle pose.
+ */
+export function computeTorsoSpine(
+  hipPos: Vec2,
+  costume: RowerCostume,
+  lean: number,
+  twist: number,
+  shoulderDrop: number,
+  nowSec: number,
+  headGaze = 0,
+  headBob = 0,
+): TorsoSpineRig {
+  const breath = Math.sin(nowSec * 2.1) * 0.36;
+  const torsoW =
+    (costume.torsoStyle === 'wide_mantle' ? 10.4 : 9.4) - Math.abs(Math.sin(twist)) * 0.85 + breath;
+  const dropOffset = shoulderDrop * 0.58;
+  const torsoRot = lean * 0.48;
+  const spineArch = clamp(lean * 5.2, -3.4, 4.2);
+  const waistX = spineArch * 0.44;
+  const waistY = -10.4 + dropOffset * 0.45;
+  const chestX = spineArch * 0.92;
+  const chestY = -20.2 + dropOffset;
+  const scapularReach = clamp(lean * 2.8, -1.5, 2.2);
+
+  // Anchor near shoulder so its outer deltoid contour forms the single clean back-shoulder
+  // silhouette (covering shL with zero double outline), and far shoulder behind the chest.
+  const nearLocalX = chestX - torsoW * 0.3 + scapularReach + Math.sin(twist) * 0.45;
+  const nearLocalY = chestY + 2.0;
+  const farLocalX = chestX + torsoW * 0.46 + scapularReach - Math.sin(twist) * 0.45;
+  const farLocalY = chestY + 2.0;
+
+  const cr = Math.cos(torsoRot);
+  const sr = Math.sin(torsoRot);
+  const toWorld = (lx: number, ly: number): Vec2 => ({
+    x: hipPos.x + lx * cr - ly * sr,
+    y: hipPos.y + lx * sr + ly * cr,
+  });
+
+  return {
+    torsoRot,
+    waistX,
+    waistY,
+    chestX,
+    chestY,
+    spineArch,
+    dropOffset,
+    breath,
+    torsoW,
+    scapularReach,
+    pNearSh: toWorld(nearLocalX, nearLocalY),
+    pFarSh: toWorld(farLocalX, farLocalY),
+    headLocal: {
+      x: 0.8 + chestX + headGaze * 1.4,
+      y: -28.8 + dropOffset + clamp(headBob * 0.22, -1.2, 1.2),
+    },
+  };
+}
+
+/**
+ * Rig 2 subtle head glance toward the perched gunwale frog or bow dragonfly
+ * when the rower is calm or drifting gently.
+ */
+export function computeBowCompanionGlance(scene: BoatRenderScene, boat: BoatSimulation): number {
+  const hasCompanion = scene.gunwaleFrogState === 'perched' || scene.bowDragonflyActive;
+  if (!hasCompanion) return 0;
+  const speed = Math.hypot(boat.vx, boat.vz);
+  const calm = clamp(1 - speed / 65, 0, 1);
+  return calm * (scene.gunwaleFrogState === 'perched' ? 0.14 : 0.08);
+}
+
 /**
  * Pure Concept B (Sumi-e Boatman) + Rig 2:
  * Sculpted seated knees & braced lower legs inside the cockpit, subtly flexing
@@ -62,32 +153,33 @@ export function drawCostumeTorso(
   warmth: number,
   lanHex: number,
   lean = 0,
+  headLocal?: Vec2,
 ): void {
-  const breath = Math.sin(nowSec * 2.1) * 0.38;
+  const breath = Math.sin(nowSec * 2.1) * 0.36;
   const torsoW =
-    (costume.torsoStyle === 'wide_mantle' ? 10.6 : 9.6) - Math.abs(Math.sin(twist)) * 1.05 + breath;
-  const spineArch = clamp(lean * 4.8, -3.2, 3.8);
-  const waistX = spineArch * 0.42;
-  const waistY = -11.2 + dropOffset * 0.45;
-  const chestX = spineArch * 0.85;
-  const chestY = -22.8 + dropOffset;
+    (costume.torsoStyle === 'wide_mantle' ? 10.4 : 9.4) - Math.abs(Math.sin(twist)) * 0.85 + breath;
+  const spineArch = clamp(lean * 5.2, -3.4, 4.2);
+  const waistX = spineArch * 0.44;
+  const waistY = -10.4 + dropOffset * 0.45;
+  const chestX = spineArch * 0.92;
+  const chestY = -20.2 + dropOffset;
 
   const wave = scene.scarfWave;
-  const lag = scene.clothLag;
+  const [n0, n1, n2] = scene.clothNodes;
   const flutter = Math.sin(nowSec * 4.2) * (1.5 + wave * 1.1);
   const torsoCol = costume.palette.torso;
   const torsoSh = mixColor(torsoCol, [14, 22, 34], 0.38);
   const torsoHi = mixColor(torsoCol, [252, 246, 232], 0.28);
   const accent = costume.palette.accent;
 
-  // --- Back Rig-2 Spring Cloth Elements (rendered behind torso silhouette) ---
+  // --- Back Rig-2 3-Node Spring Cloth Elements (rendered behind torso silhouette) ---
   if (costume.torsoStyle === 'capelet_scarf') {
     // Keeper of Three Flames: 3-node spring-animated amber silk scarf
-    const tailLen = 13.5 + 8.5 * wave + lag * 3.5;
+    const tailLen = 13.5 + 8.5 * wave + n0 * 2.0 + n2 * 2.2;
     const midX = chestX - torsoW * 0.52 - tailLen * 0.52;
-    const midY = chestY + 2.2 + flutter * 0.65;
+    const midY = chestY + 2.2 + flutter * 0.65 + n1 * 0.9;
     const endX = chestX - torsoW * 0.52 - tailLen;
-    const endY = chestY + 5.8 - flutter * 0.55 + lag * 1.4;
+    const endY = chestY + 5.8 - flutter * 0.55 + n2 * 1.8;
     gTorso
       .moveTo(chestX - torsoW * 0.52, chestY + 1.0)
       .quadraticCurveTo(midX, midY, endX, endY)
@@ -100,31 +192,32 @@ export function drawCostumeTorso(
     // Nora's Reed-Chime Coat: dangling collar furin bell & fluttering vermilion tanzaku strip
     const bx = chestX - torsoW * 0.62;
     const by = chestY + 1.2;
-    const tx = bx - 7.8 - wave * 3.2 - lag * 2.0;
-    const ty = by + 7.5 + flutter * 0.5;
+    const tx = bx - 7.8 - wave * 3.2 - n2 * 2.4;
+    const ty = by + 7.5 + flutter * 0.5 + (n2 - n0) * 1.4;
     gTorso
       .moveTo(bx, by)
-      .quadraticCurveTo(bx - 4.8, by + 2.2 + flutter * 0.3, tx, ty)
+      .quadraticCurveTo(bx - 4.8 - n1 * 0.8, by + 2.2 + flutter * 0.3, tx, ty)
       .stroke({ width: 2.7, color: INK, cap: 'round' });
     gTorso
       .moveTo(bx, by)
-      .quadraticCurveTo(bx - 4.8, by + 2.2 + flutter * 0.3, tx, ty)
+      .quadraticCurveTo(bx - 4.8 - n1 * 0.8, by + 2.2 + flutter * 0.3, tx, ty)
       .stroke({ width: 1.45, color: 0xe86452, cap: 'round' });
     gTorso
-      .circle(bx - 4.2, by + 1.6, 2.0)
+      .circle(bx - 4.2 - n0 * 0.5, by + 1.6, 2.0)
       .fill(0xe8bd5c)
       .stroke({ width: 0.85, color: INK });
   } else if (costume.torsoStyle === 'knit_cowl') {
     // Idris's Heron Mantle: crimson inner-lining wing-cape back edge
-    const swayX = -wave * 2.2 - lag * 1.6;
+    const swayX = -wave * 2.2 - n1 * 1.6;
+    const tipSway = -wave * 2.2 - n2 * 2.2;
     gTorso
       .moveTo(chestX - torsoW * 0.62, chestY - 0.5)
       .bezierCurveTo(
         waistX - torsoW * 1.45 + swayX,
         waistY - 4.5,
-        waistX - torsoW * 1.55 + swayX,
+        waistX - torsoW * 1.55 + tipSway,
         waistY + 4.0,
-        -torsoW * 1.15 + swayX * 0.7,
+        -torsoW * 1.15 + tipSway * 0.7,
         -1.2,
       )
       .lineTo(-torsoW * 0.65, -2.2)
@@ -133,7 +226,7 @@ export function drawCostumeTorso(
       .stroke({ width: 1.15, color: INK, join: 'round' });
   } else if (costume.torsoStyle === 'open_vest') {
     // Altar Lotus Kosode: dual trailing blush-pink silk waist ribbons
-    const rLen = 12.0 + wave * 6.5 + lag * 3.0;
+    const rLen = 12.0 + wave * 6.5 + n2 * 3.4;
     for (const [dy, fMul] of [
       [0, 0.55],
       [2.4, -0.45],
@@ -144,30 +237,30 @@ export function drawCostumeTorso(
         .moveTo(sx, sy)
         .quadraticCurveTo(
           sx - rLen * 0.55,
-          sy + 1.4 + flutter * fMul,
+          sy + 1.4 + flutter * fMul + n1 * 0.8 * fMul,
           sx - rLen,
-          sy + 2.2 - flutter * fMul * 0.8,
+          sy + 2.2 - flutter * fMul * 0.8 + (n2 - n0) * 1.6 * fMul,
         )
         .stroke({ width: 3.3, color: INK, cap: 'round' });
       gTorso
         .moveTo(sx, sy)
         .quadraticCurveTo(
           sx - rLen * 0.55,
-          sy + 1.4 + flutter * fMul,
+          sy + 1.4 + flutter * fMul + n1 * 0.8 * fMul,
           sx - rLen,
-          sy + 2.2 - flutter * fMul * 0.8,
+          sy + 2.2 - flutter * fMul * 0.8 + (n2 - n0) * 1.6 * fMul,
         )
         .stroke({ width: 1.85, color: accent, cap: 'round' });
     }
   } else if (costume.torsoStyle === 'wide_mantle') {
     // Crescent Torii Shroud: delicate tapered translucent hagoromo moon-veil ribbon
-    const vLen = 15.5 + wave * 8.0 + lag * 3.8;
+    const vLen = 15.5 + wave * 8.0 + n2 * 4.2;
     const ax = chestX - torsoW * 0.58;
     const ay = chestY + 1.6;
     const c1x = ax - vLen * 0.48;
-    const c1y = ay - 4.2 + flutter * 0.6;
+    const c1y = ay - 4.2 + flutter * 0.6 + n1 * 0.8;
     const tipX = ax - vLen;
-    const tipY = ay + 1.8 - flutter * 0.7 + lag * 1.2;
+    const tipY = ay + 1.8 - flutter * 0.7 + n2 * 1.6;
 
     // Tapered billowing silk ribbon (wide at shoulder, feathered point at tip)
     gTorso
@@ -191,56 +284,56 @@ export function drawCostumeTorso(
   }
 
   // --- Main 2-Segment Curved Spine Torso Silhouette ---
-  const hipL = -torsoW * 0.92;
-  const hipR = torsoW * 0.88;
-  const shL = chestX - torsoW * 0.74;
-  const shR = chestX + torsoW * 0.74;
-  const wL = waistX - torsoW * 0.96;
-  const wR = waistX + torsoW * 0.92;
+  const hipL = -torsoW * 0.84;
+  const hipR = torsoW * 0.8;
+  const shL = chestX - torsoW * 0.62;
+  const shR = chestX + torsoW * 0.66;
+  const wL = waistX - torsoW * 0.8;
+  const wR = waistX + torsoW * 0.76;
 
   gTorso
     .moveTo(hipL, 2.4)
-    .bezierCurveTo(wL - 1.0, waistY + 3.5, wL - 0.8, waistY - 4.2, shL, chestY - 1.8)
-    .bezierCurveTo(chestX - 2.0, chestY - 4.8, chestX + 2.4, chestY - 4.8, shR, chestY - 1.6)
-    .bezierCurveTo(wR + 0.8, waistY - 4.2, wR + 1.0, waistY + 3.5, hipR, 2.4)
+    .bezierCurveTo(wL - 0.8, waistY + 3.2, wL - 0.5, waistY - 3.6, shL, chestY + 1.0)
+    .bezierCurveTo(chestX - 3.2, chestY - 2.4, chestX + 2.4, chestY - 2.4, shR, chestY + 0.8)
+    .bezierCurveTo(wR + 0.5, waistY - 3.4, wR + 0.8, waistY + 3.2, hipR, 2.4)
     .bezierCurveTo(2.4, 4.2, -2.4, 4.2, hipL, 2.4)
     .closePath()
     .fill(torsoCol)
     .stroke({ width: 1.48, color: INK, join: 'round' });
 
-  // Soft directional watercolor shading (sunlit left wash + cool shadow right fold)
+  // Soft directional watercolor shading (sunlit back-left wash + cool shadow front-right fold)
   gTorso
     .moveTo(hipL + 0.6, 2.0)
-    .bezierCurveTo(wL - 0.4, waistY + 3.0, wL - 0.3, waistY - 3.8, shL + 0.5, chestY - 1.2)
-    .lineTo(chestX - 0.6, chestY - 3.2)
+    .bezierCurveTo(wL - 0.2, waistY + 2.8, wL - 0.2, waistY - 3.2, shL + 0.5, chestY + 1.2)
+    .lineTo(chestX - 0.8, chestY - 1.6)
     .bezierCurveTo(waistX - 1.2, waistY, -1.2, 2.0, -1.2, 2.6)
     .closePath()
     .fill({ color: torsoHi, alpha: 0.24 });
 
   gTorso
-    .moveTo(chestX + 1.8, chestY - 3.2)
-    .lineTo(shR - 0.4, chestY - 1.2)
-    .bezierCurveTo(wR + 0.4, waistY - 3.8, wR + 0.5, waistY + 3.0, hipR - 0.5, 2.0)
-    .lineTo(2.4, 2.6)
-    .bezierCurveTo(waistX + 2.8, waistY, chestX + 2.2, chestY - 1.0, chestX + 1.8, chestY - 3.2)
+    .moveTo(chestX + 1.4, chestY - 1.6)
+    .lineTo(shR - 0.4, chestY + 1.0)
+    .bezierCurveTo(wR + 0.3, waistY - 3.2, wR + 0.4, waistY + 2.8, hipR - 0.5, 2.0)
+    .lineTo(2.2, 2.6)
+    .bezierCurveTo(waistX + 2.4, waistY, chestX + 1.8, chestY - 0.2, chestX + 1.4, chestY - 1.6)
     .closePath()
     .fill({ color: torsoSh, alpha: 0.36 });
 
   // --- 7 Story-Grounded Garment Details ---
   if (costume.torsoStyle === 'sweater') {
-    // 1. Ferryman's Haori: cream-linen diagonal lapel & woven hemp obi sash
+    // 1. Ferryman's Haori: proportional cream-linen collar lapel & visible woven hemp obi sash
     gTorso
-      .moveTo(chestX - 3.8, chestY - 2.2)
-      .lineTo(waistX + 3.8, waistY - 1.2)
-      .lineTo(chestX + 5.8, chestY - 1.8)
+      .moveTo(chestX - 1.4, chestY - 1.6)
+      .lineTo(chestX + 2.8, chestY + 6.4)
+      .lineTo(shR - 0.8, chestY + 0.4)
       .closePath()
       .fill(accent)
-      .stroke({ width: 1.0, color: INK, join: 'round' });
+      .stroke({ width: 0.95, color: INK, join: 'round' });
     gTorso
-      .moveTo(wL + 0.3, waistY + 5.0)
-      .bezierCurveTo(waistX, waistY + 6.8, waistX + 3.8, waistY + 6.4, wR - 0.3, waistY + 5.0)
-      .lineTo(wR - 0.2, waistY + 8.2)
-      .bezierCurveTo(waistX + 3.8, waistY + 9.4, waistX, waistY + 9.6, wL + 0.2, waistY + 8.2)
+      .moveTo(wL + 0.2, waistY + 2.2)
+      .bezierCurveTo(waistX, waistY + 3.8, waistX + 3.2, waistY + 3.5, wR - 0.2, waistY + 2.2)
+      .lineTo(wR - 0.1, waistY + 5.6)
+      .bezierCurveTo(waistX + 3.2, waistY + 6.8, waistX, waistY + 7.0, wL + 0.1, waistY + 5.6)
       .closePath()
       .fill(mixColor(accent, [36, 48, 60], 0.22))
       .stroke({ width: 0.95, color: INK, join: 'round' });
@@ -401,6 +494,49 @@ export function drawCostumeTorso(
       .bezierCurveTo(wR + 0.2, waistY, hipR - 0.8, 1.0, hipR - 1.6, 1.2)
       .stroke({ width: 2.0, color: lanHex, alpha: warmth * 0.48, cap: 'round' });
   }
+
+  // Dynamic neck anchored directly between the torso collar and live animated head center
+  // so it stays solidly connected to both body and head across all rowing/bob/gaze motion.
+  const neckBaseX = chestX + 0.4;
+  const neckBaseY = chestY - 0.4;
+  const neckTopX = (headLocal?.x ?? chestX + 0.8) - 0.1;
+  const neckTopY = (headLocal?.y ?? -28.8 + dropOffset) + 3.2;
+  const halfBase = 2.35;
+  const halfTop = 2.05;
+  gTorso
+    .moveTo(neckBaseX - halfBase, neckBaseY)
+    .quadraticCurveTo(
+      (neckBaseX + neckTopX) * 0.5 - halfTop,
+      (neckBaseY + neckTopY) * 0.5,
+      neckTopX - halfTop,
+      neckTopY,
+    )
+    .lineTo(neckTopX + halfTop, neckTopY)
+    .quadraticCurveTo(
+      (neckBaseX + neckTopX) * 0.5 + halfTop,
+      (neckBaseY + neckTopY) * 0.5,
+      neckBaseX + halfBase,
+      neckBaseY,
+    )
+    .quadraticCurveTo(neckBaseX, neckBaseY + 1.1, neckBaseX - halfBase, neckBaseY)
+    .closePath()
+    .fill(CREAM_FAR);
+  gTorso
+    .moveTo(neckBaseX - halfBase, neckBaseY - 0.2)
+    .quadraticCurveTo(
+      (neckBaseX + neckTopX) * 0.5 - halfTop,
+      (neckBaseY + neckTopY) * 0.5,
+      neckTopX - halfTop,
+      neckTopY,
+    )
+    .moveTo(neckBaseX + halfBase, neckBaseY - 0.2)
+    .quadraticCurveTo(
+      (neckBaseX + neckTopX) * 0.5 + halfTop,
+      (neckBaseY + neckTopY) * 0.5,
+      neckTopX + halfTop,
+      neckTopY,
+    )
+    .stroke({ width: 1.15, color: INK, cap: 'round' });
 }
 
 /**
@@ -414,10 +550,7 @@ export function drawCostumeHead(
   nowSec: number,
   clothLag = 0,
 ): void {
-  // Subtle tapered neck
-  gHead.roundRect(-2.0, 5.2, 3.6, 4.4, 1.2).fill(CREAM_FAR).stroke({ width: 0.95, color: INK });
-
-  // Serene faceless porcelain-cream head contour
+  // Serene faceless porcelain-cream head contour (neck is bridged dynamically from torso collar)
   gHead
     .moveTo(0.4, 7.2)
     .bezierCurveTo(6.6, 6.8, 7.8, 1.8, 6.6, -3.2)
@@ -527,10 +660,10 @@ export function drawCostumeHead(
 }
 
 /**
- * Pure Concept B Crisp Articulated Arm:
- * Deltoid shoulder-cap seam, structured planar 2-tone upper sleeve (tailored or
- * wide haori drape), folded cuff band + elbow crease, tapered forearm, and a
- * sculpted thumb-wrap gripping hand aligned to the oar, tiller, or lantern.
+ * Pure Concept B Crisp Articulated Arm + Rig 2 Wrist Flexion:
+ * Smooth rounded shoulder cap, planar 2-tone upper sleeve (tailored or gentle
+ * haori drape), fitted folded cuff band aligned to the elbow joint, tapered
+ * forearm tucked inside the sleeve (no gap), and pose-aware gripping hand.
  */
 export function drawArmAndHand(
   g: Graphics,
@@ -541,6 +674,7 @@ export function drawArmAndHand(
   costume: RowerCostume,
   gripAngle?: number,
   warmth = 0,
+  wristStyle: WristStyle = 'oar',
 ): void {
   const sleeveCol = isNear ? costume.palette.torso : costume.palette.torsoFar;
   const sleeveHi = mixColor(sleeveCol, [252, 246, 232], 0.3);
@@ -554,7 +688,6 @@ export function drawArmAndHand(
     costume.torsoStyle === 'wide_mantle' ||
     costume.torsoStyle === 'knit_cowl';
 
-  // 1. Structured upper sleeve (shoulder -> elbow)
   const dx1 = el.x - sh.x;
   const dy1 = el.y - sh.y;
   const l1 = Math.hypot(dx1, dy1) || 1;
@@ -562,120 +695,166 @@ export function drawArmAndHand(
   const uy1 = dy1 / l1;
   const nx1 = -uy1;
   const ny1 = ux1;
-  const wSh = isNear ? 3.3 : 2.75;
-  const wEl = isNear ? (isWide ? 4.0 : 3.1) : isWide ? 3.0 : 2.35;
 
-  g.moveTo(sh.x + nx1 * wSh, sh.y + ny1 * wSh)
-    .lineTo(el.x + nx1 * (wEl * 0.84), el.y + ny1 * (wEl * 0.84))
-    .lineTo(el.x - nx1 * (wEl * 1.12), el.y - ny1 * (wEl * 1.12));
-  if (isWide) {
-    const mx = (sh.x + el.x) * 0.5 - nx1 * (wEl * 0.82);
-    const my = (sh.y + el.y) * 0.5 - ny1 * (wEl * 0.82);
-    g.quadraticCurveTo(mx, my, sh.x - nx1 * wSh, sh.y - ny1 * wSh);
-  } else {
-    g.lineTo(sh.x - nx1 * wSh, sh.y - ny1 * wSh);
-  }
-  g.quadraticCurveTo(
-    sh.x - ux1 * wSh * 0.85,
-    sh.y - uy1 * wSh * 0.85,
-    sh.x + nx1 * wSh,
-    sh.y + ny1 * wSh,
-  )
-    .closePath()
-    .fill(sleeveCol)
-    .stroke({ width: isNear ? 1.3 : 1.05, color: INK, join: 'round' });
-
-  // Sunlit top wash & shadow underside on upper sleeve
-  g.moveTo(sh.x + nx1 * wSh * 0.8, sh.y + ny1 * wSh * 0.8)
-    .lineTo(el.x + nx1 * wEl * 0.7, el.y + ny1 * wEl * 0.7)
-    .lineTo(el.x, el.y)
-    .lineTo(sh.x, sh.y)
-    .closePath()
-    .fill({ color: sleeveHi, alpha: isNear ? 0.34 : 0.18 });
-
-  g.moveTo(sh.x, sh.y)
-    .lineTo(el.x, el.y)
-    .lineTo(el.x - nx1 * wEl * 0.92, el.y - ny1 * wEl * 0.92)
-    .lineTo(sh.x - nx1 * wSh * 0.82, sh.y - ny1 * wSh * 0.82)
-    .closePath()
-    .fill({ color: sleeveSh, alpha: isNear ? 0.38 : 0.24 });
-
-  // 2. Tapered forearm (elbow -> wrist)
   const dx2 = hand.x - el.x;
   const dy2 = hand.y - el.y;
   const l2 = Math.hypot(dx2, dy2) || 1;
-  const nx2 = -dy2 / l2;
-  const ny2 = dx2 / l2;
-  const wF0 = isNear ? 2.2 : 1.8;
-  const wF1 = isNear ? 1.45 : 1.2;
+  const ux2 = dx2 / l2;
+  const uy2 = dy2 / l2;
+  const nx2 = -uy2;
+  const ny2 = ux2;
 
-  g.moveTo(el.x + nx2 * wF0, el.y + ny2 * wF0)
+  const wSh = isNear ? 3.25 : 2.55;
+  const wEl = isNear ? (isWide ? 3.2 : 2.55) : isWide ? 2.55 : 2.1;
+  const wF0 = isNear ? 2.0 : 1.65;
+  const wF1 = isNear ? 1.38 : 1.15;
+
+  // 1. Tapered forearm drawn first so it tucks seamlessly beneath the sleeve cuff
+  const elInX = el.x - ux2 * 1.1;
+  const elInY = el.y - uy2 * 1.1;
+  g.moveTo(elInX + nx2 * wF0, elInY + ny2 * wF0)
     .lineTo(hand.x + nx2 * wF1, hand.y + ny2 * wF1)
     .lineTo(hand.x - nx2 * wF1, hand.y - ny2 * wF1)
-    .lineTo(el.x - nx2 * wF0, el.y - ny2 * wF0)
+    .lineTo(elInX - nx2 * wF0, elInY - ny2 * wF0)
     .closePath()
     .fill(skinCol)
     .stroke({ width: isNear ? 1.15 : 0.95, color: INK, join: 'round' });
 
-  // 3. Crisp folded cuff band at elbow transition
-  const cuffLen = isNear ? 2.35 : 1.85;
-  const cuffW = wEl * 0.96;
-  g.moveTo(el.x - ux1 * cuffLen + nx1 * cuffW, el.y - uy1 * cuffLen + ny1 * cuffW)
-    .lineTo(el.x + ux1 * 0.75 + nx1 * cuffW, el.y + uy1 * 0.75 + ny1 * cuffW)
-    .lineTo(el.x + ux1 * 0.75 - nx1 * cuffW * 1.08, el.y + uy1 * 0.75 - ny1 * cuffW * 1.08)
-    .lineTo(el.x - ux1 * cuffLen - nx1 * cuffW * 1.08, el.y - uy1 * cuffLen - ny1 * cuffW * 1.08)
+  // 2. Structured Concept B upper sleeve (smooth deltoid shoulder dome -> snug elbow cuff)
+  // +n is the outer/deltoid side; -n is the inner/armpit side.
+  const capTipX = sh.x - ux1 * (wSh * 0.85);
+  const capTipY = sh.y - uy1 * (wSh * 0.85);
+  const elBackX = el.x - ux1 * 0.35;
+  const elBackY = el.y - uy1 * 0.35;
+  const shOutX = sh.x + nx1 * wSh;
+  const shOutY = sh.y + ny1 * wSh;
+  const shInX = sh.x - nx1 * (wSh * 0.88);
+  const shInY = sh.y - ny1 * (wSh * 0.88);
+  const pitX = sh.x + ux1 * 2.8 - nx1 * (wSh * 0.86);
+  const pitY = sh.y + uy1 * 2.8 - ny1 * (wSh * 0.86);
+  const elOutX = elBackX + nx1 * (wEl * 0.92);
+  const elOutY = elBackY + ny1 * (wEl * 0.92);
+  const elInS = elBackX - nx1 * (wEl * 0.94);
+  const elInSY = elBackY - ny1 * (wEl * 0.94);
+
+  // Fill complete rounded sleeve silhouette seamlessly into the tunic shoulder
+  g.moveTo(capTipX, capTipY)
+    .quadraticCurveTo(capTipX + nx1 * wSh, capTipY + ny1 * wSh, shOutX, shOutY)
+    .lineTo(elOutX, elOutY)
+    .quadraticCurveTo(el.x + ux1 * 0.85, el.y + uy1 * 0.85, elInS, elInSY);
+  if (isWide) {
+    const mx = (pitX + elInS) * 0.5 - nx1 * (wEl * 0.55);
+    const my = (pitY + elInSY) * 0.5 - ny1 * (wEl * 0.55);
+    g.quadraticCurveTo(mx, my, pitX, pitY);
+  } else {
+    g.lineTo(pitX, pitY);
+  }
+  g.quadraticCurveTo(shInX, shInY, capTipX, capTipY).closePath().fill(sleeveCol);
+
+  // Sunlit outer deltoid wash & soft armpit/underside shadow
+  g.moveTo(capTipX, capTipY)
+    .quadraticCurveTo(capTipX + nx1 * (wSh * 0.85), capTipY + ny1 * (wSh * 0.85), shOutX, shOutY)
+    .lineTo(elOutX, elOutY)
+    .lineTo(elBackX, elBackY)
+    .lineTo(sh.x, sh.y)
+    .closePath()
+    .fill({ color: sleeveHi, alpha: isNear ? 0.28 : 0.14 });
+
+  g.moveTo(sh.x + ux1 * 1.4, sh.y + uy1 * 1.4)
+    .lineTo(elBackX, elBackY)
+    .lineTo(elInS, elInSY)
+    .lineTo(pitX, pitY)
+    .closePath()
+    .fill({ color: sleeveSh, alpha: isNear ? 0.32 : 0.22 });
+
+  // Ink outer deltoid contour continuously from shoulder crown down to elbow,
+  // and stop the inner sleeve stroke cleanly at the armpit crease (never stabbing into the collar)
+  const inkW = isNear ? 1.25 : 1.0;
+  g.moveTo(capTipX + nx1 * (wSh * 0.28), capTipY + ny1 * (wSh * 0.28))
+    .quadraticCurveTo(capTipX + nx1 * wSh, capTipY + ny1 * wSh, shOutX, shOutY)
+    .lineTo(elOutX, elOutY)
+    .quadraticCurveTo(el.x + ux1 * 0.85, el.y + uy1 * 0.85, elInS, elInSY);
+  if (isWide) {
+    const mx = (pitX + elInS) * 0.5 - nx1 * (wEl * 0.55);
+    const my = (pitY + elInSY) * 0.5 - ny1 * (wEl * 0.55);
+    g.quadraticCurveTo(mx, my, pitX, pitY);
+  } else {
+    g.lineTo(pitX, pitY);
+  }
+  g.stroke({ width: inkW, color: INK, cap: 'round', join: 'round' });
+
+  // 3. Fitted folded cuff band inset cleanly on the sleeve end (never juts out past elbow)
+  const cuffStart = 2.55;
+  const cuffEnd = 0.45;
+  const cW0 = wEl * 0.9;
+  const cW1 = wEl * 0.86;
+  const c0x = el.x - ux1 * cuffStart;
+  const c0y = el.y - uy1 * cuffStart;
+  const c1x = el.x - ux1 * cuffEnd;
+  const c1y = el.y - uy1 * cuffEnd;
+
+  g.moveTo(c0x + nx1 * cW0, c0y + ny1 * cW0)
+    .lineTo(c1x + nx1 * cW1, c1y + ny1 * cW1)
+    .lineTo(c1x - nx1 * cW1, c1y - ny1 * cW1)
+    .lineTo(c0x - nx1 * cW0, c0y - ny1 * cW0)
     .closePath()
     .fill(cuffCol)
-    .stroke({ width: isNear ? 1.0 : 0.85, color: INK, join: 'round' });
+    .stroke({ width: isNear ? 0.95 : 0.8, color: INK, join: 'round' });
 
-  // Inner elbow crease tick & deltoid shoulder-cap seam on near arm
-  if (isNear) {
-    g.moveTo(el.x + nx1 * 0.45, el.y + ny1 * 0.45)
-      .lineTo(el.x - ux1 * 2.1 + nx1 * 1.4, el.y - uy1 * 2.1 + ny1 * 1.4)
-      .stroke({ width: 0.8, color: INK, alpha: 0.62, cap: 'round' });
-
-    const sa = Math.atan2(ny1, nx1);
-    g.arc(sh.x, sh.y, wSh * 0.96, sa + 0.4, sa + Math.PI - 0.4).stroke({
-      width: 0.95,
-      color: INK,
-      alpha: 0.58,
-      cap: 'round',
-    });
+  // Subtle inner elbow crease tick when the arm is bent
+  if (isNear && ux1 * ux2 + uy1 * uy2 < 0.88) {
+    g.moveTo(el.x - ux1 * 2.1 + nx1 * 0.7, el.y - uy1 * 2.1 + ny1 * 0.7)
+      .lineTo(el.x - ux1 * 0.9 - nx1 * 0.3, el.y - uy1 * 0.9 - ny1 * 0.3)
+      .stroke({ width: 0.75, color: INK, alpha: 0.52, cap: 'round' });
   }
 
-  // 4. Sculpted gripping hand (oval palm + thumb wrap aligned to gripAngle)
+  // 4. Sculpted pose-aware gripping hand (oar / tiller / cupped lantern / pickup)
   const ga = gripAngle ?? Math.atan2(dy2, dx2);
   const gca = Math.cos(ga);
   const gsa = Math.sin(ga);
-  const hrx = isNear ? 2.5 : 2.05;
-  const hry = isNear ? 1.9 : 1.6;
-  const hx = hand.x + gca * 0.35;
-  const hy = hand.y + gsa * 0.35;
+  const hrx =
+    wristStyle === 'pickup'
+      ? isNear
+        ? 2.85
+        : 2.3
+      : wristStyle === 'tiller'
+        ? isNear
+          ? 2.65
+          : 2.15
+        : isNear
+          ? 2.45
+          : 2.0;
+  const hry = wristStyle === 'lantern' ? (isNear ? 2.1 : 1.75) : isNear ? 1.85 : 1.55;
+  const hx = hand.x + gca * 0.3;
+  const hy = hand.y + gsa * 0.3;
 
   const hPts: number[] = [];
   for (let i = 0; i < 10; i++) {
     const t = (i / 10) * Math.PI * 2;
     const lx = Math.cos(t) * hrx;
-    const ly = Math.sin(t) * hry;
+    const cup = wristStyle === 'lantern' ? Math.sin(t) * Math.sin(t) * -0.45 : 0;
+    const ly = Math.sin(t) * hry + cup;
     hPts.push(hx + lx * gca - ly * gsa, hy + lx * gsa + ly * gca);
   }
   g.poly(hPts, true)
     .fill(skinCol)
-    .stroke({ width: isNear ? 1.1 : 0.95, color: INK, join: 'round' });
+    .stroke({ width: isNear ? 1.05 : 0.9, color: INK, join: 'round' });
 
-  // Thumb wrap contour
-  const tx0 = hx - gca * 0.7 + gsa * (hry * 0.62);
-  const ty0 = hy - gsa * 0.7 - gca * (hry * 0.62);
-  const tx1 = hx + gca * 1.35 - gsa * 0.2;
-  const ty1 = hy + gsa * 1.35 + gca * 0.2;
-  g.moveTo(tx0, ty0)
-    .quadraticCurveTo(
-      hx + gca * 0.8 + gsa * (hry * 0.85),
-      hy + gsa * 0.8 - gca * (hry * 0.85),
-      tx1,
-      ty1,
-    )
-    .stroke({ width: 0.8, color: INK, alpha: 0.72, cap: 'round' });
+  // Thumb wrap contour (omitted for open lantern cradle)
+  if (wristStyle !== 'lantern') {
+    const tx0 = hx - gca * 0.65 + gsa * (hry * 0.6);
+    const ty0 = hy - gsa * 0.65 - gca * (hry * 0.6);
+    const tx1 = hx + gca * 1.25 - gsa * 0.15;
+    const ty1 = hy + gsa * 1.25 + gca * 0.15;
+    g.moveTo(tx0, ty0)
+      .quadraticCurveTo(
+        hx + gca * 0.75 + gsa * (hry * 0.8),
+        hy + gsa * 0.75 - gca * (hry * 0.8),
+        tx1,
+        ty1,
+      )
+      .stroke({ width: 0.75, color: INK, alpha: 0.68, cap: 'round' });
+  }
 
   if (warmth > 0.1) {
     g.circle(hx + gca * 0.4, hy + gsa * 0.4, 1.5).fill({ color: 0xf4c67c, alpha: warmth * 0.42 });
