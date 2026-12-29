@@ -4,9 +4,9 @@ import type { PickupPoseState } from './boatScene';
 
 export const QUIET_LAUNCH_UPPER_ARM = 14.2;
 export const QUIET_LAUNCH_FOREARM = 13.8;
-export const HELM_WHEEL_RADIUS = 7.4;
-const HELM_WHEEL_CENTER: Vec3 = { x: 14.4, y: 0, z: 15.2 };
-const HELM_PEDESTAL_BASE: Vec3 = { x: 16.0, y: 0, z: 2.0 };
+export const HELM_WHEEL_RADIUS = 6.6;
+const HELM_WHEEL_CENTER: Vec3 = { x: 14.2, y: 0, z: 16.0 };
+const HELM_PEDESTAL_BASE: Vec3 = { x: 15.8, y: 0, z: 2.0 };
 
 /** Projects a point on the 3/4-angled forward brass helm wheel into boat-local screen space. */
 export function projectHelmWheelPoint(theta: number, radius: number, roll: number): Vec2 {

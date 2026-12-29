@@ -432,8 +432,9 @@ export function renderQuietLaunch(
     farWristStyle,
   );
 
-  // Helm pedestal rises from inside the cockpit behind the near gunwale
+  // Helm pedestal and spoked brass wheel sit inside the cockpit (behind foredeck & near gunwale)
   drawHelmPedestal(gUnder, theme, pWheelBase, pWheelCenter);
+  drawHelmWheel(gUnder, theme, pWheelCenter, wheelAngle, roll);
 
   scene.torsoGroup.position.set(hipWorld.x, hipWorld.y);
   scene.torsoGroup.rotation = spine.torsoRot;
@@ -485,9 +486,6 @@ export function renderQuietLaunch(
 
   // [Z=4] Sunburst Karakuri Side Paddlebox + Spinning 8-Blade Brass Wheel + Foam Droplets!
   drawSidePaddlebox(gOver, theme, midRollY, scene.propAngle, motorThrottle, nowSec);
-
-  // Forward spoked brass helm wheel + near IK arm gripping its rim
-  drawHelmWheel(gOver, theme, pWheelCenter, wheelAngle, roll);
 
   drawArmAndHand(
     gOver,
@@ -793,49 +791,46 @@ function drawHelmPedestal(
 }
 
 function drawHelmWheel(
-  gOver: Graphics,
+  g: Graphics,
   theme: KarakuriLaunchTheme,
   pCenter: Vec2,
   wheelAngle: number,
   roll: number,
 ): void {
   const segs = 20;
-  // 6 spokes + projecting turned brass handle pegs
+  // 6 spokes + projecting turned wooden handle pegs (delicate strokes so center reads open)
   for (let i = 0; i < 6; i++) {
     const a = wheelAngle + (i * Math.PI) / 3;
     const pRim = projectHelmWheelPoint(a, HELM_WHEEL_RADIUS, roll);
-    const pPeg = projectHelmWheelPoint(a, HELM_WHEEL_RADIUS + 2.0, roll);
-    gOver
-      .moveTo(pCenter.x, pCenter.y)
+    const pPeg = projectHelmWheelPoint(a, HELM_WHEEL_RADIUS + 1.6, roll);
+    g.moveTo(pCenter.x, pCenter.y)
       .lineTo(pPeg.x, pPeg.y)
-      .stroke({ width: 2.4, color: INK, cap: 'round' });
-    gOver
-      .moveTo(pCenter.x, pCenter.y)
+      .stroke({ width: 1.75, color: INK, cap: 'round' });
+    g.moveTo(pCenter.x, pCenter.y)
       .lineTo(pRim.x, pRim.y)
-      .stroke({ width: 1.15, color: theme.metal, cap: 'round' });
-    gOver
-      .moveTo(pRim.x, pRim.y)
+      .stroke({ width: 0.9, color: theme.metal, cap: 'round' });
+    g.moveTo(pRim.x, pRim.y)
       .lineTo(pPeg.x, pPeg.y)
-      .stroke({ width: 1.3, color: theme.wheelhouseHi, cap: 'round' });
+      .stroke({ width: 1.05, color: theme.wheelhouseHi, cap: 'round' });
   }
 
   // Outer inked brass wheel rim traced in the exact same 3D plane as the hand grips
   const drawRim = (): void => {
     const p0 = projectHelmWheelPoint(0, HELM_WHEEL_RADIUS, roll);
-    gOver.beginPath().moveTo(p0.x, p0.y);
+    g.beginPath().moveTo(p0.x, p0.y);
     for (let i = 1; i <= segs; i++) {
       const p = projectHelmWheelPoint((i / segs) * Math.PI * 2, HELM_WHEEL_RADIUS, roll);
-      gOver.lineTo(p.x, p.y);
+      g.lineTo(p.x, p.y);
     }
-    gOver.closePath();
+    g.closePath();
   };
   drawRim();
-  gOver.stroke({ width: 3.1, color: INK, join: 'round' });
+  g.stroke({ width: 2.35, color: INK, join: 'round' });
   drawRim();
-  gOver.stroke({ width: 1.55, color: theme.metalHi, join: 'round' });
+  g.stroke({ width: 1.2, color: theme.metalHi, join: 'round' });
 
   // Center brass boss hub
-  gOver.circle(pCenter.x, pCenter.y, 2.2).fill(theme.metalHi).stroke({ width: 1.0, color: INK });
+  g.circle(pCenter.x, pCenter.y, 1.8).fill(theme.metalHi).stroke({ width: 0.9, color: INK });
 }
 
 export function drawHeldLantern(
