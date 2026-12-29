@@ -5,7 +5,9 @@ import { DaytimePetalsLayer } from './daytimePetals';
 interface FakeGfx {
   calls: string[];
   moveTo: () => FakeGfx;
-  lineTo: () => FakeGfx;
+  bezierCurveTo: () => FakeGfx;
+  quadraticCurveTo: () => FakeGfx;
+  ellipse: () => FakeGfx;
   closePath: () => FakeGfx;
   fill: () => FakeGfx;
   stroke: () => FakeGfx;
@@ -19,8 +21,16 @@ function createFakeGfx(): FakeGfx {
       calls.push('moveTo');
       return gfx;
     },
-    lineTo: () => {
-      calls.push('lineTo');
+    bezierCurveTo: () => {
+      calls.push('bezierCurveTo');
+      return gfx;
+    },
+    quadraticCurveTo: () => {
+      calls.push('quadraticCurveTo');
+      return gfx;
+    },
+    ellipse: () => {
+      calls.push('ellipse');
       return gfx;
     },
     closePath: () => {
@@ -109,11 +119,11 @@ describe('DaytimePetalsLayer', () => {
           particles: Array<{ x: number; z: number; vx: number; vz: number; kind: string }>;
         }
       ).particles;
-      expect(particles.length).toBe(24);
+      expect(particles.length).toBe(12);
       for (let i = 0; i < particles.length; i++) {
         particles[i].vx = 0;
         particles[i].vz = 0;
-        if (i < 10) {
+        if (i < 6) {
           particles[i].x = 40 + i * 45;
           particles[i].z = (i % 2 === 0 ? 1 : -1) * 18;
         } else {
@@ -125,19 +135,19 @@ describe('DaytimePetalsLayer', () => {
     };
 
     const passive = makeSeeded();
-    const startPassiveX = passive.particles.slice(0, 8).map((p) => p.x);
+    const startPassiveX = passive.particles.slice(0, 6).map((p) => p.x);
     runFrames(passive.layer, passive.gfx, 1, 45);
     const passiveMoved = passive.particles
-      .slice(0, 8)
+      .slice(0, 6)
       .reduce((sum, p, i) => sum + (p.x - startPassiveX[i]), 0);
-    expect(passiveMoved / 8).toBeGreaterThan(20);
+    expect(passiveMoved / 6).toBeGreaterThan(20);
 
     const bell = makeSeeded();
-    const startBellX = bell.particles.slice(0, 8).map((p) => p.x);
+    const startBellX = bell.particles.slice(0, 6).map((p) => p.x);
     bell.layer.triggerBellNudge(0, 0);
     runFrames(bell.layer, bell.gfx, 1, 45);
     const bellMoved = bell.particles
-      .slice(0, 8)
+      .slice(0, 6)
       .reduce((sum, p, i) => sum + (p.x - startBellX[i]), 0);
     expect(bellMoved).toBeGreaterThan(passiveMoved * 1.4);
   });

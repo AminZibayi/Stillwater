@@ -4,9 +4,17 @@ import {
   getChunkPierWorldPos,
   getNearestSundialPierWorldPos,
   hasPierSundial,
+  toroidalDeltaX,
+  toroidalDeltaZ,
   toroidalDistance,
 } from '@/content/biomes';
-import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
+import {
+  ISO_SQUASH,
+  blendTheme,
+  getDaylightFactor,
+  rgbToHex,
+  worldToIso,
+} from '@/content/palettes';
 import { type AtmosphereTuningOverrides, DEFAULT_ATMOSPHERE_TUNING } from '@/core/devTypes';
 import { addUnique } from '@/core/math';
 import { m } from '@/platform/i18n';
@@ -300,6 +308,32 @@ export class RenderSystem {
           sheenIntensity: currentTheme.water.sheenIntensity * atmoTune.sheenMul,
         }
       : currentTheme.water;
+    const guidanceTarget = resolveSmartGuidanceTarget({
+      save,
+      boatX: boat.x,
+      boatZ: boat.z,
+      firstShrine: sim.firstShrine,
+      boathouse: getChunkPierWorldPos(0, 0),
+      unlitShrines: collectUnlitShrineCandidates(sim.world.sim),
+      bottleTargets: sim.bottlePlacementMap,
+      outpostPiers: collectOutpostPierCandidates(sim.world.sim),
+      fallbackSundialPier: getNearestSundialPierWorldPos(boat.x, boat.z),
+    });
+    let waterGuidance = null;
+    if (guidanceTarget) {
+      const gdx = toroidalDeltaX(pose.x, guidanceTarget.x);
+      const gdz = toroidalDeltaZ(pose.z, guidanceTarget.z);
+      const gdist = Math.hypot(gdx, gdz);
+      if (gdist > 36) {
+        waterGuidance = {
+          boatIsoRelCamX: pose.x - camera.camXValue,
+          boatIsoRelCamY: (pose.z - camera.camZValue) * ISO_SQUASH,
+          dirX: gdx / gdist,
+          dirZ: gdz / gdist,
+          targetDist: gdist,
+        };
+      }
+    }
     const camIsoForShader = worldToIso(camera.unwrappedX, camera.unwrappedZ);
     waterFilter.update(
       elapsed,
@@ -315,6 +349,7 @@ export class RenderSystem {
       waterAwakening,
       services.weather,
       daylight,
+      waterGuidance,
     );
     skyFilter.update(
       dt,
@@ -345,21 +380,7 @@ export class RenderSystem {
       }
     }
 
-    // Smart sparse environmental guidance: one prioritized objective that ordinary
-    // fireflies (dusk/midnight) and daytime petals/glints (dawn/jade) gently bias
-    // toward — never an escort swarm. Resolved every frame so it stays ready across
-    // Hour transitions; each layer applies its own daylight crossfade.
-    const guidanceTarget = resolveSmartGuidanceTarget({
-      save,
-      boatX: boat.x,
-      boatZ: boat.z,
-      firstShrine: sim.firstShrine,
-      boathouse: getChunkPierWorldPos(0, 0),
-      unlitShrines: collectUnlitShrineCandidates(sim.world.sim),
-      bottleTargets: sim.bottlePlacementMap,
-      outpostPiers: collectOutpostPierCandidates(sim.world.sim),
-      fallbackSundialPier: getNearestSundialPierWorldPos(boat.x, boat.z),
-    });
+    // guidanceTarget resolved above so the Water Bell arc, fireflies, and petals share one bearing.
     const fireflyAnchors = world.getFireflyAnchors(boat.x, boat.z);
     const speed = Math.hypot(boat.vx, boat.vz);
     const mag = input.steering.mag;

@@ -96,8 +96,8 @@ export class LanternGlowSystem {
   }
 
   public spawnChimePulse(wx: number, wz: number, colorHex: number): void {
-    this.deps.ripples.spawnRipple(wx, wz, 160, 2.7, 1.7, 0.78, colorHex);
-    this.deps.ripples.spawnRipple(wx, wz, 102, 2.1, 1.15, 0.55, colorHex);
+    // Tight hull acoustic ring; directional guidance wave sweeps in WaterSurfaceFilter.
+    this.deps.ripples.spawnRipple(wx, wz, 52, 1.15, 1.0, 0.38, colorHex);
   }
 
   /**
@@ -120,15 +120,6 @@ export class LanternGlowSystem {
     const travelDist = clamp(dist * 0.42, 130, 320);
     const endX = fromX + dirX * travelDist;
     const endZ = fromZ + dirZ * travelDist;
-
-    this.deps.ripples.spawnSoftWaterRing(fromX + dirX * 28, fromZ + dirZ * 28, {
-      startRadius: 10,
-      endRadius: 56,
-      duration: 2.0,
-      maxAlpha: 0.34,
-      color: 0xf4d88c,
-      width: 1.15,
-    });
 
     if (this.isDaylight) return;
 

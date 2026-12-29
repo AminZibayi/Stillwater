@@ -268,6 +268,7 @@ export class MissionSystem {
     hud.pulseChimeButton();
     vfx.spawnChimePulse(boat.x, boat.z, rgbToHex(palette.lanternGlow));
     vfx.triggerGuidanceBellNudge(boat.x, boat.z);
+    this.render.waterFilter.triggerBellWave();
     audio.playChime(boat.x, boat.z);
     if (scenarioDirector.notifyChime(targetTime, weather)) {
       this.checkUnlocks();
