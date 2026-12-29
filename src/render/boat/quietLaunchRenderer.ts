@@ -722,7 +722,7 @@ function drawSidePaddlebox(
   const py = 5.2 + midRollY * 0.28;
 
   // Recessed dark wheel well + lower exposed spinning 8-blade brass paddlewheel
-  gOver.arc(px, py, 9.8, 0, Math.PI).closePath().fill({ color: 0x16262b, alpha: 0.72 });
+  gOver.beginPath().arc(px, py, 9.8, 0, Math.PI).closePath().fill({ color: 0x16262b, alpha: 0.72 });
   for (let i = 0; i < 8; i++) {
     const a = wheelAngle + (i * Math.PI) / 4;
     if (Math.sin(a) >= -0.15) {
@@ -732,10 +732,10 @@ function drawSidePaddlebox(
         .stroke({ width: 1.85, color: theme.metal, cap: 'round' });
     }
   }
-  gOver.arc(px, py, 9.8, 0, Math.PI).stroke({ width: 1.4, color: INK });
+  gOver.beginPath().arc(px, py, 9.8, 0, Math.PI).stroke({ width: 1.4, color: INK });
 
   // Arched sunburst cypress wheelhouse cover
-  gOver.arc(px, py, 11.6, Math.PI, 0).closePath().fill(theme.wheelhouse);
+  gOver.beginPath().arc(px, py, 11.6, Math.PI, 0).closePath().fill(theme.wheelhouse);
   for (let i = 1; i <= 5; i++) {
     const a = Math.PI + i * (Math.PI / 6);
     gOver
@@ -743,8 +743,8 @@ function drawSidePaddlebox(
       .lineTo(px + Math.cos(a) * 11.0, py + Math.sin(a) * 11.0)
       .stroke({ width: 1.15, color: theme.wheelhouseHi, alpha: 0.85 });
   }
-  gOver.arc(px, py, 11.6, Math.PI, 0).stroke({ width: 2.1, color: theme.metal });
-  gOver.arc(px, py, 11.6, Math.PI, 0).closePath().stroke({ width: 1.5, color: INK });
+  gOver.beginPath().arc(px, py, 11.6, Math.PI, 0).stroke({ width: 2.1, color: theme.metal });
+  gOver.beginPath().arc(px, py, 11.6, Math.PI, 0).closePath().stroke({ width: 1.5, color: INK });
 
   // Center brass hub medallion
   gOver
