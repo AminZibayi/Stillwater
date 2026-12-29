@@ -1,7 +1,7 @@
 import type { BiomeId } from '@/content/biomes';
 import { type BottleId, DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
 import type { TimeOfDay } from '@/content/palettes';
-import { assetCssUrl } from '@/platform/assetUrl';
+import { assetCssUrl, assetUrl } from '@/platform/assetUrl';
 import { getBiomeName, getBottleCopy } from '@/platform/i18n';
 import type { HudCallbacks } from '@/ui/hudTypes';
 import type { OverlayManager } from '@/ui/overlayManager';
@@ -83,6 +83,7 @@ export class BottleLetterController implements UiController {
   private letterSettleTimer = 0;
   private focusTimer = 0;
   private paperMotionActive = false;
+  private activePaperImg: HTMLImageElement | null = null;
   private readonly reducedMotion: () => boolean;
   private readonly onKeyDown: (event: KeyboardEvent) => void;
 
@@ -125,8 +126,17 @@ export class BottleLetterController implements UiController {
     dom.body.setAttribute('dir', 'auto');
     dom.wrap.style.setProperty('--tuck-dx', '0px');
     dom.wrap.style.setProperty('--tuck-dy', '0px');
-    dom.sheet.style.setProperty('--letter-paper', assetCssUrl(paper.asset));
+    const paperUrl = assetCssUrl(paper.asset);
+    dom.sheet.style.setProperty('--letter-paper', paperUrl);
+    dom.sheet.style.backgroundImage = `${paperUrl}, radial-gradient(ellipse at 50% 28%, rgba(255, 252, 242, 0.92), transparent 68%), linear-gradient(180deg, #f4ebda 0%, #ede0c6 62%, #e6d6b8 100%)`;
     dom.sheet.style.setProperty('--letter-ink', paper.ink);
+    if (typeof Image !== 'undefined') {
+      const preload = new Image();
+      preload.src = assetUrl(paper.asset);
+      this.activePaperImg = preload;
+    } else {
+      this.activePaperImg = null;
+    }
     dom.backdrop.classList.remove('is-closing', 'is-settled');
     dom.backdrop.classList.add('is-open');
     this.deps.overlays.open('bottle_letter');
@@ -196,6 +206,7 @@ export class BottleLetterController implements UiController {
         kicker: dom.origin.textContent ?? undefined,
         title: dom.title.textContent ?? undefined,
         body: dom.body.textContent ?? undefined,
+        backgroundImage: this.activePaperImg,
       });
       this.paperMotionActive = true;
       const started = this.deps.playPaperTuck({
