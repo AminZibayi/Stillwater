@@ -51,9 +51,11 @@
 .bottle-letter-sheet {
   position: relative;
   width: min(90vw, 436px);
-  max-height: min(82vh, 640px);
-  max-height: min(82dvh, 640px);
+  max-height: min(86vh, 720px);
+  max-height: min(86dvh, 720px);
   overflow: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   overscroll-behavior: contain;
   touch-action: pan-y;
   padding: 52px 48px 64px;
@@ -67,6 +69,10 @@
   transform: translateY(18px) scaleY(0.92) rotate(-0.7deg);
   transform-origin: center;
   outline: none;
+}
+
+.bottle-letter-sheet::-webkit-scrollbar {
+  display: none;
 }
 
 .bottle-letter-backdrop.is-open .bottle-letter-sheet {
