@@ -92,7 +92,20 @@ export function createJournalRevealPayload(
       kind,
       title: m.journal_reveal_chart_title(),
       renderPreview: (container) => {
-        container.appendChild(buildSanctuaryChartSvg(save, 'revealChart'));
+        const stage = document.createElement('div');
+        stage.className = 'chart-stage';
+
+        const img = document.createElement('img');
+        img.className = 'chart-map-img';
+        img.src = assetUrl('assets/map/sanctuary_chart_illustrated.webp');
+        img.alt = m.journal_chart_alt();
+
+        const overlay = document.createElement('div');
+        overlay.className = 'chart-overlay';
+        overlay.appendChild(buildSanctuaryChartSvg(save, 'revealChart'));
+
+        stage.append(img, overlay);
+        container.appendChild(stage);
       },
     };
   }

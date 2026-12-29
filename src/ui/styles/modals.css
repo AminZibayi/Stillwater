@@ -349,12 +349,17 @@
   min-height: 96px;
 }
 
+.journal-reveal-preview .chart-stage {
+  border-radius: 6px;
+  border: 1px solid rgba(112, 86, 48, 0.24);
+  box-shadow: 0 6px 16px rgba(52, 38, 22, 0.16);
+}
+
 .journal-reveal-preview .chart-svg {
   display: block;
   width: 100%;
-  height: auto;
-  border-radius: 6px;
-  border: 1px solid rgba(112, 86, 48, 0.2);
+  height: 100%;
+  border: none;
 }
 
 .journal-reveal-card {
