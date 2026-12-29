@@ -831,6 +831,10 @@ export class PaperMotionEngine {
     return this.active !== null;
   }
 
+  public canRender(): boolean {
+    return this.ctx !== null;
+  }
+
   public resize(): void {
     if (typeof window === 'undefined') return;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);

@@ -125,7 +125,7 @@ export class HudController {
       ? new PaperMotionEngine(this.dom.paperMotionCanvas)
       : null;
     const playPaperTuck = (req: PaperTuckRequest): boolean => {
-      if (!this.paperMotion) return false;
+      if (!this.paperMotion?.canRender()) return false;
       this.paperMotion.play({
         ...req,
         timeOfDay: this.currentTimeOfDay,

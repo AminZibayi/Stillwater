@@ -258,6 +258,7 @@ const PROTOTYPE_METHODS = [
   'playOarCatch',
   'playOarExit',
   'playPaperFold',
+  'playPaperMotionCue',
   'playPaperUnfold',
   'playRaindropPlink',
   'playReedPostNote',
