@@ -7,8 +7,7 @@ import { type BoatRenderScene, CREAM, CREAM_FAR, INK } from './boatScene';
 
 /**
  * Minimal hand-inked bow mooring cleat & iron/brass ring matching Stillwater's linework.
- * Positioned at the exact anchor used by `BoatRenderer.getBowAttachmentIsoPos` so the
- * live `MooringRopeView` attaches cleanly to real hardware on every hull skin.
+ * Tucked flush against the bow sheer at the `BoatRenderer.getBowAttachmentIsoPos` anchor.
  */
 export function drawBowMooringCleat(
   g: Graphics,
@@ -18,22 +17,22 @@ export function drawBowMooringCleat(
   cleatColor: number,
   showRestingLoop: boolean,
 ): void {
-  // Tiny low-profile timber/metal cleat backing plate with rivets
-  g.roundRect(x - 2.9, y - 1.5, 5.8, 2.3, 0.8)
+  // Compact recessed backing plate tucked neatly inboard of the stem line
+  g.roundRect(x - 2.3, y - 1.15, 4.6, 2.0, 0.7)
     .fill(cleatColor)
-    .stroke({ width: 0.9, color: INK, join: 'round' });
+    .stroke({ width: 0.85, color: INK, join: 'round' });
   // Hanging mooring eye-ring
-  g.circle(x, y + 1.1, 1.55).stroke({ width: 1.85, color: INK });
-  g.circle(x, y + 1.1, 1.55).stroke({ width: 0.95, color: ringColor });
-  // Short coiled hemp tie loop resting neatly beneath the bow when unmoored
+  g.circle(x, y + 0.9, 1.35).stroke({ width: 1.75, color: INK });
+  g.circle(x, y + 0.9, 1.35).stroke({ width: 0.9, color: ringColor });
+  // Short braided hemp tie loop resting neatly beneath the bow when unmoored
   if (showRestingLoop) {
-    g.arc(x - 1.2, y + 2.5, 2.1, 0.15, Math.PI * 1.15).stroke({
-      width: 2.0,
+    g.arc(x - 1.0, y + 2.2, 1.85, 0.2, Math.PI * 1.12).stroke({
+      width: 1.85,
       color: INK,
       cap: 'round',
     });
-    g.arc(x - 1.2, y + 2.5, 2.1, 0.15, Math.PI * 1.15).stroke({
-      width: 1.05,
+    g.arc(x - 1.0, y + 2.2, 1.85, 0.2, Math.PI * 1.12).stroke({
+      width: 0.95,
       color: 0xc2ab82,
       cap: 'round',
     });

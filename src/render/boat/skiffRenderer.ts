@@ -609,14 +609,27 @@ export function renderSkiff(
     const stowX1 = 26;
     const stowY1 = -3.4;
     if (stowAlpha > 0.05) {
+      // Compact hand-inked Kai paddle blade resting cleanly at the aft end of the stowed shaft
       gOver
-        .moveTo(stowX0, stowY0)
+        .moveTo(stowX0 + 3.5, stowY0 - 0.8)
+        .quadraticCurveTo(stowX0 - 4.0, stowY0 - 4.2, stowX0 - 11.0, stowY0 - 1.2)
+        .quadraticCurveTo(stowX0 - 4.4, stowY0 + 3.2, stowX0 + 3.5, stowY0 + 1.2)
+        .closePath()
+        .fill({ color: sc.oarBladeHi, alpha: stowAlpha })
+        .stroke({ width: 1.25, color: INK, alpha: stowAlpha, join: 'round' });
+      gOver
+        .moveTo(stowX0 + 1.0, stowY0 - 0.1)
         .lineTo(stowX1, stowY1)
         .stroke({ width: 3.6, color: INK, alpha: stowAlpha, cap: 'round' });
       gOver
-        .moveTo(stowX0, stowY0)
+        .moveTo(stowX0 + 1.0, stowY0 - 0.1)
         .lineTo(stowX1, stowY1)
         .stroke({ width: 2.0, color: skin.palette.oar, alpha: stowAlpha, cap: 'round' });
+      // Subtle grip wrap band near the forward end
+      gOver
+        .moveTo(stowX1 - 6.8, stowY1 - 0.7)
+        .lineTo(stowX1 - 2.4, stowY1 - 0.2)
+        .stroke({ width: 2.2, color: sc.oarWrap, alpha: stowAlpha, cap: 'round' });
     }
   } else if (rig.activeSide >= 0) {
     drawPaddleAboveWater(gOver, rig, paddlePose, skin, sc, 'full');

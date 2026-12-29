@@ -725,18 +725,24 @@ export class MooringRopeView {
     alpha: number,
     pal: MooringRopePalette,
   ): void {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const dist = Math.hypot(dx, dy);
+    // Gentle lateral bow drape when the line drops nearly vertically onto the slip bollard
+    const verticalness = dist > 0.01 ? Math.max(0, 1 - Math.abs(dx) / (dist * 0.65)) : 0;
+    const swayX = verticalness * (sag * 0.65) * (dx >= 0 ? -1 : 1);
     const steps = 18;
     const pts: Point2D[] = [];
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      const drop = 4 * t * (1 - t) * sag;
+      const bell = 4 * t * (1 - t);
       pts.push({
-        x: lerp(x0, x1, t),
-        y: lerp(y0, y1, t) + drop,
+        x: lerp(x0, x1, t) + bell * swayX,
+        y: lerp(y0, y1, t) + bell * sag * (1 - verticalness * 0.45),
       });
     }
-    strokeRopeShadow(this.frontGfx, pts, 6.2 + sag * 0.25, 0.85, alpha * 0.16, pal);
-    strokeHandDrawnPolyline(this.frontGfx, pts, 1, alpha, pal, true);
+    strokeRopeShadow(this.frontGfx, pts, 5.4 + sag * 0.22, 0.8, alpha * 0.14, pal);
+    strokeHandDrawnPolyline(this.frontGfx, pts, 0.94, alpha, pal, true);
   }
 
   /**
@@ -752,10 +758,10 @@ export class MooringRopeView {
   ): void {
     if (coils <= 0.02 || alpha <= 0.01) return;
 
-    const rx = target.radius + 1.4;
-    const ry = rx * 0.44;
-    const topY = target.y - 5.2;
-    const pitchPerTurn = 1.75;
+    const rx = target.radius + 1.25;
+    const ry = rx * 0.42;
+    const topY = target.y - 6.0;
+    const pitchPerTurn = 1.45;
     const totalAngle = coils * Math.PI * 2;
     const totalSteps = Math.max(10, Math.ceil(coils * 22));
 
@@ -768,8 +774,8 @@ export class MooringRopeView {
         strokeHandDrawnPolyline(
           isFront ? this.frontGfx : this.backGfx,
           segment,
-          0.88,
-          isFront ? alpha : alpha * 0.82,
+          0.78,
+          isFront ? alpha : alpha * 0.8,
           pal,
           isFront,
         );
