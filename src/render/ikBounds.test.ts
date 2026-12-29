@@ -171,8 +171,10 @@ describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
                 rig.pNearSh,
                 rig.pFarSh,
                 rig.pLantern,
-                rig.pTillerBase,
-                rig.pTillerGrip,
+                rig.pWheelBase,
+                rig.pWheelCenter,
+                rig.pWheelNearGrip,
+                rig.pWheelFarGrip,
                 rig.nearHand,
                 rig.farHand,
                 rig.nearElbow,
@@ -232,9 +234,9 @@ describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
           }),
         );
 
-        // Not holding the lantern => bendDir -1, so the near elbow stays on the negative cross side.
+        // Helm steering, pickup, and lantern poses share bendDir +1 (positive cross side).
         const cross = crossFromShoulder(rig.pNearSh, rig.nearHand, rig.nearElbow);
-        expect(cross).toBeLessThan(0);
+        expect(cross).toBeGreaterThan(0);
 
         const elbowAngle = Math.atan2(
           rig.nearElbow.y - rig.pNearSh.y,
@@ -254,15 +256,20 @@ describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
     }
   });
 
-  it('switches the near-arm bend branch cleanly for steering and held-lantern poses', () => {
+  it('keeps both hands locked onto the brass helm wheel with natural downward elbows', () => {
     let prevSteerAngle: number | null = null;
     for (let rudder = -0.75; rudder <= 0.7501; rudder += 0.05) {
       const rig = computeQuietLaunchArmRig(makeArmInput({ rudderAngle: rudder }));
       finitePoint(rig.nearElbow);
+      finitePoint(rig.farElbow);
       expect(Math.abs(dist(rig.pNearSh, rig.nearElbow) - QUIET_LAUNCH_UPPER_ARM)).toBeLessThan(
         1e-6,
       );
-      expect(crossFromShoulder(rig.pNearSh, rig.nearHand, rig.nearElbow)).toBeLessThan(0);
+      expect(Math.abs(dist(rig.pFarSh, rig.farElbow) - QUIET_LAUNCH_UPPER_ARM)).toBeLessThan(1e-6);
+      expect(rig.nearHand).toEqual(rig.pWheelNearGrip);
+      expect(rig.farHand).toEqual(rig.pWheelFarGrip);
+      expect(crossFromShoulder(rig.pNearSh, rig.nearHand, rig.nearElbow)).toBeGreaterThan(0);
+      expect(crossFromShoulder(rig.pFarSh, rig.farHand, rig.farElbow)).toBeGreaterThan(0);
       const angle = Math.atan2(rig.nearElbow.y - rig.pNearSh.y, rig.nearElbow.x - rig.pNearSh.x);
       if (prevSteerAngle !== null) {
         let delta = angle - prevSteerAngle;
@@ -278,7 +285,6 @@ describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
     expect(
       Math.abs(dist(holding.pNearSh, holding.nearElbow) - QUIET_LAUNCH_UPPER_ARM),
     ).toBeLessThan(1e-6);
-    // Holding the lantern switches the near elbow to bendDir +1 (positive cross side).
     expect(crossFromShoulder(holding.pNearSh, holding.nearHand, holding.nearElbow)).toBeGreaterThan(
       0,
     );

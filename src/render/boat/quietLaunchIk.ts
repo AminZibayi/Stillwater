@@ -4,6 +4,21 @@ import type { PickupPoseState } from './boatScene';
 
 export const QUIET_LAUNCH_UPPER_ARM = 14.2;
 export const QUIET_LAUNCH_FOREARM = 13.8;
+export const HELM_WHEEL_RADIUS = 7.4;
+const HELM_WHEEL_CENTER: Vec3 = { x: 14.4, y: 0, z: 15.2 };
+const HELM_PEDESTAL_BASE: Vec3 = { x: 16.0, y: 0, z: 2.0 };
+
+/** Projects a point on the 3/4-angled forward brass helm wheel into boat-local screen space. */
+export function projectHelmWheelPoint(theta: number, radius: number, roll: number): Vec2 {
+  return projBoat3D(
+    {
+      x: HELM_WHEEL_CENTER.x + Math.sin(theta) * radius * 0.56 + Math.cos(theta) * radius * 0.16,
+      y: HELM_WHEEL_CENTER.y + Math.cos(theta) * radius,
+      z: HELM_WHEEL_CENTER.z + Math.sin(theta) * radius,
+    },
+    roll,
+  );
+}
 
 interface PickupKinematics {
   reachWeight: number;
@@ -99,8 +114,11 @@ interface QuietLaunchArmRig {
   pNearSh: Vec2;
   pFarSh: Vec2;
   pLantern: Vec2;
-  pTillerBase: Vec2;
-  pTillerGrip: Vec2;
+  pWheelBase: Vec2;
+  pWheelCenter: Vec2;
+  pWheelNearGrip: Vec2;
+  pWheelFarGrip: Vec2;
+  wheelAngle: number;
   nearHand: Vec2;
   farHand: Vec2;
   nearElbow: Vec2;
@@ -109,7 +127,8 @@ interface QuietLaunchArmRig {
 
 /**
  * Pure Quiet Launch shoulder/hand/elbow target solver shared by the renderer and the
- * IK bounds tests. Handles tiller steering, pickup/release sweeps and the held lantern.
+ * IK bounds tests. Handles forward brass helm wheel steering, pickup/release sweeps,
+ * and the held lantern.
  */
 export function computeQuietLaunchArmRig(input: QuietLaunchArmInput): QuietLaunchArmRig {
   const pickupKin = getPickupKinematics(input.pickup, input.holdingLantern);
@@ -142,23 +161,17 @@ export function computeQuietLaunchArmRig(input: QuietLaunchArmInput): QuietLaunc
     roll,
   );
 
-  // Quiet Launch stern electric motor sits at sternX (-43) - 3.
-  const motorX = -46;
-  const pTillerBase = projBoat3D({ x: motorX + 1.8, y: 0, z: 13.2 }, roll);
-  const pTillerGrip = projBoat3D(
-    {
-      x: -25 + Math.abs(input.rudderAngle) * 1.2,
-      y: 5.0 + input.rudderAngle * 6.5,
-      z: 15.2,
-    },
-    roll,
-  );
-  const pFwdRest = projBoat3D({ x: 10.5, y: -3.0, z: 9.5 }, roll);
+  // Forward spoked brass helm wheel mounted on a low cypress pedestal inside the cockpit.
+  const wheelAngle = input.rudderAngle * 0.9;
+  const pWheelBase = projBoat3D(HELM_PEDESTAL_BASE, roll);
+  const pWheelCenter = projBoat3D(HELM_WHEEL_CENTER, roll);
+  const pWheelNearGrip = projectHelmWheelPoint(wheelAngle, HELM_WHEEL_RADIUS, roll);
+  const pWheelFarGrip = projectHelmWheelPoint(Math.PI + wheelAngle, HELM_WHEEL_RADIUS, roll);
 
   const pLantern = projBoat3D(input.lanternLocalPos, roll);
   const baseNearHand = input.holdingLantern
     ? { x: pLantern.x - 4, y: pLantern.y + 2 }
-    : pTillerGrip;
+    : pWheelNearGrip;
   const reachHand = projBoat3D(pickupKin.handTarget, roll);
   const nearHand = input.holdingLantern
     ? baseNearHand
@@ -166,15 +179,16 @@ export function computeQuietLaunchArmRig(input: QuietLaunchArmInput): QuietLaunc
         x: lerp(baseNearHand.x, reachHand.x, pickupKin.reachWeight),
         y: lerp(baseNearHand.y, reachHand.y, pickupKin.reachWeight),
       };
-  const farHand = input.holdingLantern ? { x: pLantern.x + 4, y: pLantern.y + 1 } : pFwdRest;
+  const farHand = input.holdingLantern ? { x: pLantern.x + 4, y: pLantern.y + 1 } : pWheelFarGrip;
 
+  // Keep both elbows on the natural downward bend branch across steering, pickup, and lantern poses.
   const farElbow = solveTwoBoneIK(pFarSh, farHand, QUIET_LAUNCH_UPPER_ARM, QUIET_LAUNCH_FOREARM, 1);
   const nearElbow = solveTwoBoneIK(
     pNearSh,
     nearHand,
     QUIET_LAUNCH_UPPER_ARM,
     QUIET_LAUNCH_FOREARM,
-    input.holdingLantern ? 1 : -1,
+    1,
   );
 
   return {
@@ -186,8 +200,11 @@ export function computeQuietLaunchArmRig(input: QuietLaunchArmInput): QuietLaunc
     pNearSh,
     pFarSh,
     pLantern,
-    pTillerBase,
-    pTillerGrip,
+    pWheelBase,
+    pWheelCenter,
+    pWheelNearGrip,
+    pWheelFarGrip,
+    wheelAngle,
     nearHand,
     farHand,
     nearElbow,

@@ -16,9 +16,11 @@ import {
   drawSeatedLegs,
 } from './costumeRenderer';
 import {
+  HELM_WHEEL_RADIUS,
   QUIET_LAUNCH_FOREARM,
   QUIET_LAUNCH_UPPER_ARM,
   computeQuietLaunchArmRig,
+  projectHelmWheelPoint,
 } from './quietLaunchIk';
 
 interface KarakuriLaunchTheme {
@@ -197,7 +199,7 @@ export function renderQuietLaunch(
     pickup: scene.pickupPose,
   });
   const { pickupKin, roll, pHip, lean, twist, pLantern } = armRig;
-  const { pTillerBase, pTillerGrip, nearHand, farHand } = armRig;
+  const { pWheelBase, pWheelCenter, wheelAngle, nearHand, farHand } = armRig;
   const midRollY = roll * 40;
   const speed = Math.hypot(boat.vx, boat.vz);
 
@@ -393,23 +395,30 @@ export function renderQuietLaunch(
     blendedNearHand,
     QUIET_LAUNCH_UPPER_ARM,
     QUIET_LAUNCH_FOREARM,
-    holdingLantern || activeRest > 0.45 ? 1 : -1,
+    1,
   );
 
-  const leverBaseX = clamp(pTillerBase.x, -36, -15);
-  const leverBaseY = pTillerBase.y + 4.5;
-  const tillerAng = Math.atan2(pTillerGrip.y - leverBaseY, pTillerGrip.x - leverBaseX);
+  const nearRimNext = projectHelmWheelPoint(wheelAngle + 0.08, HELM_WHEEL_RADIUS, roll);
+  const farRimNext = projectHelmWheelPoint(Math.PI + wheelAngle + 0.08, HELM_WHEEL_RADIUS, roll);
+  const nearRimAng = Math.atan2(
+    nearRimNext.y - armRig.pWheelNearGrip.y,
+    nearRimNext.x - armRig.pWheelNearGrip.x,
+  );
+  const farRimAng = Math.atan2(
+    farRimNext.y - armRig.pWheelFarGrip.y,
+    farRimNext.x - armRig.pWheelFarGrip.x,
+  );
   const nearWristStyle: WristStyle =
     holdingLantern || activeRest > 0.45 ? 'lantern' : isPickingUp ? 'pickup' : 'tiller';
-  const farWristStyle: WristStyle = holdingLantern || activeRest > 0.45 ? 'lantern' : 'oar';
+  const farWristStyle: WristStyle = holdingLantern || activeRest > 0.45 ? 'lantern' : 'tiller';
   const nearGripAngle = holdingLantern
     ? -0.18
     : activeRest > 0.45
       ? 0.08
       : isPickingUp
         ? undefined
-        : tillerAng;
-  const farGripAngle = holdingLantern ? -0.12 : activeRest > 0.45 ? 0.04 : undefined;
+        : nearRimAng;
+  const farGripAngle = holdingLantern ? -0.12 : activeRest > 0.45 ? 0.04 : farRimAng;
 
   drawArmAndHand(
     gUnder,
@@ -422,6 +431,9 @@ export function renderQuietLaunch(
     choreo.warmth,
     farWristStyle,
   );
+
+  // Helm pedestal rises from inside the cockpit behind the near gunwale
+  drawHelmPedestal(gUnder, theme, pWheelBase, pWheelCenter);
 
   scene.torsoGroup.position.set(hipWorld.x, hipWorld.y);
   scene.torsoGroup.rotation = spine.torsoRot;
@@ -474,19 +486,8 @@ export function renderQuietLaunch(
   // [Z=4] Sunburst Karakuri Side Paddlebox + Spinning 8-Blade Brass Wheel + Foam Droplets!
   drawSidePaddlebox(gOver, theme, midRollY, scene.propAngle, motorThrottle, nowSec);
 
-  // Articulated brass helm tiller arm & near IK arm
-  gOver
-    .moveTo(leverBaseX, leverBaseY)
-    .lineTo(pTillerGrip.x, pTillerGrip.y)
-    .stroke({ width: 3.3, color: INK, cap: 'round' });
-  gOver
-    .moveTo(leverBaseX, leverBaseY)
-    .lineTo(pTillerGrip.x, pTillerGrip.y)
-    .stroke({ width: 1.75, color: theme.metalHi, cap: 'round' });
-  gOver
-    .circle(pTillerGrip.x, pTillerGrip.y, 2.0)
-    .fill(theme.metal)
-    .stroke({ width: 1.0, color: INK });
+  // Forward spoked brass helm wheel + near IK arm gripping its rim
+  drawHelmWheel(gOver, theme, pWheelCenter, wheelAngle, roll);
 
   drawArmAndHand(
     gOver,
@@ -769,6 +770,72 @@ function drawSidePaddlebox(
         .fill({ color: 0xe4faf8, alpha: 0.72 * clamp(motorThrottle * 1.5, 0.35, 1) });
     }
   }
+}
+
+function drawHelmPedestal(
+  gUnder: Graphics,
+  theme: KarakuriLaunchTheme,
+  pBase: Vec2,
+  pCenter: Vec2,
+): void {
+  gUnder
+    .moveTo(pBase.x, pBase.y)
+    .lineTo(pCenter.x, pCenter.y)
+    .stroke({ width: 5.0, color: INK, cap: 'round' });
+  gUnder
+    .moveTo(pBase.x, pBase.y)
+    .lineTo(pCenter.x, pCenter.y)
+    .stroke({ width: 2.8, color: theme.wheelhouse, cap: 'round' });
+  // Brass collar midway down the helm post
+  const mx = lerp(pBase.x, pCenter.x, 0.72);
+  const my = lerp(pBase.y, pCenter.y, 0.72);
+  gUnder.circle(mx, my, 1.9).fill(theme.metal).stroke({ width: 0.9, color: INK });
+}
+
+function drawHelmWheel(
+  gOver: Graphics,
+  theme: KarakuriLaunchTheme,
+  pCenter: Vec2,
+  wheelAngle: number,
+  roll: number,
+): void {
+  const segs = 20;
+  // 6 spokes + projecting turned brass handle pegs
+  for (let i = 0; i < 6; i++) {
+    const a = wheelAngle + (i * Math.PI) / 3;
+    const pRim = projectHelmWheelPoint(a, HELM_WHEEL_RADIUS, roll);
+    const pPeg = projectHelmWheelPoint(a, HELM_WHEEL_RADIUS + 2.0, roll);
+    gOver
+      .moveTo(pCenter.x, pCenter.y)
+      .lineTo(pPeg.x, pPeg.y)
+      .stroke({ width: 2.4, color: INK, cap: 'round' });
+    gOver
+      .moveTo(pCenter.x, pCenter.y)
+      .lineTo(pRim.x, pRim.y)
+      .stroke({ width: 1.15, color: theme.metal, cap: 'round' });
+    gOver
+      .moveTo(pRim.x, pRim.y)
+      .lineTo(pPeg.x, pPeg.y)
+      .stroke({ width: 1.3, color: theme.wheelhouseHi, cap: 'round' });
+  }
+
+  // Outer inked brass wheel rim traced in the exact same 3D plane as the hand grips
+  const drawRim = (): void => {
+    const p0 = projectHelmWheelPoint(0, HELM_WHEEL_RADIUS, roll);
+    gOver.beginPath().moveTo(p0.x, p0.y);
+    for (let i = 1; i <= segs; i++) {
+      const p = projectHelmWheelPoint((i / segs) * Math.PI * 2, HELM_WHEEL_RADIUS, roll);
+      gOver.lineTo(p.x, p.y);
+    }
+    gOver.closePath();
+  };
+  drawRim();
+  gOver.stroke({ width: 3.1, color: INK, join: 'round' });
+  drawRim();
+  gOver.stroke({ width: 1.55, color: theme.metalHi, join: 'round' });
+
+  // Center brass boss hub
+  gOver.circle(pCenter.x, pCenter.y, 2.2).fill(theme.metalHi).stroke({ width: 1.0, color: INK });
 }
 
 export function drawHeldLantern(
