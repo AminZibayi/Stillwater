@@ -128,7 +128,7 @@ export class BottleLetterController implements UiController {
     dom.wrap.style.setProperty('--tuck-dy', '0px');
     const paperUrl = assetCssUrl(paper.asset);
     dom.sheet.style.setProperty('--letter-paper', paperUrl);
-    dom.sheet.style.backgroundImage = `${paperUrl}, radial-gradient(ellipse at 50% 28%, rgba(255, 252, 242, 0.92), transparent 68%), linear-gradient(180deg, #f4ebda 0%, #ede0c6 62%, #e6d6b8 100%)`;
+    dom.sheet.style.backgroundImage = paperUrl;
     dom.sheet.style.setProperty('--letter-ink', paper.ink);
     if (typeof Image !== 'undefined') {
       const preload = new Image();

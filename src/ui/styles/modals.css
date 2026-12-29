@@ -56,43 +56,13 @@
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  padding: 40px 36px 56px;
+  padding: 52px 48px 64px;
   color: var(--letter-ink, #231b15);
-  background-color: #f1e6cf;
-  background-image: var(--letter-paper),
-    radial-gradient(ellipse at 50% 28%, rgba(255, 252, 242, 0.92), transparent 68%),
-    linear-gradient(180deg, #f4ebda 0%, #ede0c6 62%, #e6d6b8 100%);
-  background-size: cover;
+  background-color: transparent;
+  background-image: var(--letter-paper);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
   background-position: center;
-  /* Organic hand-torn deckled parchment silhouette (eliminates crisp HTML rectangle edges) */
-  clip-path: polygon(
-    1.2% 0.8%,
-    14% 0.2%,
-    28% 1.0%,
-    44% 0.3%,
-    61% 0.9%,
-    78% 0.2%,
-    92% 0.9%,
-    98.8% 0.5%,
-    99.5% 13%,
-    98.9% 29%,
-    99.6% 46%,
-    98.8% 64%,
-    99.5% 81%,
-    98.9% 98.7%,
-    86% 99.5%,
-    71% 98.8%,
-    55% 99.6%,
-    38% 98.9%,
-    22% 99.5%,
-    8% 98.8%,
-    0.9% 99.2%,
-    0.4% 84%,
-    1.1% 67%,
-    0.3% 49%,
-    1.0% 31%,
-    0.4% 15%
-  );
   opacity: 0;
   transform: translateY(18px) scaleY(0.92) rotate(-0.7deg);
   transform-origin: center;
@@ -112,29 +82,6 @@
     opacity: 1;
     transform: translateY(0) scaleY(1) rotate(0deg);
   }
-}
-
-.bottle-letter-sheet::after {
-  position: absolute;
-  z-index: 0;
-  inset: 0;
-  content: "";
-  pointer-events: none;
-  background: radial-gradient(ellipse at center, transparent 58%, rgba(52, 38, 22, 0.14) 100%),
-    linear-gradient(
-      180deg,
-      transparent 32.5%,
-      rgba(16, 22, 27, 0.045) 33%,
-      rgba(255, 255, 255, 0.11) 33.6%,
-      transparent 34.5%
-    ),
-    linear-gradient(
-      180deg,
-      transparent 65.5%,
-      rgba(16, 22, 27, 0.045) 66%,
-      rgba(255, 255, 255, 0.11) 66.6%,
-      transparent 67.5%
-    );
 }
 
 .bottle-letter-origin,
@@ -194,8 +141,8 @@
 
 .bottle-letter-seal {
   position: absolute;
-  inset-inline-end: 26px;
-  bottom: 18px;
+  inset-inline-end: 36px;
+  bottom: 28px;
   width: 50px;
   height: 50px;
   object-fit: contain;
