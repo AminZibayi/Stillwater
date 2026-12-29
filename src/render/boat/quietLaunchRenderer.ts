@@ -1,27 +1,162 @@
-import type { RowerCostume } from '@/content/cosmetics';
+import type { BoatSkin, RowerCostume } from '@/content/cosmetics';
 import { type PondPalette, rgbToHex } from '@/content/palettes';
 import { clamp, lerp } from '@/core/math';
 import { drawWishLanternGeometry } from '@/render/world/wishLanternArt';
 import type { Vec2 } from '@/sim/physics/rowingSim';
 import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, CREAM, INK, type LaunchBoatState } from './boatScene';
-import { drawArmAndHand, drawCostumeHead, drawCostumeTorso } from './costumeRenderer';
+import {
+  drawArmAndHand,
+  drawCostumeHead,
+  drawCostumeTorso,
+  drawSeatedLegs,
+} from './costumeRenderer';
 import { computeQuietLaunchArmRig } from './quietLaunchIk';
 
-const LAUNCH_HULL = 0x5c2b20;
-const LAUNCH_FOREDECK = 0x6b3326;
-const LAUNCH_INTERIOR = 0x7d452e;
-const LAUNCH_BENCH = 0x8e5237;
-const LAUNCH_SEAM = 0x341711;
-const LAUNCH_BRASS = 0xd8a852;
-const LAUNCH_BRASS_DARK = 0x9e742d;
-const LAUNCH_BRASS_LIGHT = 0xedd085;
-const LAUNCH_OAR = 0xc8935d;
+interface KarakuriLaunchTheme {
+  hi: number;
+  mid: number;
+  lo: number;
+  foredeck: number;
+  foredeckHi: number;
+  interior: number;
+  bench: number;
+  rim: number;
+  wheelhouse: number;
+  wheelhouseHi: number;
+  metal: number;
+  metalHi: number;
+  metalLo: number;
+  iron: number;
+  seam: number;
+  accent: number;
+  oar: number;
+  kintsugi: boolean;
+  urushi: boolean;
+}
+
+/** Resolves the 4 shared hull skins onto the Karakuri Clockwork Launch (sculptural skiff exclusives fall back cleanly to Hinoki Karakuri). */
+function getKarakuriTheme(skin: BoatSkin): KarakuriLaunchTheme {
+  switch (skin.id) {
+    case 'cedar_brass_skiff':
+      return {
+        hi: 0xc88d48,
+        mid: 0x3b3d40,
+        lo: 0x1c2024,
+        foredeck: 0x4a3b2e,
+        foredeckHi: 0x8a6540,
+        interior: 0x3b3530,
+        bench: 0x7c5a3c,
+        rim: 0xd8a85e,
+        wheelhouse: 0x302e2c,
+        wheelhouseHi: 0x6b5038,
+        metal: 0xd8a852,
+        metalHi: 0xf4d88c,
+        metalLo: 0x8c6326,
+        iron: 0x241d1a,
+        seam: 0x14171a,
+        accent: 0xb84635,
+        oar: 0xc9b46e,
+        kintsugi: false,
+        urushi: false,
+      };
+    case 'birchbark_canoe':
+      return {
+        hi: 0xe2dac8,
+        mid: 0xc2b6a2,
+        lo: 0x807464,
+        foredeck: 0x635649,
+        foredeckHi: 0x948372,
+        interior: 0x6e6356,
+        bench: 0x8a7b69,
+        rim: 0xe8c468,
+        wheelhouse: 0x5e5246,
+        wheelhouseHi: 0x8a7968,
+        metal: 0xe8c468,
+        metalHi: 0xfff0b0,
+        metalLo: 0x9e7d32,
+        iron: 0x473d33,
+        seam: 0x473d33,
+        accent: 0xe8c468,
+        oar: 0xd6cbb6,
+        kintsugi: true,
+        urushi: false,
+      };
+    case 'midnight_lacquer':
+      return {
+        hi: 0x2d3e5c,
+        mid: 0x1b263b,
+        lo: 0x0f1624,
+        foredeck: 0x172033,
+        foredeckHi: 0x2d3f5e,
+        interior: 0x151d2b,
+        bench: 0x2b374d,
+        rim: 0xd2e2f5,
+        wheelhouse: 0x162033,
+        wheelhouseHi: 0x2c3f60,
+        metal: 0xc8d8eb,
+        metalHi: 0xf0f7ff,
+        metalLo: 0x6f85a3,
+        iron: 0x0f1521,
+        seam: 0x546e94,
+        accent: 0xf2d072,
+        oar: 0x2a354a,
+        kintsugi: false,
+        urushi: true,
+      };
+    default:
+      return {
+        hi: 0xd8a873,
+        mid: 0xb8814f,
+        lo: 0x6e4326,
+        foredeck: 0x8f5936,
+        foredeckHi: 0xc48b58,
+        interior: 0x593924,
+        bench: 0x96633d,
+        rim: 0xebd8b4,
+        wheelhouse: 0x6e4226,
+        wheelhouseHi: 0x9c653e,
+        metal: 0xd8a852,
+        metalHi: 0xf4d88c,
+        metalLo: 0x8c6326,
+        iron: 0x2c3b40,
+        seam: 0x3b2214,
+        accent: 0xb84635,
+        oar: 0xd4a46a,
+        kintsugi: false,
+        urushi: false,
+      };
+  }
+}
 
 /** Evaluates a quadratic Bezier curve at parameter t in [0, 1]. */
 function evalQuad(p0: number, cp: number, p2: number, t: number): number {
   const u = 1 - t;
   return u * u * p0 + 2 * u * t * cp + t * t * p2;
+}
+
+function drawClockworkGear(
+  g: Graphics,
+  gx: number,
+  gy: number,
+  r: number,
+  teeth: number,
+  col: number,
+  angle: number,
+): void {
+  for (let i = 0; i < teeth; i++) {
+    const a = angle + (i * Math.PI * 2) / teeth;
+    const x0 = gx + Math.cos(a) * (r * 0.55);
+    const y0 = gy + Math.sin(a) * (r * 0.55);
+    const x1 = gx + Math.cos(a) * (r * 1.25);
+    const y1 = gy + Math.sin(a) * (r * 1.25);
+    g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: 2.1, color: INK, cap: 'round' });
+    g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: 1.05, color: col, cap: 'round' });
+  }
+  g.circle(gx, gy, r * 0.85)
+    .fill(col)
+    .stroke({ width: 1.05, color: INK });
+  g.circle(gx, gy, r * 0.3).fill(0x2c241e);
 }
 
 export function renderQuietLaunch(
@@ -33,6 +168,7 @@ export function renderQuietLaunch(
   dt: number,
   lanternWarmth: number,
 ): void {
+  const theme = getKarakuriTheme(scene.getActiveBoatSkin());
   const gUnder = scene.gUnder;
   const gTorso = scene.torsoGfx;
   const gHead = scene.headGfx;
@@ -57,328 +193,472 @@ export function renderQuietLaunch(
   const midRollY = roll * 40;
   const speed = Math.hypot(boat.vx, boat.vz);
 
-  if (motorThrottle > 0.08) {
-    scene.propAngle += dt * (6 + motorThrottle * 24);
-  }
+  // Wind-up clockwork spins gently even at low idle, accelerating cleanly with throttle
+  scene.propAngle += dt * (0.85 + motorThrottle * 9.5);
 
-  const sternX = -43;
-  const sternFarY = -11.5 - midRollY * 0.1;
-  const sternNearY = -5.6 + midRollY * 0.2;
-  const sternBotY = 9.5 + midRollY * 0.22;
-  const bowX = 47;
-  const bowY = -10.5;
-  const farMidY = -17.6 - midRollY;
-  const nearMidY = -2.8 + midRollY;
+  const sternX = -44.0;
+  const sternFarY = -12.4 - midRollY * 0.1;
+  const sternNearY = -11.4 + midRollY * 0.16;
+  const bowX = 48.5;
+  const bowY = -13.8;
+  const farMidY = -18.2 - midRollY;
+  const nearMidY = -2.2 + midRollY;
 
   const lanHex = rgbToHex(palette.lanternGlow);
-  const totalWarmth = clamp(lanternWarmth + choreo.warmth * 0.65, 0, 1);
+  const totalWarmth = clamp(Math.max(lanternWarmth, 0.22) + choreo.warmth * 0.65, 0, 1);
 
-  // [Z=0] Soft hull water shadow & subtle ivory/cream V-wake sheen when moving
-  gUnder.ellipse(2, 13.2, 42, 6.2).fill({ color: 0x070c11, alpha: 0.3 });
-  if (totalWarmth > 0.08) {
-    gUnder.ellipse(2, 16, 32, 4.2).fill({
+  // [Z=0] Hull water shadow, gooseneck bow lantern reflection & V-wake
+  gUnder.ellipse(2, 14.0, 46, 6.6).fill({ color: 0x070c11, alpha: 0.34 });
+  gUnder.ellipse(41, 12.2, 13, 3.8).fill({
+    color: lanHex,
+    alpha: clamp(0.2 + Math.sin(nowSec * 3.2) * 0.03, 0.14, 0.3),
+  });
+  if (totalWarmth > 0.25) {
+    gUnder.ellipse(4, 16.0, 34, 4.5).fill({
       color: lanHex,
-      alpha: clamp(totalWarmth * 0.22 + Math.sin(nowSec * 3) * 0.02, 0, 0.3),
+      alpha: clamp(totalWarmth * 0.22, 0, 0.3),
     });
   }
 
-  const wakeAlpha = clamp(speed / 90, 0, 1);
+  const wakeAlpha = clamp(speed / 85, 0, 1);
   if (wakeAlpha > 0.04) {
-    const wakeTrail = 10 + wakeAlpha * 14;
+    const wakeTrail = 12 + wakeAlpha * 16;
     gUnder
-      .moveTo(bowX - 3, 9.6 + midRollY * 0.14)
+      .moveTo(bowX - 3, 10.0 + midRollY * 0.14)
       .quadraticCurveTo(
-        10,
-        15.4 + midRollY * 0.18 + wakeAlpha * 1.4,
+        8,
+        16.8 + midRollY * 0.18 + wakeAlpha * 1.4,
         sternX - wakeTrail,
-        12.8 + wakeAlpha * 3.8,
+        14.0 + wakeAlpha * 3.8,
       )
-      .stroke({ width: 1.45, color: CREAM, alpha: 0.2 + wakeAlpha * 0.28, cap: 'round' });
+      .stroke({ width: 1.5, color: CREAM, alpha: 0.22 + wakeAlpha * 0.3, cap: 'round' });
     gUnder
-      .moveTo(bowX - 4, 8.8)
-      .quadraticCurveTo(12, 5.2 - wakeAlpha * 1.2, sternX - wakeTrail * 0.85, 3.8 - wakeAlpha * 2.4)
-      .stroke({ width: 1.1, color: CREAM, alpha: 0.12 + wakeAlpha * 0.18, cap: 'round' });
+      .moveTo(bowX - 4, 9.0)
+      .quadraticCurveTo(10, 5.4 - wakeAlpha * 1.2, sternX - wakeTrail * 0.85, 4.0 - wakeAlpha * 2.2)
+      .stroke({ width: 1.1, color: CREAM, alpha: 0.14 + wakeAlpha * 0.18, cap: 'round' });
   } else {
     gUnder
-      .moveTo(sternX + 4, 10.6 + midRollY * 0.14)
-      .quadraticCurveTo(0, 15.6 + midRollY * 0.18, bowX - 4, 10.2 + midRollY * 0.14)
-      .stroke({ width: 1.1, color: CREAM, alpha: 0.32, cap: 'round' });
+      .moveTo(sternX + 4, 11.0 + midRollY * 0.14)
+      .quadraticCurveTo(0, 16.4 + midRollY * 0.18, bowX - 4, 10.4 + midRollY * 0.14)
+      .stroke({ width: 1.15, color: CREAM, alpha: 0.34, cap: 'round' });
   }
 
-  // Submerged brass lower motor shaft & twin-blade propeller at stern bottom
-  const motorX = sternX - 3;
-  const propX = motorX + 0.5;
-  const propY = 10.8 + midRollY * 0.18;
+  // [Z=0.5] Stern Karakuri Clockwork Gearbox, Meshing Gear & Rotating Clover-Bow Wind-Up Key!
+  const boxY = -13.2 + midRollY * 0.12;
   gUnder
-    .moveTo(motorX, 4.5 + midRollY * 0.14)
-    .lineTo(propX, propY)
-    .stroke({ width: 2.2, color: LAUNCH_BRASS_DARK, alpha: 0.72, cap: 'round' });
-  for (const offset of [0, Math.PI]) {
-    const a = scene.propAngle + offset;
-    const dx = Math.cos(a) * 1.15;
-    const dy = Math.sin(a) * 4.0;
-    gUnder
-      .moveTo(propX, propY)
-      .quadraticCurveTo(propX + dx * 0.6 + 1.4, propY + dy * 0.5, propX + dx, propY + dy)
-      .quadraticCurveTo(propX + dx * 0.6 - 1.4, propY + dy * 0.5, propX, propY)
-      .closePath()
-      .fill({ color: LAUNCH_BRASS, alpha: 0.78 })
-      .stroke({ width: 0.85, color: INK, alpha: 0.6 });
-  }
+    .roundRect(sternX - 6.6, boxY, 9.2, 12.8, 2.4)
+    .fill(theme.iron)
+    .stroke({ width: 1.4, color: INK });
   gUnder
-    .circle(propX, propY, 1.5)
-    .fill({ color: LAUNCH_BRASS_LIGHT, alpha: 0.85 })
-    .stroke({ width: 0.85, color: INK, alpha: 0.65 });
-  if (motorThrottle > 0.08) {
-    const pulse = 0.85 + Math.sin(nowSec * 14) * 0.15;
-    gUnder
-      .ellipse(propX - 5, propY + 0.5, 4.5 * pulse, 1.8)
-      .stroke({ width: 1.0, color: CREAM, alpha: 0.25 * motorThrottle });
-  }
+    .roundRect(sternX - 5.1, boxY + 2.0, 4.8, 8.8, 1.4)
+    .fill(theme.metal)
+    .stroke({ width: 0.95, color: INK });
+  drawClockworkGear(gUnder, sternX - 1.5, boxY - 1.4, 3.3, 8, theme.metalHi, scene.propAngle * 1.4);
 
-  // [Z=1] Warm teak cockpit interior, plank seams, far brass gunwale & stowed oar
+  // Rotating Antique Clover-Bow Wind-Up Key (key loops foreshorten smoothly in 2.5D as key turns)
+  const kx = sternX - 5.0;
+  const ky = boxY + 6.4;
+  const keySpinCos = Math.cos(scene.propAngle);
+  const loopScaleY = 0.28 + Math.abs(keySpinCos) * 0.72;
+  gUnder
+    .moveTo(kx, ky)
+    .lineTo(kx - 9.4, ky - 2.0)
+    .stroke({ width: 4.1, color: INK, cap: 'round' });
+  gUnder
+    .moveTo(kx, ky)
+    .lineTo(kx - 9.4, ky - 2.0)
+    .stroke({ width: 2.1, color: theme.metal, cap: 'round' });
+  gUnder
+    .circle(kx - 4.4, ky - 0.9, 1.9)
+    .fill(theme.metalHi)
+    .stroke({ width: 0.9, color: INK });
+
+  const bowCenterX = kx - 11.4;
+  const bowCenterY = ky - 2.4;
+  for (const dir of [-1, 1] as const) {
+    const ly = bowCenterY + dir * 6.0 * loopScaleY;
+    const rx = 4.6;
+    const ry = Math.max(1.8, 5.4 * loopScaleY);
+    gUnder.ellipse(bowCenterX - 1.2, ly, rx, ry).stroke({ width: 3.6, color: INK });
+    gUnder.ellipse(bowCenterX - 1.2, ly, rx, ry).stroke({ width: 1.95, color: theme.metalHi });
+  }
+  gUnder
+    .circle(bowCenterX - 0.3, bowCenterY, 2.3)
+    .fill(theme.metal)
+    .stroke({ width: 1.0, color: INK });
+
+  // [Z=1] Cockpit interior, far gunwale rail, stowed Kai oar & bench
   gUnder
     .moveTo(sternX, sternFarY)
-    .quadraticCurveTo(0, farMidY, bowX, bowY)
-    .quadraticCurveTo(0, nearMidY + 4.5, -40.5, sternNearY)
-    .lineTo(sternX, sternFarY)
+    .quadraticCurveTo(2, farMidY, bowX, bowY)
+    .quadraticCurveTo(2, nearMidY + 5.2, sternX, sternNearY)
     .closePath()
-    .fill(LAUNCH_INTERIOR)
+    .fill(theme.interior)
     .stroke({ width: 1.5, color: INK, join: 'round' });
 
-  for (const rx of [-28, -16, -4, 8]) {
+  for (const rx of [-26, -14, -2, 10]) {
     const t = (rx - sternX) / (bowX - sternX);
     const topY = evalQuad(sternFarY, farMidY, bowY, t) + 1.5;
     const botY = evalQuad(sternNearY, nearMidY + 2, bowY, t);
     gUnder
       .moveTo(rx, topY)
       .lineTo(rx, botY)
-      .stroke({ width: 1.0, color: LAUNCH_SEAM, alpha: 0.45 });
+      .stroke({ width: 1.05, color: theme.seam, alpha: 0.48 });
   }
 
-  // Far gunwale rim in burnished brass
   gUnder
-    .moveTo(sternX + 1.2, sternFarY - 0.1)
-    .quadraticCurveTo(0, farMidY + 0.4, bowX - 1.2, bowY - 0.2)
-    .stroke({ width: 3.4, color: INK, cap: 'round' });
-  gUnder
-    .moveTo(sternX + 1.2, sternFarY - 0.1)
-    .quadraticCurveTo(0, farMidY + 0.4, bowX - 1.2, bowY - 0.2)
-    .stroke({ width: 2.1, color: LAUNCH_BRASS, alpha: 0.9, cap: 'round' });
+    .moveTo(sternX + 1.0, sternFarY - 0.2)
+    .quadraticCurveTo(2, farMidY + 0.5, bowX - 2.0, bowY - 0.2)
+    .stroke({ width: 2.4, color: theme.rim, alpha: 0.88, cap: 'round' });
 
-  // Stowed wooden oar resting peacefully lengthwise along the far gunwale rim
-  const oarAftY = evalQuad(sternFarY, farMidY, bowY, (-33 - sternX) / (bowX - sternX)) + 1.2;
-  const oarFwdY = evalQuad(sternFarY, farMidY, bowY, (15 - sternX) / (bowX - sternX)) + 1.1;
-  gUnder.moveTo(-24, oarAftY).lineTo(15, oarFwdY).stroke({ width: 3.4, color: INK, cap: 'round' });
+  // Stowed sculpted Kai oar resting peacefully along far gunwale
+  const oarAftY = evalQuad(sternFarY, farMidY, bowY, (-30 - sternX) / (bowX - sternX)) + 1.2;
+  const oarFwdY = evalQuad(sternFarY, farMidY, bowY, (12 - sternX) / (bowX - sternX)) + 1.1;
+  gUnder.moveTo(-24, oarAftY).lineTo(12, oarFwdY).stroke({ width: 3.1, color: INK, cap: 'round' });
   gUnder
     .moveTo(-24, oarAftY)
-    .lineTo(15, oarFwdY)
-    .stroke({ width: 1.8, color: LAUNCH_OAR, cap: 'round' });
+    .lineTo(12, oarFwdY)
+    .stroke({ width: 1.65, color: theme.oar, cap: 'round' });
   gUnder
-    .ellipse(-30, oarAftY + 0.2, 7.2, 2.3)
-    .fill(LAUNCH_OAR)
-    .stroke({ width: 1.15, color: INK });
+    .moveTo(-24, oarAftY - 0.8)
+    .quadraticCurveTo(-30, oarAftY - 3.2, -35.5, oarAftY)
+    .quadraticCurveTo(-30, oarAftY + 3.2, -24, oarAftY + 0.8)
+    .closePath()
+    .fill(theme.oar)
+    .stroke({ width: 1.05, color: INK });
 
   if (choreo.warmth > 0.05) {
     gUnder.ellipse(4, -5, 22, 7).fill({ color: lanHex, alpha: choreo.warmth * 0.2 });
   }
 
-  // Cockpit teak bench
   gUnder
-    .roundRect(-12, -8.5 + midRollY * 0.14, 16, 9.2, 2)
-    .fill(LAUNCH_BENCH)
+    .roundRect(-12, -8.8 + midRollY * 0.14, 16, 9.2, 1.9)
+    .fill(theme.bench)
     .stroke({ width: 1.2, color: INK });
 
-  // [Z=2] Seated legs & far arm
-  gUnder
-    .ellipse(pHip.x + 7, pHip.y + 1.5, 10.5, 4.6)
-    .fill(0x2f4863)
-    .stroke({ width: 1.3, color: INK });
+  // [Z=2] Rig 2 seated legs, far arm, 2-segment curved spine torso & head
+  drawSeatedLegs(gUnder, pHip, lean, costume);
 
-  drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false, costume);
+  const gripAngle = holdingLantern ? -0.15 : undefined;
+  drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false, costume, gripAngle, choreo.warmth);
 
-  // Rower torso & costume details (all 7 Character Costumes supported identically)
   scene.torsoGroup.position.set(pHip.x, pHip.y + pickupKin.hipShiftY);
-  scene.torsoGroup.rotation = lean * 0.86;
+  scene.torsoGroup.rotation = lean * 0.72;
   const dropOffset = boat.shoulderDrop * 0.6;
-  drawCostumeTorso(scene, gTorso, costume, twist, dropOffset, nowSec, choreo.warmth, lanHex);
+  drawCostumeTorso(scene, gTorso, costume, twist, dropOffset, nowSec, choreo.warmth, lanHex, lean);
 
-  // Head & costume headwear
-  scene.headGroup.position.set(1.4 + boat.headGaze * 3.4, -32.2 + dropOffset + boat.headBob * 0.4);
-  scene.headGroup.rotation = -lean * 0.28 + boat.headGaze * 0.36 + pickupKin.headBias;
-  drawCostumeHead(gHead, costume, nowSec);
+  const spineArch = clamp(lean * 4.8, -3.2, 3.8);
+  scene.headGroup.position.set(
+    1.6 + spineArch * 0.85 + boat.headGaze * 3.4,
+    -33.0 + dropOffset + boat.headBob * 0.4,
+  );
+  scene.headGroup.rotation = -lean * 0.24 + boat.headGaze * 0.36 + pickupKin.headBias;
+  drawCostumeHead(gHead, costume, nowSec, scene.clothLag);
 
-  // [Z=3] Outer mahogany hull, squared transom, varnished foredeck & brass trim
-  drawQuietLaunchHull(
+  // [Z=3] Stepped curved foredeck, gooseneck bow lantern & swallowtail pennon + 3-value outer hull
+  drawKarakuriForedeckAndLantern(
     gOver,
+    theme,
     sternX,
     sternFarY,
     sternNearY,
-    sternBotY,
     bowX,
     bowY,
     farMidY,
     nearMidY,
-    midRollY,
+    nowSec,
+    scene.scarfWave,
+    lanHex,
   );
+  drawKarakuriOuterHull(gOver, theme, sternX, sternNearY, bowX, bowY, nearMidY, midRollY);
 
-  // [Z=4] Stern burnished brass electric motor & articulated tiller arm + IK near arm
-  gOver
-    .moveTo(-41.8, -8.5 + midRollY * 0.14)
-    .lineTo(motorX, -8.5 + midRollY * 0.14)
-    .stroke({ width: 3.4, color: INK, cap: 'round' });
-  gOver
-    .moveTo(-41.8, -8.5 + midRollY * 0.14)
-    .lineTo(motorX, -8.5 + midRollY * 0.14)
-    .stroke({ width: 2.0, color: LAUNCH_BRASS, cap: 'round' });
-  gOver
-    .moveTo(motorX, -7.5 + midRollY * 0.14)
-    .lineTo(motorX, 5.2 + midRollY * 0.14)
-    .stroke({ width: 3.4, color: INK, cap: 'round' });
-  gOver
-    .moveTo(motorX, -7.5 + midRollY * 0.14)
-    .lineTo(motorX, 5.2 + midRollY * 0.14)
-    .stroke({ width: 2.0, color: LAUNCH_BRASS_DARK, cap: 'round' });
+  // [Z=4] Sunburst Karakuri Side Paddlebox + Spinning 8-Blade Brass Wheel + Foam Droplets!
+  drawSidePaddlebox(gOver, theme, midRollY, scene.propAngle, motorThrottle, nowSec);
 
-  // Cylindrical brass electric motor housing at sternX - 3
+  // Articulated brass helm tiller arm & near IK arm
+  const leverBaseX = clamp(pTillerBase.x, -36, -15);
+  const leverBaseY = pTillerBase.y + 4.5;
   gOver
-    .roundRect(motorX - 3.0, -16.0 + midRollY * 0.12, 6.0, 9.0, 2.3)
-    .fill(LAUNCH_BRASS)
-    .stroke({ width: 1.35, color: INK });
-  gOver
-    .rect(motorX - 2.2, -10.8 + midRollY * 0.12, 4.4, 2.8)
-    .fill({ color: LAUNCH_BRASS_DARK, alpha: 0.7 });
-  gOver
-    .ellipse(motorX, -15.6 + midRollY * 0.12, 2.6, 1.1)
-    .fill(LAUNCH_BRASS_LIGHT)
-    .stroke({ width: 0.9, color: INK });
-
-  // Articulated brass tiller arm & mahogany grip
-  gOver
-    .moveTo(pTillerBase.x, pTillerBase.y)
+    .moveTo(leverBaseX, leverBaseY)
     .lineTo(pTillerGrip.x, pTillerGrip.y)
-    .stroke({ width: 3.4, color: INK, cap: 'round' });
+    .stroke({ width: 3.3, color: INK, cap: 'round' });
   gOver
-    .moveTo(pTillerBase.x, pTillerBase.y)
+    .moveTo(leverBaseX, leverBaseY)
     .lineTo(pTillerGrip.x, pTillerGrip.y)
-    .stroke({ width: 1.9, color: LAUNCH_BRASS, cap: 'round' });
-  const gripDx = pTillerGrip.x - pTillerBase.x;
-  const gripDy = pTillerGrip.y - pTillerBase.y;
-  const gripLen = Math.hypot(gripDx, gripDy) || 1;
-  const gripStartX = pTillerGrip.x - (gripDx / gripLen) * 5.2;
-  const gripStartY = pTillerGrip.y - (gripDy / gripLen) * 5.2;
+    .stroke({ width: 1.75, color: theme.metalHi, cap: 'round' });
   gOver
-    .moveTo(gripStartX, gripStartY)
-    .lineTo(pTillerGrip.x, pTillerGrip.y)
-    .stroke({ width: 4.0, color: INK, cap: 'round' });
-  gOver
-    .moveTo(gripStartX, gripStartY)
-    .lineTo(pTillerGrip.x, pTillerGrip.y)
-    .stroke({ width: 2.3, color: LAUNCH_HULL, cap: 'round' });
-  gOver
-    .circle(pTillerBase.x, pTillerBase.y, 2.0)
-    .fill(LAUNCH_BRASS_LIGHT)
+    .circle(pTillerGrip.x, pTillerGrip.y, 2.0)
+    .fill(theme.metal)
     .stroke({ width: 1.0, color: INK });
 
-  drawArmAndHand(gOver, pNearSh, nearElbow, nearHand, true, costume);
+  drawArmAndHand(gOver, pNearSh, nearElbow, nearHand, true, costume, gripAngle, choreo.warmth);
 
   if (holdingLantern) {
     drawHeldLantern(gOver, pLantern, choreo.warmth, lanHex, nowSec);
   }
 }
 
-function drawQuietLaunchHull(
+function drawKarakuriForedeckAndLantern(
   gOver: Graphics,
+  theme: KarakuriLaunchTheme,
   sternX: number,
   sternFarY: number,
   sternNearY: number,
-  sternBotY: number,
   bowX: number,
   bowY: number,
   farMidY: number,
   nearMidY: number,
-  midRollY: number,
+  nowSec: number,
+  windWave: number,
+  lanHex: number,
 ): void {
-  // Deep glossy mahogany outer hull with squared transom stern
-  gOver
-    .moveTo(-40.5, sternNearY)
-    .quadraticCurveTo(0, nearMidY, bowX, bowY)
-    .quadraticCurveTo(bowX - 4.5, 8.8 + midRollY * 0.24, 16, 11.8 + midRollY * 0.18)
-    .lineTo(-22, 11.4 + midRollY * 0.18)
-    .quadraticCurveTo(-33, 10.6 + midRollY * 0.2, -39, sternBotY)
-    .lineTo(sternX, sternFarY)
-    .lineTo(-40.5, sternNearY)
-    .closePath()
-    .fill(LAUNCH_HULL)
-    .stroke({ width: 1.65, color: INK, join: 'round' });
-
-  // Squared transom corner edge & dark plank seams
-  gOver
-    .moveTo(-40.5, sternNearY)
-    .lineTo(-39, sternBotY)
-    .stroke({ width: 1.25, color: INK, alpha: 0.85 });
-  gOver
-    .moveTo(-39.6, lerp(sternNearY, sternBotY, 0.4))
-    .quadraticCurveTo(0, 3.8 + midRollY * 0.5, bowX - 5.5, -2.5 + midRollY * 0.42)
-    .stroke({ width: 1.15, color: LAUNCH_SEAM, alpha: 0.72 });
-  gOver
-    .moveTo(-39.2, lerp(sternNearY, sternBotY, 0.72))
-    .quadraticCurveTo(0, 8.4 + midRollY * 0.3, bowX - 8, 3.6 + midRollY * 0.3)
-    .stroke({ width: 1.05, color: LAUNCH_SEAM, alpha: 0.65 });
-
-  // Curved varnished mahogany foredeck over the bow (+17..+46)
-  const deckStartX = 17;
-  const deckEndX = 46;
-  const tDeckStart = (deckStartX - sternX) / (bowX - sternX);
-  const tDeckEnd = (deckEndX - sternX) / (bowX - sternX);
-  const deckFarY = evalQuad(sternFarY, farMidY, bowY, tDeckStart);
-  const deckNearY = evalQuad(sternNearY, nearMidY, bowY, tDeckStart);
-  const deckTipFarY = evalQuad(sternFarY, farMidY, bowY, tDeckEnd);
-  const deckTipNearY = evalQuad(sternNearY, nearMidY, bowY, tDeckEnd);
-  const deckTipY = (deckTipFarY + deckTipNearY) * 0.5;
+  const deckStartX = 18.0;
+  const tStart = (deckStartX - sternX) / (bowX - sternX);
+  const deckFarY = evalQuad(sternFarY, farMidY, bowY, tStart);
+  const deckNearY = evalQuad(sternNearY, nearMidY, bowY, tStart);
   const deckMidY = (deckFarY + deckNearY) * 0.5;
 
+  // Curved stepped foredeck
   gOver
     .moveTo(deckStartX, deckFarY)
-    .quadraticCurveTo(32, (farMidY + bowY) * 0.5 - 1.2, deckEndX, deckTipY)
-    .quadraticCurveTo(32, (nearMidY + bowY) * 0.5 - 0.6, deckStartX, deckNearY)
-    .quadraticCurveTo(20.5, deckMidY, deckStartX, deckFarY)
+    .quadraticCurveTo(34, (farMidY + bowY) * 0.5 - 1.2, bowX, bowY)
+    .quadraticCurveTo(34, (nearMidY + bowY) * 0.5 - 0.5, deckStartX, deckNearY)
+    .quadraticCurveTo(21.5, deckMidY, deckStartX, deckFarY)
     .closePath()
-    .fill(LAUNCH_FOREDECK)
-    .stroke({ width: 1.35, color: INK, join: 'round' });
-
-  // Foredeck plank seams & brass aft coaming trim
+    .fill(theme.foredeck);
+  for (const frac of [0.28, 0.5, 0.72]) {
+    const sy = lerp(deckFarY, deckNearY, frac);
+    gOver
+      .moveTo(deckStartX + 2.0, sy)
+      .lineTo(bowX - 4.5, lerp(bowY - 1.2, bowY + 1.2, frac))
+      .stroke({ width: 0.95, color: theme.foredeckHi, alpha: 0.62 });
+  }
   gOver
-    .moveTo(19.2, deckMidY)
-    .lineTo(44.5, deckTipY)
-    .stroke({ width: 1.0, color: LAUNCH_SEAM, alpha: 0.65 });
-  gOver
-    .moveTo(deckStartX, deckFarY + 0.4)
-    .quadraticCurveTo(20.5, deckMidY, deckStartX, deckNearY - 0.4)
-    .stroke({ width: 1.6, color: LAUNCH_BRASS, cap: 'round' });
-
-  // Burnished brass gunwale rim & transom top trim
-  gOver
-    .moveTo(sternX + 0.5, sternFarY)
-    .lineTo(-40.5, sternNearY)
-    .quadraticCurveTo(0, nearMidY + 0.4, bowX - 1.2, bowY + 0.4)
-    .stroke({ width: 3.4, color: INK, cap: 'round', join: 'round' });
-  gOver
-    .moveTo(sternX + 0.5, sternFarY)
-    .lineTo(-40.5, sternNearY)
-    .quadraticCurveTo(0, nearMidY + 0.4, bowX - 1.2, bowY + 0.4)
-    .stroke({ width: 2.15, color: LAUNCH_BRASS, cap: 'round', join: 'round' });
-
-  // Burnished brass bow stemplate
-  gOver
-    .moveTo(bowX - 3.5, bowY - 0.4)
-    .lineTo(bowX + 0.4, bowY)
-    .quadraticCurveTo(bowX - 0.6, -3.5 + midRollY * 0.14, bowX - 2.6, 2.2 + midRollY * 0.18)
-    .lineTo(bowX - 4.4, 1.4 + midRollY * 0.18)
-    .quadraticCurveTo(bowX - 2.4, -3.4 + midRollY * 0.14, bowX - 3.5, bowY - 0.4)
+    .moveTo(deckStartX, deckFarY)
+    .quadraticCurveTo(34, (farMidY + bowY) * 0.5 - 1.2, bowX, bowY)
+    .quadraticCurveTo(34, (nearMidY + bowY) * 0.5 - 0.5, deckStartX, deckNearY)
+    .quadraticCurveTo(21.5, deckMidY, deckStartX, deckFarY)
     .closePath()
-    .fill(LAUNCH_BRASS)
-    .stroke({ width: 1.1, color: INK, join: 'round' });
+    .stroke({ width: 1.4, color: INK, join: 'round' });
+
+  // Curved bronze gooseneck bow lantern + fluttering swallowtail silk pennon
+  const baseX = bowX - 9.5;
+  const baseY = bowY + 1.2;
+  const tipX = bowX - 2.0;
+  const tipY = bowY - 9.5;
+  gOver
+    .moveTo(baseX, baseY)
+    .quadraticCurveTo(baseX + 2.5, tipY - 1.2, tipX, tipY)
+    .stroke({ width: 2.8, color: INK, cap: 'round' });
+  gOver
+    .moveTo(baseX, baseY)
+    .quadraticCurveTo(baseX + 2.5, tipY - 1.2, tipX, tipY)
+    .stroke({ width: 1.4, color: theme.metal, cap: 'round' });
+
+  // Gently waving swallowtail pennon
+  const flutter = Math.sin(nowSec * 4.2) * (1.2 + windWave * 1.4);
+  gOver
+    .moveTo(baseX + 2.2, tipY + 2.0)
+    .quadraticCurveTo(baseX - 5.5, tipY + flutter * 0.5, baseX - 12.0, tipY + 3.6 + flutter)
+    .lineTo(baseX - 9.0, tipY + 5.2 + flutter * 0.8)
+    .lineTo(baseX - 11.5, tipY + 7.2 + flutter)
+    .quadraticCurveTo(baseX - 4.5, tipY + 5.8 + flutter * 0.4, baseX + 2.2, tipY + 5.6)
+    .closePath()
+    .fill(theme.accent)
+    .stroke({ width: 0.95, color: INK, join: 'round' });
+
+  // Softly bobbing glowing paper bow lantern
+  const lanBob = Math.sin(nowSec * 3.0) * 0.6;
+  gOver.circle(tipX, tipY + 4.0 + lanBob, 5.4).fill({ color: lanHex, alpha: 0.25 });
+  gOver
+    .ellipse(tipX, tipY + 4.0 + lanBob, 2.4, 3.2)
+    .fill(0xfff0b8)
+    .stroke({ width: 0.95, color: INK });
+}
+
+function drawKarakuriOuterHull(
+  gOver: Graphics,
+  theme: KarakuriLaunchTheme,
+  sternX: number,
+  sternNearY: number,
+  bowX: number,
+  bowY: number,
+  nearMidY: number,
+  midRollY: number,
+): void {
+  const keelY = 12.6 + midRollY * 0.18;
+
+  // Mid hull fill
+  gOver
+    .moveTo(sternX, sternNearY)
+    .quadraticCurveTo(2, nearMidY, bowX, bowY)
+    .lineTo(bowX - 1.2, bowY + 3.6)
+    .quadraticCurveTo(38, 11.4 + midRollY * 0.22, 20, keelY)
+    .lineTo(-22, keelY)
+    .quadraticCurveTo(-38, 10.8 + midRollY * 0.22, sternX, 6.2 + midRollY * 0.2)
+    .closePath()
+    .fill(theme.mid);
+
+  // Upper sunlit sheer strake
+  gOver
+    .moveTo(sternX + 0.5, sternNearY + 0.2)
+    .quadraticCurveTo(2, nearMidY, bowX - 0.8, bowY + 0.2)
+    .lineTo(bowX - 2.6, -4.8 + midRollY * 0.36)
+    .quadraticCurveTo(2, 4.2 + midRollY * 0.46, sternX + 0.8, -4.8 + midRollY * 0.34)
+    .closePath()
+    .fill(theme.hi);
+
+  // Lower waterline shadow chine
+  gOver
+    .moveTo(sternX + 1.5, 4.4 + midRollY * 0.22)
+    .quadraticCurveTo(2, 9.6 + midRollY * 0.26, 36.5, 4.0 + midRollY * 0.22)
+    .quadraticCurveTo(30, 11.2 + midRollY * 0.2, 20, keelY)
+    .lineTo(-22, keelY)
+    .quadraticCurveTo(-35, 10.8 + midRollY * 0.2, sternX + 1.5, 4.4 + midRollY * 0.22)
+    .closePath()
+    .fill({ color: theme.lo, alpha: 0.92 });
+
+  // Lapstrake plank seams
+  gOver
+    .moveTo(sternX + 0.8, -4.8 + midRollY * 0.34)
+    .quadraticCurveTo(2, 4.2 + midRollY * 0.46, bowX - 2.6, -4.8 + midRollY * 0.36)
+    .stroke({ width: 1.1, color: theme.seam, alpha: 0.62 });
+  gOver
+    .moveTo(sternX + 1.2, 0.2 + midRollY * 0.28)
+    .quadraticCurveTo(2, 8.6 + midRollY * 0.32, bowX - 5.0, 0.0 + midRollY * 0.28)
+    .stroke({ width: 1.05, color: theme.seam, alpha: 0.56 });
+
+  // Kintsugi gold seams or Urushi maki-e stars & crescent
+  if (theme.kintsugi) {
+    for (const pts of [
+      [
+        [-26, -4.0],
+        [-20, 3.0],
+        [-24, 11.2],
+      ],
+      [
+        [22, -2.0],
+        [27, 4.0],
+        [24, 11.2],
+      ],
+    ] as const) {
+      gOver.moveTo(pts[0][0], pts[0][1] + midRollY * 0.25);
+      for (let i = 1; i < pts.length; i++) {
+        gOver.lineTo(pts[i][0], pts[i][1] + midRollY * 0.25);
+      }
+      gOver.stroke({ width: 1.6, color: 0xf2cd66, cap: 'round', join: 'round' });
+    }
+  } else if (theme.urushi) {
+    for (const [sx, sy] of [
+      [-26, 2.0],
+      [-14, 5.0],
+      [20, 4.0],
+      [32, -2.0],
+    ] as const) {
+      gOver.circle(sx, sy + midRollY * 0.24, 0.85).fill({ color: 0xf2d072, alpha: 0.9 });
+    }
+    gOver.circle(38.0, -3.5 + midRollY * 0.26, 2.9).fill(0xf4d47c);
+    gOver.circle(39.3, -4.1 + midRollY * 0.26, 2.4).fill(theme.hi);
+  }
+
+  // Iron/dark bow stempost cap
+  gOver
+    .poly(
+      [
+        bowX - 5.2,
+        bowY + 0.5,
+        bowX + 0.5,
+        bowY - 0.5,
+        bowX - 0.8,
+        bowY + 7.2,
+        bowX - 4.4,
+        bowY + 6.0,
+      ],
+      true,
+    )
+    .fill(theme.iron);
+
+  // Outer hull ink outline
+  gOver
+    .moveTo(sternX, sternNearY)
+    .quadraticCurveTo(2, nearMidY, bowX, bowY)
+    .lineTo(bowX - 1.2, bowY + 3.6)
+    .quadraticCurveTo(38, 11.4 + midRollY * 0.22, 20, keelY)
+    .lineTo(-22, keelY)
+    .quadraticCurveTo(-38, 10.8 + midRollY * 0.22, sternX, 6.2 + midRollY * 0.2)
+    .closePath()
+    .stroke({ width: 2.05, color: INK, join: 'round' });
+
+  // Near gunwale rail
+  gOver
+    .moveTo(sternX + 0.8, sternNearY + 0.2)
+    .quadraticCurveTo(2, nearMidY + 0.5, bowX - 2.2, bowY + 0.2)
+    .stroke({ width: 3.5, color: INK, cap: 'round' });
+  gOver
+    .moveTo(sternX + 0.8, sternNearY + 0.2)
+    .quadraticCurveTo(2, nearMidY + 0.5, bowX - 2.2, bowY + 0.2)
+    .stroke({ width: 1.95, color: theme.rim, cap: 'round' });
+}
+
+function drawSidePaddlebox(
+  gOver: Graphics,
+  theme: KarakuriLaunchTheme,
+  midRollY: number,
+  wheelAngle: number,
+  motorThrottle: number,
+  nowSec: number,
+): void {
+  const px = 3.5;
+  const py = 5.2 + midRollY * 0.28;
+
+  // Recessed dark wheel well + lower exposed spinning 8-blade brass paddlewheel
+  gOver.arc(px, py, 9.8, 0, Math.PI).closePath().fill({ color: 0x16262b, alpha: 0.72 });
+  for (let i = 0; i < 8; i++) {
+    const a = wheelAngle + (i * Math.PI) / 4;
+    if (Math.sin(a) >= -0.15) {
+      gOver
+        .moveTo(px, py)
+        .lineTo(px + Math.cos(a) * 10.1, py + Math.sin(a) * 10.1)
+        .stroke({ width: 1.85, color: theme.metal, cap: 'round' });
+    }
+  }
+  gOver.arc(px, py, 9.8, 0, Math.PI).stroke({ width: 1.4, color: INK });
+
+  // Arched sunburst cypress wheelhouse cover
+  gOver.arc(px, py, 11.6, Math.PI, 0).closePath().fill(theme.wheelhouse);
+  for (let i = 1; i <= 5; i++) {
+    const a = Math.PI + i * (Math.PI / 6);
+    gOver
+      .moveTo(px, py)
+      .lineTo(px + Math.cos(a) * 11.0, py + Math.sin(a) * 11.0)
+      .stroke({ width: 1.15, color: theme.wheelhouseHi, alpha: 0.85 });
+  }
+  gOver.arc(px, py, 11.6, Math.PI, 0).stroke({ width: 2.1, color: theme.metal });
+  gOver.arc(px, py, 11.6, Math.PI, 0).closePath().stroke({ width: 1.5, color: INK });
+
+  // Center brass hub medallion
+  gOver
+    .circle(px, py - 0.5, 3.1)
+    .fill(theme.metalHi)
+    .stroke({ width: 1.1, color: INK });
+
+  // Foam ripple arc & lively splash droplets scaling with throttle
+  const splashPulse = 0.9 + Math.sin(nowSec * 12) * 0.1;
+  gOver
+    .ellipse(px, py + 7.9, 12.2 * splashPulse, 2.7)
+    .stroke({ width: 1.25, color: 0xb2ebe6, alpha: 0.45 + motorThrottle * 0.3 });
+  if (motorThrottle > 0.05) {
+    const dOff = Math.sin(nowSec * 16) * 1.4;
+    for (const [fx, fy, fr] of [
+      [px - 11, py + 5.0 + dOff, 1.1],
+      [px - 14.5, py + 7.4 - dOff, 1.3],
+      [px + 10.5, py + 5.8 + dOff * 0.7, 1.0],
+    ] as const) {
+      gOver
+        .circle(fx, fy, fr)
+        .fill({ color: 0xe4faf8, alpha: 0.72 * clamp(motorThrottle * 1.5, 0.35, 1) });
+    }
+  }
 }
 
 export function drawHeldLantern(

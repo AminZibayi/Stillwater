@@ -93,8 +93,8 @@ export function solveTwoBoneIK(sh: Vec2, hand: Vec2, l1: number, l2: number, ben
   return { x: sh.x + Math.cos(elbowAngle) * l1, y: sh.y + Math.sin(elbowAngle) * l1 };
 }
 
-export const BOAT_HALF_X = 32;
-export const BOAT_HALF_Z = 11;
+const BOAT_HALF_X = 32;
+const BOAT_HALF_Z = 11;
 const BOAT_COLLIDER_BORDER = 6;
 const SHORE_STEER_PAD = 6;
 

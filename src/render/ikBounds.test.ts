@@ -113,6 +113,32 @@ describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
 
     const end = getPickupKinematics({ active: true, side: 'port', progress: 1 });
     expect(end.reachWeight).toBeCloseTo(0, 6);
+
+    const suppressed = getPickupKinematics(
+      { active: true, side: 'starboard', progress: 0.45 },
+      true,
+    );
+    expect(suppressed).toEqual({
+      reachWeight: 0,
+      handTarget: { x: 10, y: 0, z: 10 },
+      leanBias: 0,
+      twistBias: 0,
+      rollBias: 0,
+      headBias: 0,
+      hipShiftY: 0,
+    });
+
+    const lanternRig = computeQuietLaunchArmRig(
+      makeArmInput({
+        holdingLantern: true,
+        pickup: { active: true, side: 'starboard', progress: 0.45 },
+      }),
+    );
+    expect(lanternRig.pickupKin.rollBias).toBe(0);
+    expect(lanternRig.pickupKin.leanBias).toBe(0);
+    expect(lanternRig.pickupKin.twistBias).toBe(0);
+    expect(lanternRig.pickupKin.headBias).toBe(0);
+    expect(lanternRig.pickupKin.hipShiftY).toBe(0);
   });
 
   it('produces finite, bone-length-consistent arm rigs across pickup, steering, roll and lantern sweeps', () => {

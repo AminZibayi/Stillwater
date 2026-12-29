@@ -11,6 +11,18 @@ import {
   drawProceduralSubmergedSlate,
   mixColor,
 } from './proceduralArt';
+import {
+  drawProceduralBellBuoy,
+  drawProceduralHollowStump,
+  drawProceduralMirrorToriiLintel,
+  drawProceduralMirrorToriiPillar,
+  drawProceduralOfferingRock,
+  drawProceduralRuinedBoardwalkSpan,
+  drawProceduralSunCairn,
+  drawProceduralWillowCanopy,
+  drawProceduralWillowTrunk,
+  drawProceduralWindChimePost,
+} from './propArt';
 import type {
   BiomeSignatureProp,
   HeronPuzzlePhase,
@@ -134,23 +146,17 @@ export function updateAndRenderSignaturePropView(
   g.clear();
 
   const rippleHex = rgbToHex(palette.ripple);
-  const reedHex = rgbToHex(palette.reedStem);
-  const reedHiHex = rgbToHex(palette.reedHi);
   const mossHex = rgbToHex(palette.bankMoss);
-  const rimHex = rgbToHex(palette.bankRim);
   const lilyHex = rgbToHex(palette.lily);
   const lilyHiHex = rgbToHex(palette.lilyHi);
   const lotusHex = rgbToHex(palette.lotus);
   const lotusInnerHex = rgbToHex(palette.lotusInner);
   const lanHex = rgbToHex(palette.lanternGlow);
 
-  const woodTone = mixColor(0x6d4f39, palette.bank, 0.25);
-  const woodDarkTone = mixColor(0x4a3526, palette.bank, 0.34);
   const stoneTone = mixColor(0x4a5660, palette.bank, 0.28);
   const stoneHiTone = mixColor(0x62707a, palette.waveStroke, 0.25);
   const slateDarkTone = mixColor(0x323b44, palette.bank, 0.32);
   const brassTone = mixColor(0xd8a852, palette.lanternGlow, 0.3);
-  const bambooTone = mixColor(0xb8a678, palette.reedHi, 0.32);
   const sway = Math.sin(nowSec * 1.5 + prop.phase) * 2.6;
 
   if (prop.lightPool) {
@@ -180,24 +186,18 @@ export function updateAndRenderSignaturePropView(
         }
         const rx = postOffsets[pi][0];
         const ry = postOffsets[pi][1] * ISO_SQUASH;
-        const activeGlow = prop.reedPostCooldowns[pi] > 1.2 ? 0.65 : 0.34;
-        g.ellipse(rx, ry + 2, 17, 7.5).stroke({
-          width: prop.reedPostCooldowns[pi] > 1.2 ? 1.5 : 0.9,
-          color: prop.reedPostCooldowns[pi] > 1.2 ? 0xf4cf76 : rippleHex,
-          alpha: activeGlow,
-        });
-        // Clearly ascending heights left -> right (deepest -> highest pitch)
-        const h = 28 + pi * 9;
-        const tip = rx + prop.bend + sway;
-        g.moveTo(rx, ry + 2)
-          .quadraticCurveTo(rx + (prop.bend + sway) * 0.4, ry - h * 0.5, tip, ry - h)
-          .stroke({ width: 1.6, color: reedHex, cap: 'round' });
-        g.roundRect(tip - 1.8, ry - h + 5, 3.6, 9, 1)
-          .fill(bambooTone)
-          .stroke({ width: 0.95, color: INK });
-        g.moveTo(tip, ry - h + 2)
-          .lineTo(tip, ry - h + 5)
-          .stroke({ width: 0.8, color: reedHiHex });
+        drawProceduralWindChimePost(
+          g,
+          rx,
+          ry,
+          pi,
+          prop.bend,
+          sway,
+          prop.reedPostCooldowns[pi] > 1.2,
+          nowSec,
+          prop.phase,
+          palette,
+        );
       }
       break;
     }
@@ -311,10 +311,7 @@ export function updateAndRenderSignaturePropView(
           }
         }
       }
-      g.ellipse(0, 2, 29, 16).stroke({ width: 1.0, color: rippleHex, alpha: 0.34 });
-      g.ellipse(0, 0, 26, 14).fill(stoneTone).stroke({ width: 1.5, color: INK });
-      g.ellipse(-2, -5.5, 18, 9.2).fill(mossHex).stroke({ width: 1.2, color: INK });
-      g.ellipse(4, -6, 6.5, 3.3).fill(slateDarkTone).stroke({ width: 1.0, color: INK });
+      drawProceduralOfferingRock(g, nowSec, prop.phase, palette);
       break;
     }
     case 'willow_canopy': {
@@ -351,73 +348,12 @@ export function updateAndRenderSignaturePropView(
         tc.container.zIndex = Math.round(tc.z);
         const tg = tc.gfx;
         tg.clear();
-        tg.ellipse(0, 2, 26, 14).stroke({ width: 1.0, color: rippleHex, alpha: 0.34 });
-        tg.ellipse(0, 0, 22, 12.2)
-          .fill(rgbToHex(palette.bank))
-          .stroke({ width: 1.5, color: rimHex, alpha: 0.8 });
-        tg.ellipse(-1, -2.5, 16, 8.6)
-          .fill(mossHex)
-          .stroke({ width: 1.05, color: INK, alpha: 0.55 });
-        // Leaning gnarled willow trunk rising up to the canopy bough
-        tg.moveTo(-6, -2)
-          .quadraticCurveTo(3, -24, 18, -42)
-          .lineTo(26, -39)
-          .quadraticCurveTo(12, -20, 6, -1)
-          .closePath()
-          .fill(woodDarkTone)
-          .stroke({ width: 1.45, color: INK, join: 'round' });
+        drawProceduralWillowTrunk(tg, palette);
       }
 
-      // Overhead arching bough + layered leafy crown + varied drooping weeping fronds (airLayer)
+      // Overhead arching boughs + watercolor foliage clouds + weeping lance-leaf curtains (airLayer)
       const breeze = Math.sin(nowSec * 1.15 + prop.phase) * 4.2 + clamp(prop.bend * 0.25, -4, 4);
-      g.moveTo(trunkRelX + 18, trunkRelY - 40)
-        .quadraticCurveTo(trunkRelX * 0.35, -62, 18, -50)
-        .stroke({ width: 5.5, color: INK, cap: 'round' });
-      g.moveTo(trunkRelX + 18, trunkRelY - 40)
-        .quadraticCurveTo(trunkRelX * 0.35, -62, 18, -50)
-        .stroke({ width: 3.2, color: woodTone, cap: 'round' });
-
-      // Soft layered foliage crown clusters
-      for (const [cx, cy, rx, ry, col] of [
-        [-24, -54, 22, 11, mossHex],
-        [4, -60, 26, 13, lilyHex],
-        [24, -52, 18, 10, mossHex],
-        [-4, -54, 19, 9.5, lilyHiHex],
-      ] as const) {
-        g.ellipse(cx + breeze * 0.2, cy, rx, ry)
-          .fill({ color: col, alpha: 0.88 })
-          .stroke({ width: 1.25, color: INK, alpha: 0.78 });
-      }
-
-      // Clustered, varied-length weeping tendrils with angled willow leaves (no rigid grid!)
-      const strands: [number, number, number, number][] = [
-        [-38, -50, 24, -0.3],
-        [-29, -52, 34, -0.15],
-        [-18, -54, 29, 0.1],
-        [-8, -55, 39, -0.2],
-        [2, -55, 31, 0.2],
-        [13, -53, 37, 0.15],
-        [23, -50, 27, 0.3],
-        [32, -48, 21, 0.4],
-      ];
-      for (const [idx, [sx, sy, len, curve]] of strands.entries()) {
-        const localSway = breeze * (0.7 + (idx % 3) * 0.18) + Math.sin(nowSec * 1.6 + idx) * 1.4;
-        const midX = sx + localSway * 0.45 + curve * 5;
-        const midY = sy + len * 0.52;
-        const tipX = sx + localSway + curve * 9;
-        const tipY = sy + len;
-        g.moveTo(sx, sy)
-          .quadraticCurveTo(midX, midY, tipX, tipY)
-          .stroke({ width: 1.25, color: mossHex, alpha: 0.78, cap: 'round' });
-        for (const frac of [0.35, 0.65, 0.92]) {
-          const lx = lerp(sx, tipX, frac);
-          const ly = lerp(sy, tipY, frac);
-          g.ellipse(lx + (idx % 2 === 0 ? 1.5 : -1.5), ly, 2.8, 1.2).fill({
-            color: frac > 0.7 ? reedHiHex : lilyHex,
-            alpha: 0.72,
-          });
-        }
-      }
+      drawProceduralWillowCanopy(g, trunkRelX, trunkRelY, breeze, nowSec, prop.phase, palette);
       break;
     }
     case 'giant_lotus_altar': {
@@ -610,31 +546,18 @@ export function updateAndRenderSignaturePropView(
         const ry = buoyOffsets[bi][1] * ISO_SQUASH;
         const tilt = clamp(prop.bend * 0.6, -5, 5) + beatRock * (bi === 0 ? 1 : -1);
         const bob = Math.sin(nowSec * 2.4 + prop.phase + bi * 1.4) * 1.4;
-        const ringColor = isFourthBeat ? 0xf6d982 : rippleHex;
-        const ringAlpha = isFourthBeat ? 0.42 + Math.sin(beatFrac * Math.PI) * 0.35 : 0.38;
-        g.ellipse(
+        drawProceduralBellBuoy(
+          g,
           rx,
-          ry + 2,
-          16.5 + (isFourthBeat ? beatFrac * 10 : 0),
-          8.2 + (isFourthBeat ? beatFrac * 5 : 0),
-        ).stroke({
-          width: isFourthBeat ? 1.4 : 1.0,
-          color: ringColor,
-          alpha: ringAlpha,
-        });
-        g.ellipse(rx, ry + bob, 13.5, 6.8)
-          .fill(woodTone)
-          .stroke({ width: 1.4, color: INK });
-        g.ellipse(rx, ry + bob - 1.5, 8.5, 4.0)
-          .fill(woodDarkTone)
-          .stroke({ width: 0.95, color: INK });
-        g.moveTo(rx - 7, ry + bob - 1)
-          .lineTo(rx + tilt, ry + bob - 25)
-          .lineTo(rx + 7, ry + bob - 1)
-          .stroke({ width: 1.5, color: INK, join: 'round' });
-        g.circle(rx + tilt, ry + bob - 16, 3.6)
-          .fill(isFourthBeat ? 0xffe69c : brassTone)
-          .stroke({ width: 1.1, color: INK });
+          ry,
+          tilt,
+          bob,
+          isFourthBeat,
+          beatFrac,
+          nowSec,
+          prop.phase + bi * 1.4,
+          palette,
+        );
       }
       break;
     }
@@ -645,20 +568,8 @@ export function updateAndRenderSignaturePropView(
         [0, 0],
         [78, 14],
       ];
-      for (const [sx, sz] of spanOffsets) {
-        const rx = sx;
-        const ry = sz * ISO_SQUASH;
-        g.ellipse(rx, ry + 2, 34, 15).stroke({ width: 0.95, color: rippleHex, alpha: 0.32 });
-        for (let i = -2; i <= 2; i++) {
-          const px = rx + i * 12;
-          const pz = ry + (i % 2) * 3;
-          g.roundRect(px - 2.6, pz - 16, 5.2, 17, 1.2)
-            .fill(woodDarkTone)
-            .stroke({ width: 1.2, color: INK });
-        }
-        g.roundRect(rx - 28, ry - 7, 56, 6.5, 1.5)
-          .fill(woodTone)
-          .stroke({ width: 1.3, color: INK });
+      for (const [si, [sx, sz]] of spanOffsets.entries()) {
+        drawProceduralRuinedBoardwalkSpan(g, sx, sz * ISO_SQUASH, si, nowSec, prop.phase, palette);
       }
 
       const bDist = Math.hypot(boatX - prop.x, boatZ - prop.z);
@@ -768,10 +679,17 @@ export function updateAndRenderSignaturePropView(
           color: 0xa6e8d4,
           alpha: clamp(0.2 + jadeClarity * 0.55, 0.2, 0.75),
         });
-        sg.ellipse(cIso.x, cIso.y, 12, 7).fill({
-          color: lilyHex,
-          alpha: clamp(0.45 + jadeClarity * 0.45, 0.45, 0.9),
-        });
+        const padAlpha = clamp(0.55 + jadeClarity * 0.4, 0.55, 0.95);
+        sg.ellipse(cIso.x, cIso.y + 1.5, 14, 8.2).fill({ color: 0x071015, alpha: 0.22 * padAlpha });
+        sg.ellipse(cIso.x - 4, cIso.y + 1, 10.5, 6.0)
+          .fill({ color: lilyHex, alpha: padAlpha })
+          .stroke({ width: 1.0, color: INK, alpha: padAlpha * 0.85 });
+        sg.ellipse(cIso.x + 6, cIso.y - 2, 8.5, 4.8)
+          .fill({ color: lilyHiHex, alpha: padAlpha })
+          .stroke({ width: 0.95, color: INK, alpha: padAlpha * 0.85 });
+        sg.circle(cIso.x + 1, cIso.y - 2.5, 3.2)
+          .fill({ color: lotusInnerHex, alpha: padAlpha })
+          .stroke({ width: 0.85, color: INK, alpha: padAlpha * 0.85 });
         for (let mi = 0; mi < 3; mi++) {
           const t = 0.26 + mi * 0.24;
           const mx = lerp(prop.x, clusterX, t);
@@ -789,12 +707,7 @@ export function updateAndRenderSignaturePropView(
           );
         }
       }
-      g.ellipse(0, 2, 22, 11).stroke({ width: 0.95, color: rippleHex, alpha: 0.35 });
-      g.ellipse(0, 0, 18, 9.2).fill(stoneTone).stroke({ width: 1.4, color: INK });
-      g.ellipse(0, -6.5, 12.5, 6.0).fill(stoneHiTone).stroke({ width: 1.25, color: INK });
-      g.ellipse(0, -13, 8.5, 4.2).fill(stoneTone).stroke({ width: 1.15, color: INK });
-      g.ellipse(0, -18.5, 5.2, 2.8).fill(stoneHiTone).stroke({ width: 1.05, color: INK });
-      g.ellipse(0, -23, 3.0, 1.8).fill(rimHex).stroke({ width: 0.95, color: INK });
+      drawProceduralSunCairn(g, nowSec, prop.phase, jadeClarity, palette);
       break;
     }
     case 'mirror_torii': {
@@ -822,44 +735,28 @@ export function updateAndRenderSignaturePropView(
           alpha: mirrorLocked ? 0.92 : 0.55,
         });
       }
+      const mirrorLocked = isSlackTide && timeOfDay === 'midnight' && weather === 'still';
       const offset = SIGNATURE_PROP_PHYSICS.mirror_torii.pillarOffsetX ?? 62;
       if (prop.extraContainers) {
-        for (const extra of prop.extraContainers) {
+        for (const [ei, extra] of prop.extraContainers.entries()) {
           const pIso = worldToIso(extra.x, extra.z);
           extra.container.position.set(pIso.x, pIso.y);
           extra.container.zIndex = Math.round(extra.z);
           const pg = extra.gfx;
           pg.clear();
-          pg.ellipse(0, 2, 11, 5.2).stroke({ width: 0.95, color: rippleHex, alpha: 0.38 });
-          pg.ellipse(0, 0, 8.5, 4.2).fill(slateDarkTone).stroke({ width: 1.25, color: INK });
-          pg.roundRect(-4.2, -42, 8.4, 43, 1.6).fill(stoneTone).stroke({ width: 1.45, color: INK });
+          drawProceduralMirrorToriiPillar(pg, ei === 0 ? -1 : 1, nowSec, prop.phase, palette);
         }
       }
       if (prop.airContainer && prop.airGfx) {
         prop.airContainer.position.set(iso.x, iso.y);
         const ag = prop.airGfx;
         ag.clear();
-        const span = offset + 12;
-        ag.roundRect(-span + 4, -36, (span - 4) * 2, 5.2, 1.5)
-          .fill(stoneHiTone)
-          .stroke({ width: 1.35, color: INK });
-        ag.moveTo(-span - 5, -45)
-          .quadraticCurveTo(0, -51, span + 5, -45)
-          .lineTo(span + 1, -39.5)
-          .quadraticCurveTo(0, -44.5, -span - 1, -39.5)
-          .closePath()
-          .fill(slateDarkTone)
-          .stroke({ width: 1.45, color: INK, join: 'round' });
+        drawProceduralMirrorToriiLintel(ag, offset, mirrorLocked, palette);
       }
       break;
     }
     case 'hollow_stump': {
-      g.ellipse(0, 2, 26, 13.5).stroke({ width: 0.95, color: rippleHex, alpha: 0.34 });
-      g.ellipse(0, 0, 23, 12).fill(woodDarkTone).stroke({ width: 1.45, color: INK });
-      g.roundRect(-16, -21, 32, 22, 5).fill(woodTone).stroke({ width: 1.4, color: INK });
-      g.ellipse(0, -20.5, 14.5, 6.8).fill(woodDarkTone).stroke({ width: 1.25, color: INK });
-      g.ellipse(0, -20, 7.2, 3.4).fill({ color: lanHex, alpha: 0.78 });
-      g.ellipse(-13, -5, 7.5, 3.8).fill(mossHex).stroke({ width: 1.0, color: INK });
+      drawProceduralHollowStump(g, nowSec, prop.phase, palette);
       break;
     }
   }

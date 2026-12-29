@@ -14,6 +14,8 @@ vi.mock('pixi-filters/glow', () => ({
 }));
 
 import {
+  WORLD_CHUNKS_X,
+  WORLD_CHUNKS_Z,
   WORLD_MAX_CHUNK_X,
   WORLD_MAX_CHUNK_Z,
   WORLD_MIN_CHUNK_X,
@@ -839,6 +841,33 @@ describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
           }
         }
       }
+    } finally {
+      world.dispose(colliders);
+    }
+  });
+
+  it('offsets origin boathouse pier, slip, and colliders when streamed at wrapped torus coords', () => {
+    const world = new WorldView();
+    const colliders = new NullStaticColliders();
+    try {
+      const wrappedCx = WORLD_CHUNKS_X;
+      const wrappedCz = WORLD_CHUNKS_Z;
+      const ox = wrappedCx * CHUNK_SIZE;
+      const oz = wrappedCz * CHUNK_SIZE;
+      world.ensureChunks(ox + CHUNK_SIZE * 0.5, oz + CHUNK_SIZE * 0.5, colliders, () => {});
+      const ch = world.chunks.get(`${wrappedCx},${wrappedCz}`);
+      expect(ch?.pier?.kind).toBe('boathouse');
+      if (!ch?.pier) return;
+
+      expect(ch.pier.x).toBe(BOATHOUSE_LAYOUT.pierX + ox);
+      expect(ch.pier.z).toBe(BOATHOUSE_LAYOUT.pierZ + oz);
+      expect(ch.pier.slipX).toBe(BOATHOUSE_LAYOUT.slipX + ox);
+      expect(ch.pier.slipZ).toBe(BOATHOUSE_LAYOUT.slipZ + oz);
+      expect(ch.pier.colliders).toHaveLength(BOATHOUSE_LAYOUT.colliders.length);
+      ch.pier.colliders.forEach((col, i) => {
+        expect(col.x).toBe(BOATHOUSE_LAYOUT.colliders[i].x + ox);
+        expect(col.z).toBe(BOATHOUSE_LAYOUT.colliders[i].z + oz);
+      });
     } finally {
       world.dispose(colliders);
     }

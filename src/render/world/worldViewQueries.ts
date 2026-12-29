@@ -207,7 +207,9 @@ export function getFireflyAnchors(
       consider(isl.x, isl.z, 'bank', 45);
     }
     if (ch.pier?.kind === 'boathouse') {
-      consider(BOATHOUSE_LAYOUT.isletX, BOATHOUSE_LAYOUT.isletZ, 'bank', 60);
+      const ox = ch.pier.x - BOATHOUSE_LAYOUT.pierX;
+      const oz = ch.pier.z - BOATHOUSE_LAYOUT.pierZ;
+      consider(BOATHOUSE_LAYOUT.isletX + ox, BOATHOUSE_LAYOUT.isletZ + oz, 'bank', 60);
     }
   }
 

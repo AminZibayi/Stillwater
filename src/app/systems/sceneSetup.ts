@@ -43,12 +43,12 @@ export function setupScene(
   worldRoot.addChild(vfx.underLayer);
   // 4. Water-surface layer (drifting leaves, pier slips, lotus altars, flat lily pads & lotuses)
   worldRoot.addChild(world.surfaceLayer);
-  // 4. Terrain layer (opaque island banks/moss & boathouse islet — always above fish/pads, below shrines)
+  // 5. Terrain layer (opaque island banks/moss & boathouse islet — always above fish/pads, below shrines)
   worldRoot.addChild(world.terrainLayer);
-  // 5. Entity layer (Z-sorted standing actors: shrines, piers, cabins, reeds, solid props, bottles, breaching fish, boat)
+  // 6. Entity layer (Z-sorted standing actors: shrines, piers, cabins, reeds, solid props, bottles, breaching fish, boat)
   worldRoot.addChild(world.entityLayer);
   world.entityLayer.addChild(boatContainer);
-  // 6. Air & additive light layer (lantern pools, droplets, fireflies, overhead canopies/lintels, dragonflies, birds)
+  // 7. Air & additive light layer (lantern pools, droplets, fireflies, overhead canopies/lintels, dragonflies, birds)
   worldRoot.addChild(world.lightLayer);
   worldRoot.addChild(vfx.overLayer);
   worldRoot.addChild(world.airLayer);

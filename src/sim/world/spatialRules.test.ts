@@ -1,3 +1,11 @@
+import {
+  WORLD_MAX_CHUNK_X,
+  WORLD_MAX_CHUNK_Z,
+  WORLD_MIN_CHUNK_X,
+  WORLD_MIN_CHUNK_Z,
+  getBiomeAt,
+  getChunkLanternWorldPos,
+} from '@/content/biomes';
 import { describe, expect, it } from 'vitest';
 import {
   ENTITY_RENDER_TIER,
@@ -123,6 +131,11 @@ describe('Runtime Solid Avoidance & Breach Safety', () => {
     // Fish at x=25 moving east directly toward island at (100, 100)
     const steered = steerVelocityAroundSolids(25, 100, 40, 0, 14, 34, solids, 0.25, 145);
     expect(steered.vx).toBeLessThan(40);
+
+    // Exact center produces a finite, non-zero unit push rather than a zero normal
+    const centered = steerVelocityAroundSolids(100, 100, 0, 0, 14, 34, solids, 0.25, 145);
+    expect(centered.vx).toBeGreaterThan(0);
+    expect(Number.isFinite(centered.vz)).toBe(true);
   });
 
   it('blocks fish breach arcs that would launch from or land inside an island', () => {
@@ -154,5 +167,33 @@ describe('Runtime Solid Avoidance & Breach Safety', () => {
   it('projects nearby neighbor-chunk landmarks for cross-chunk seam clearance', () => {
     const neighbors = computeNeighborLandmarkFootprints(0, 0);
     expect(Array.isArray(neighbors)).toBe(true);
+
+    // Find a chunk adjacent to an island-mounted neighbor shrine and confirm full island extent
+    let checkedMounted = false;
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z && !checkedMounted; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X && !checkedMounted; cx++) {
+        const lan = getChunkLanternWorldPos(cx, cz);
+        const biomeId = getBiomeAt(cx, cz).id;
+        if (!shouldMountShrineOnIsland(cx, cz, biomeId)) continue;
+        for (const [dx, dz] of [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+        ]) {
+          const fps = computeNeighborLandmarkFootprints(cx + dx, cz + dz);
+          const match = fps.find((fp) => fp.x === lan.x && fp.z === lan.z);
+          if (match) {
+            const maxMountR = cx === 0 && cz === 0 ? 58 : biomeId === 'whispering_reeds' ? 68 : 62;
+            const ext = computeIslandExtents(biomeId, maxMountR);
+            expect(match.rx).toBeCloseTo(ext.rx, 4);
+            expect(match.rz).toBeCloseTo(ext.rz, 4);
+            checkedMounted = true;
+            break;
+          }
+        }
+      }
+    }
+    expect(checkedMounted).toBe(true);
   });
 });
