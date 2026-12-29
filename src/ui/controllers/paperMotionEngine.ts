@@ -1,4 +1,5 @@
 import { clamp, easeInOutCubic, lerp } from '@/core/math';
+import { PaperMotionTrailSystem } from './paperMotionTrails';
 import {
   PAPER_MOTION_DURATIONS_MS,
   type PaperMotionBounds,
@@ -796,6 +797,13 @@ interface ActivePaperMotion {
   completed: boolean;
   seed: number;
   bounds: PaperMotionBounds;
+  lastX: number;
+  lastY: number;
+  lastRippleMs: number;
+  lastMoteMs: number;
+  fiberBurstSpawned: boolean;
+  bloomRippleSpawned: boolean;
+  lastDraftMs: number;
 }
 
 /**
@@ -804,9 +812,11 @@ interface ActivePaperMotion {
  */
 export class PaperMotionEngine {
   private readonly ctx: CanvasRenderingContext2D | null;
+  private readonly trails = new PaperMotionTrailSystem();
   private active: ActivePaperMotion | null = null;
   private rafId: number | null = null;
   private lastTimestamp = 0;
+  private drainingTrails = false;
   private viewW = 0;
   private viewH = 0;
   private dpr = 1;
@@ -843,6 +853,9 @@ export class PaperMotionEngine {
     }
 
     const durationMs = PAPER_MOTION_DURATIONS_MS[opts.mode][opts.direction];
+    this.drainingTrails = false;
+    this.trails.clear();
+    this.trails.setPalette(opts.timeOfDay);
     this.active = {
       opts,
       durationMs,
@@ -850,13 +863,20 @@ export class PaperMotionEngine {
       completed: false,
       seed: opts.seed ?? 1,
       bounds: { ...opts.bounds },
+      lastX: opts.bounds.centerX,
+      lastY: opts.bounds.centerY,
+      lastRippleMs: -200,
+      lastMoteMs: -120,
+      fiberBurstSpawned: false,
+      bloomRippleSpawned: false,
+      lastDraftMs: -120,
     };
 
     opts.onSoundCue?.(opts.mode, opts.direction);
     this.canvas.classList.add('is-active');
     this.resize();
     // Paint frame 0 synchronously so there is zero 1-frame blink when the DOM sheet hides.
-    this.renderFrame(this.active, opts.direction === 'open' ? 1 : 0);
+    this.renderFrame(this.active, opts.direction === 'open' ? 1 : 0, 0);
     this.lastTimestamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.scheduleNextFrame();
   }
@@ -865,6 +885,8 @@ export class PaperMotionEngine {
   public cancelAndSettle(): void {
     const prev = this.active;
     this.active = null;
+    this.drainingTrails = false;
+    this.trails.clear();
     this.stopRaf();
     if (this.ctx) {
       this.ctx.clearRect(0, 0, this.viewW, this.viewH);
@@ -878,6 +900,8 @@ export class PaperMotionEngine {
 
   public dispose(): void {
     this.active = null;
+    this.drainingTrails = false;
+    this.trails.clear();
     this.stopRaf();
     if (typeof window !== 'undefined') {
       window.removeEventListener('resize', this.handleResize);
@@ -902,36 +926,60 @@ export class PaperMotionEngine {
 
   private tick(timestamp: number): void {
     this.rafId = null;
-    const current = this.active;
-    if (!current) return;
-
     const dtMs = Math.max(0, Math.min(80, timestamp - this.lastTimestamp));
     this.lastTimestamp = timestamp;
+
+    const current = this.active;
+    if (!current) {
+      if (this.drainingTrails && this.ctx) {
+        this.trails.update(dtMs);
+        this.ctx.clearRect(0, 0, this.viewW, this.viewH);
+        this.trails.render(this.ctx);
+        if (this.trails.hasActiveParticles()) {
+          this.scheduleNextFrame();
+          return;
+        }
+        this.drainingTrails = false;
+        this.ctx.clearRect(0, 0, this.viewW, this.viewH);
+        this.canvas.classList.remove('is-active');
+      }
+      return;
+    }
+
     current.elapsedMs = Math.min(current.durationMs, current.elapsedMs + dtMs);
     const rawT = clamp(current.elapsedMs / current.durationMs, 0, 1);
     const p = current.opts.direction === 'open' ? 1 - rawT : rawT;
 
-    this.renderFrame(current, p);
+    this.renderFrame(current, p, dtMs);
 
     if (current.elapsedMs >= current.durationMs) {
       this.active = null;
-      if (this.ctx) {
-        this.ctx.clearRect(0, 0, this.viewW, this.viewH);
-      }
-      this.canvas.classList.remove('is-active');
+      this.trails.spawnArrivalHalo(current.bounds.targetX, current.bounds.targetY);
+      this.drainingTrails = this.trails.hasActiveParticles();
       if (!current.completed) {
         current.completed = true;
         current.opts.onComplete?.();
+      }
+      if (this.drainingTrails && this.ctx) {
+        this.scheduleNextFrame();
+      } else {
+        if (this.ctx) {
+          this.ctx.clearRect(0, 0, this.viewW, this.viewH);
+        }
+        this.canvas.classList.remove('is-active');
       }
       return;
     }
     this.scheduleNextFrame();
   }
 
-  private renderFrame(motion: ActivePaperMotion, p: number): void {
+  private renderFrame(motion: ActivePaperMotion, p: number, dtMs: number): void {
     const ctx = this.ctx;
     if (!ctx) return;
     ctx.clearRect(0, 0, this.viewW, this.viewH);
+
+    this.trails.update(dtMs);
+    this.trails.render(ctx);
 
     const { bounds, opts } = motion;
     if (p < 0.003) {
@@ -967,6 +1015,21 @@ export class PaperMotionEngine {
       rotZ = flightT * Math.PI * 1.9;
       rotX = flightT * 1.4;
       rotY = flightT * 1.8;
+
+      if (!motion.fiberBurstSpawned && p >= 0.34) {
+        motion.fiberBurstSpawned = true;
+        this.trails.spawnFiberBurst(cx, cy, 12);
+      }
+      if (p > 0.56 && dtMs > 0) {
+        const speed =
+          Math.hypot(cx - motion.lastX, cy - motion.lastY) / Math.max(0.016, dtMs / 1000);
+        this.trails.pushPathPoint(cx, cy, speed, 'crumple');
+        if (flightT > 0.15 && flightT < 0.75 && motion.elapsedMs - motion.lastDraftMs >= 95) {
+          motion.lastDraftMs = motion.elapsedMs;
+          const angle = Math.atan2(cy - motion.lastY, cx - motion.lastX);
+          this.trails.spawnDraftStreak(cx, cy, angle, 34);
+        }
+      }
     } else {
       const origami = buildOrigamiGeometry(p, bounds.width, bounds.height);
       triangles = origami.triangles;
@@ -981,7 +1044,27 @@ export class PaperMotionEngine {
       cx = u * u * bounds.centerX + 2 * u * flightT * midX + flightT * flightT * bounds.targetX;
       cy = u * u * bounds.centerY + 2 * u * flightT * midY + flightT * flightT * bounds.targetY;
       scale = lerp(1, 0.14, flightT);
+
+      if (!motion.bloomRippleSpawned && p >= 0.78) {
+        motion.bloomRippleSpawned = true;
+        this.trails.spawnRipple(cx, cy + bounds.height * 0.14 * scale, 14);
+      }
+      if (p >= 0.78 && dtMs > 0) {
+        const speed =
+          Math.hypot(cx - motion.lastX, cy - motion.lastY) / Math.max(0.016, dtMs / 1000);
+        this.trails.pushPathPoint(cx, cy + 6 * scale, speed, 'origami');
+        if (motion.elapsedMs - motion.lastRippleMs >= 140) {
+          motion.lastRippleMs = motion.elapsedMs;
+          this.trails.spawnRipple(cx, cy + 12 * scale, 10);
+        }
+        if (motion.elapsedMs - motion.lastMoteMs >= 85) {
+          motion.lastMoteMs = motion.elapsedMs;
+          this.trails.spawnLanternMote(cx, cy - 8 * scale);
+        }
+      }
     }
+    motion.lastX = cx;
+    motion.lastY = cy;
 
     // Soft detached contact shadow beneath the folding paper
     const shadowAlpha = (1 - subRange(p, 0.82, 1.0)) * 0.22;
