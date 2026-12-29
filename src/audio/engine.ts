@@ -19,6 +19,8 @@ import { playFrogCroak, playHeronCall } from './cues/fauna';
 import {
   playBottlePickupSequence,
   playJournalTuck,
+  playOrigamiBoatSequence,
+  playPaperCrumpleSequence,
   playPaperFold,
   playPaperUnfold,
   playReedRustle,
@@ -266,6 +268,20 @@ export class PondAudioEngine {
   public playPaperFold(wx: number, wz: number): void {
     if (!this.initialized || !this.enabled) return;
     playPaperFold(this.graph, this.state, wx, wz);
+  }
+
+  public playPaperMotionCue(
+    mode: 'crumple' | 'origami',
+    direction: 'close' | 'open',
+    wx?: number,
+    wz?: number,
+  ): void {
+    if (!this.initialized || !this.enabled) return;
+    if (mode === 'crumple') {
+      playPaperCrumpleSequence(this.graph, this.state, direction, wx, wz);
+    } else {
+      playOrigamiBoatSequence(this.graph, this.state, direction, wx, wz);
+    }
   }
 
   public playWoodBump(wx: number, wz: number, intensity = 0.7): void {

@@ -27,6 +27,11 @@ export class AudioSystem {
     });
   }
 
+  /** Plays multi-beat 3D paper-motion foley at the boat's current listener position. */
+  public playPaperMotionCue(mode: 'crumple' | 'origami', direction: 'close' | 'open'): void {
+    this.services.audio.playPaperMotionCue(mode, direction, this.sim.boat.x, this.sim.boat.z);
+  }
+
   /** Per-frame audio phase: mix settings and spatial listener/voice update. */
   public update(dt: number): void {
     const { audio, boat, world, scenarioDirector, targetTime, weather } = {
