@@ -37,12 +37,13 @@ function renderRevealCard(
   imageAsset: string,
   title: string,
   note: string,
+  variant: 'note' | 'art',
 ): void {
   const card = document.createElement('div');
-  card.className = 'journal-reveal-card';
+  card.className = `journal-reveal-card journal-reveal-card--${variant}`;
 
   const img = document.createElement('img');
-  img.className = 'journal-reveal-card-img';
+  img.className = `journal-reveal-card-img journal-reveal-card-img--${variant}`;
   img.src = assetUrl(imageAsset);
   img.alt = title;
 
@@ -96,7 +97,7 @@ export function createJournalRevealPayload(
       kind,
       title: m.journal_tab_notes(),
       renderPreview: (container) => {
-        renderRevealCard(container, entry.image, copy.title, copy.note);
+        renderRevealCard(container, entry.image, copy.title, copy.note, 'note');
       },
     };
   }
@@ -108,7 +109,7 @@ export function createJournalRevealPayload(
     kind,
     title: m.journal_tab_pond_arts(),
     renderPreview: (container) => {
-      renderRevealCard(container, art.image, artCopy.title, artCopy.note);
+      renderRevealCard(container, art.image, artCopy.title, artCopy.note, 'art');
     },
   };
 }
