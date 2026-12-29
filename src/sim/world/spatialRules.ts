@@ -24,22 +24,9 @@ export type SpatialEntityClass =
   | 'subsurface'
   | 'airborne';
 
-export type SpatialRelation =
-  | 'mount'
-  | 'forbid'
-  | 'underpass'
-  | 'overlap'
-  | 'separate_zsort'
-  | 'overpass';
+type SpatialRelation = 'mount' | 'forbid' | 'underpass' | 'overlap' | 'separate_zsort' | 'overpass';
 
-export type RenderTier =
-  | 'water'
-  | 'subsurface'
-  | 'water_surface'
-  | 'terrain'
-  | 'entity'
-  | 'light'
-  | 'air';
+type RenderTier = 'water' | 'subsurface' | 'water_surface' | 'terrain' | 'entity' | 'light' | 'air';
 
 export const ENTITY_RENDER_TIER: Record<SpatialEntityClass, RenderTier> = {
   terrain: 'terrain',
@@ -234,7 +221,7 @@ export const SPATIAL_INTERACTION_MATRIX: Record<
   },
 };
 
-export interface IslandExtents {
+interface IslandExtents {
   rx: number;
   rz: number;
   maxVisualR: number;
@@ -266,9 +253,9 @@ export function computeIslandExtents(biomeId: BiomeId, r: number): IslandExtents
   };
 }
 
-export type ShrineIslandRelation = 'mounted' | 'rim_conflict' | 'clear';
+type ShrineIslandRelation = 'mounted' | 'rim_conflict' | 'clear';
 
-export interface IslandFootprintLike {
+interface IslandFootprintLike {
   x: number;
   z: number;
   r: number;
@@ -345,12 +332,7 @@ export interface SpatialFootprint {
 }
 
 /** Tests whether an elliptical footprint overlaps a point + radial margin. */
-export function overlapsFootprint(
-  x: number,
-  z: number,
-  radius: number,
-  fp: SpatialFootprint,
-): boolean {
+function overlapsFootprint(x: number, z: number, radius: number, fp: SpatialFootprint): boolean {
   const erx = fp.rx + radius;
   const erz = fp.rz + radius;
   if (erx <= 0 || erz <= 0) return false;

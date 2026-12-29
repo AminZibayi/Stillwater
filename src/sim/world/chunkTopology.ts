@@ -145,7 +145,7 @@ export function computeChunkCoverage(
   };
 }
 
-export interface SignaturePropPhysicsSpec {
+interface SignaturePropPhysicsSpec {
   solid: boolean;
   colliderRadius: number;
   colliderRx?: number;

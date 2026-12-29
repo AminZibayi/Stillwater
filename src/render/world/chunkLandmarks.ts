@@ -14,7 +14,7 @@ import {
 import type { BiomeSignatureProp, ColliderEntry, MooringPier } from './worldTypes';
 
 /** Shared render layers and texture inputs required to build streamed chunk landmarks. */
-export interface ChunkLandmarkDeps {
+interface ChunkLandmarkDeps {
   terrainLayer: Container;
   entityLayer: Container;
   surfaceLayer: Container;
