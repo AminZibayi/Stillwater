@@ -14,12 +14,15 @@ import type { UnlockRitualSystem } from './unlockRitualSystem';
 function makeMission() {
   const save = createDefaultSave();
   const persistNow = vi.fn(() => true);
+  const setDayCycleEnabled = vi.fn();
+  const setDayCycleActive = vi.fn();
   const services = {
     setTargetTime: vi.fn(),
+    setDayCycleEnabled,
     audio: { setThemeMood: vi.fn() },
   } as unknown as ServicesSlice;
   const render = { setTargetTheme: vi.fn() } as unknown as RenderSlice;
-  const ui = { hud: { setTimeButton: vi.fn() } } as unknown as UiSlice;
+  const ui = { hud: { setTimeButton: vi.fn(), setDayCycleActive } } as unknown as UiSlice;
   const persistence = {
     save,
     persistNow,
@@ -34,18 +37,20 @@ function makeMission() {
     {} as InputSlice,
     {} as UnlockRitualSystem,
   );
-  return { mission, save, persistNow };
+  return { mission, save, persistNow, setDayCycleEnabled, setDayCycleActive };
 }
 
 describe('src/app/systems/MissionSystem onboarding release', () => {
   it('releases onboarding immediately when the Hour is turned at a Stone Sundial', () => {
-    const { mission, save, persistNow } = makeMission();
+    const { mission, save, persistNow, setDayCycleEnabled, setDayCycleActive } = makeMission();
     expect(save.onboardingReleased).toBe(false);
 
     mission.applyTimeOfDay('dawn', true, { fromSundial: true });
 
     expect(save.currentTime).toBe('dawn');
     expect(save.onboardingReleased).toBe(true);
+    expect(setDayCycleEnabled).toHaveBeenCalledWith(true);
+    expect(setDayCycleActive).toHaveBeenCalledWith(true);
     expect(persistNow).toHaveBeenCalledTimes(1);
   });
 

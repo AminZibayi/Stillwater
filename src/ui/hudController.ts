@@ -243,6 +243,10 @@ export class HudController {
     this.popovers.setTime(time);
   }
 
+  public setDayCycleActive(active: boolean): void {
+    this.popovers.setDayCycleActive(active);
+  }
+
   public setWeatherButton(weather: WeatherMode): void {
     this.popovers.setWeather(weather);
   }

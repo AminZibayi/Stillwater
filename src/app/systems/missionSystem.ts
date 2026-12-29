@@ -57,6 +57,10 @@ export class MissionSystem {
     if (released) {
       this.persistence.save.onboardingReleased = true;
     }
+    if (opts?.fromSundial) {
+      this.services.setDayCycleEnabled(true);
+      this.ui.hud.setDayCycleActive?.(true);
+    }
     if (persist || released) this.persistNow();
   }
 
@@ -212,6 +216,10 @@ export class MissionSystem {
     save.tools[key] = true;
     if (key === 'wishLanterns') {
       save.carriedWishLanterns = 3;
+    } else if (key === 'fixedSundials') {
+      // First Stone Sundial visit enables gentle passing of hours by default.
+      this.services.setDayCycleEnabled(true);
+      hud.setDayCycleActive?.(true);
     }
     hud.showToolUnlockWhisper(message);
     hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);

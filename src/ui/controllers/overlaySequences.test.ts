@@ -286,6 +286,47 @@ describe('UI controllers in happy-dom (overlays, popovers, bottle letter, vignet
     popovers.dispose();
   });
 
+  it('hides dayCycleToggle on fixed Stone Sundials and keeps passing hours enabled when turning an hour', () => {
+    vi.useFakeTimers();
+    const clock = makeEl();
+    const btn = makeButton();
+    btn.className = 'dial-quadrant';
+    btn.dataset.time = 'jade';
+    clock.appendChild(btn);
+    const dayCycleToggle = makeButton();
+    const onToggleDayCycle = vi.fn();
+    const onSelectTime = vi.fn();
+    const popovers = new PopoverController({
+      clock: { element: clock },
+      weather: { element: makeEl() },
+      dayCycleToggle,
+      onToggleDayCycle,
+      onSelectTime,
+      prefersReducedMotion: () => true,
+    });
+
+    // Fixed Stone Sundial (local = true): toggle hidden, turning an hour enables passing hours
+    popovers.toggle('clock', true);
+    expect(dayCycleToggle.hidden).toBe(true);
+    btn.click();
+    expect(popovers.isDayCycleActive()).toBe(true);
+    expect(onToggleDayCycle).toHaveBeenLastCalledWith(true);
+    expect(onSelectTime).toHaveBeenLastCalledWith('jade', true);
+
+    // Portable Ink Clock (local = false): toggle visible and freely checkable/uncheckable
+    popovers.closeAll();
+    popovers.toggle('clock', false);
+    expect(dayCycleToggle.hidden).toBe(false);
+    dayCycleToggle.click();
+    expect(popovers.isDayCycleActive()).toBe(false);
+    expect(onToggleDayCycle).toHaveBeenLastCalledWith(false);
+    dayCycleToggle.click();
+    expect(popovers.isDayCycleActive()).toBe(true);
+    expect(onToggleDayCycle).toHaveBeenLastCalledWith(true);
+
+    popovers.dispose();
+  });
+
   it('selects bottle letter paper, resolves --letter-paper URL, and cleans up on dispose', () => {
     vi.useFakeTimers();
     expect(getBottleLetterPaper('lantern_cove', 'dawn').asset).toBe(

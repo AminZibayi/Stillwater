@@ -293,6 +293,10 @@
   transform: translateX(-50%);
 }
 
+.dial-popover.is-local .ink-toggle {
+  display: none;
+}
+
 .dial-popover.open {
   display: flex;
 }

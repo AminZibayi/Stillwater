@@ -176,6 +176,12 @@ export class PopoverController implements UiController {
     binding.element.classList.toggle('is-local', local);
     binding.element.setAttribute('aria-hidden', 'false');
     binding.trigger?.setAttribute('aria-expanded', 'true');
+    if (kind === 'clock' && this.deps.dayCycleToggle) {
+      // Fixed Stone Sundials always let hours pass and expose only the interval selector;
+      // the portable Ink Clock lets the player check/uncheck passing of hours freely.
+      this.deps.dayCycleToggle.hidden = local;
+      this.deps.dayCycleToggle.setAttribute('aria-hidden', String(local));
+    }
     this.deps.overlays?.open(kind === 'clock' ? 'clock_popover' : 'weather_popover');
     if (!this.reducedMotion()) {
       gsap.fromTo(
@@ -240,6 +246,11 @@ export class PopoverController implements UiController {
     return this.dayCycleActive;
   }
 
+  /** Updates the passing-hours toggle state without firing `onToggleDayCycle`. */
+  public setDayCycleActive(active: boolean): void {
+    this.setDayCycle(active, false);
+  }
+
   public dispose(): void {
     this.closeAll();
     for (const dispose of this.disposers) {
@@ -250,10 +261,19 @@ export class PopoverController implements UiController {
 
   private selectTime(time: TimeOfDay, notify: boolean): void {
     this.setTime(time);
+    if (this.localMode) {
+      // On a fixed Stone Sundial, keep the gentle passing of hours enabled by default.
+      this.setDayCycle(true, false);
+      if (notify) {
+        this.deps.onToggleDayCycle?.(true);
+        this.deps.onSelectTime?.(time, true);
+      }
+      return;
+    }
     this.setDayCycle(false, false);
     if (notify) {
       this.deps.onToggleDayCycle?.(false);
-      this.deps.onSelectTime?.(time, this.localMode);
+      this.deps.onSelectTime?.(time, false);
     }
   }
 
