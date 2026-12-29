@@ -492,6 +492,16 @@ export class WorldView {
     this.chunkView.disposeDriftBottleActor(db);
   }
 
+  public findWishLanternAt(
+    wx: number,
+    wz: number,
+    boatX: number,
+    boatZ: number,
+    hitScale = 1,
+  ): { id: number; x: number; z: number } | null {
+    return worldViewQueries.findWishLanternAt(this.sim, wx, wz, boatX, boatZ, hitScale);
+  }
+
   public tryInteractAt(
     wx: number,
     wz: number,

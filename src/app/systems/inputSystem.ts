@@ -379,13 +379,13 @@ export class InputSystem {
     if (e.pointerType !== 'touch' || isActive) {
       const w = camera.screenToWorld(e.clientX, e.clientY);
       input.setHoverWorld(w);
-      const hit = sim.world.findDriftBottleAt(
-        w.x,
-        w.z,
-        BOTTLE_HIT_RADIUS * getPointerHitScale(e.pointerType),
-      );
+      const hitScale = getPointerHitScale(e.pointerType);
+      const hit = sim.world.findDriftBottleAt(w.x, w.z, BOTTLE_HIT_RADIUS * hitScale);
       sim.world.setHoveredBottle(hit?.id ?? null);
-      render.setCursor(hit ? 'pointer' : 'default');
+      const lanternHit = hit
+        ? null
+        : sim.world.findWishLanternAt(w.x, w.z, sim.boat.x, sim.boat.z, hitScale);
+      render.setCursor(hit || lanternHit ? 'pointer' : 'default');
       if (isActive) {
         input.setClickTarget(projectTargetOutOfIslands(w.x, w.z, sim.world.getActiveIslands()));
       }

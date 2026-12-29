@@ -1,6 +1,4 @@
 import {
-  WISH_LANTERN_BOATHOUSE_UNLOCK_RADIUS,
-  WISH_LANTERN_UNLOCK_SANCTUARIES,
   getBiomeAtWorld,
   getBiomeCurrentAt,
   getBiomeDragAt,
@@ -36,6 +34,7 @@ export class SimulationSystem {
   private prevHeronFlushed = false;
   private tutorialRowed: boolean;
   private lastReedPostStage = 0;
+  private lanternUnlockPos: { x: number; z: number } | null = null;
   private readonly passedBoardwalkSpans = new Set<number>();
   private readonly wishLanternScratch: Array<{
     id: string;
@@ -162,14 +161,13 @@ export class SimulationSystem {
       boatRenderer.clearPreviewCosmetics();
     }
 
-    // Stage 3: Unlock Wish Lanterns when gliding back to Origin Boathouse after meaningful shrine progress
-    if (!save.tools.wishLanterns && save.litSanctuaries.length >= WISH_LANTERN_UNLOCK_SANCTUARIES) {
-      const originPier = getChunkPierWorldPos(0, 0);
+    // Prevent instant 1 -> 3 refill when the first stillness lantern is collected beside a shrine/pier
+    if (this.lanternUnlockPos) {
       if (
-        toroidalDistance(boat.x, boat.z, originPier.x, originPier.z) <=
-        WISH_LANTERN_BOATHOUSE_UNLOCK_RADIUS
+        save.carriedWishLanterns === 0 ||
+        toroidalDistance(boat.x, boat.z, this.lanternUnlockPos.x, this.lanternUnlockPos.z) >= 160
       ) {
-        mission.unlockTool('wishLanterns', m.unlock_wish_lanterns());
+        this.lanternUnlockPos = null;
       }
     }
 
@@ -177,6 +175,7 @@ export class SimulationSystem {
     if (
       save.tools.wishLanterns &&
       save.carriedWishLanterns < 3 &&
+      !this.lanternUnlockPos &&
       world.isNearLanternRefillPoint(boat.x, boat.z)
     ) {
       save.carriedWishLanterns = 3;
@@ -276,7 +275,14 @@ export class SimulationSystem {
           }
         },
         onLanternReclaimed: () => {
-          save.carriedWishLanterns = Math.min(3, save.carriedWishLanterns + 1);
+          if (!save.tools.wishLanterns) {
+            save.tools.wishLanterns = true;
+            save.carriedWishLanterns = 1;
+            this.lanternUnlockPos = { x: boat.x, z: boat.z };
+            hud.showToolUnlockWhisper(m.unlock_wish_lanterns());
+          } else {
+            save.carriedWishLanterns = Math.min(3, save.carriedWishLanterns + 1);
+          }
           hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
           audio.playChime(boat.x, boat.z, 7);
           persistence.persistNow();

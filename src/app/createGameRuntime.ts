@@ -207,7 +207,16 @@ export async function createGameRuntime(): Promise<void> {
       } else if (encounter === 'resting_dragonfly') {
         world.triggerStillnessDragonfly(boat.x, boat.z, boat.facingVisual);
       } else if (encounter === 'drifting_wish') {
-        boat.startLanternRelease('stillness');
+        if (save.tools.wishLanterns) {
+          boat.startLanternRelease('stillness');
+        } else {
+          // Spawn a drifting wish lantern beside the boat so the player clicks to collect & unlock it
+          const lx = boat.x + boat.facingVisual * 46;
+          const lz = boat.z + 24;
+          world.spawnWishLantern(lx, lz);
+          vfx.spawnRipple(lx, lz, 48, 1.6, 1.35, 0.78, rgbToHex(palette.lanternGlow));
+          audio.playChime(lx, lz, 5);
+        }
       }
       const res = missionController.onStillnessEncounter(save);
       mission.handleMissionResult(res, boat.x, boat.z);
