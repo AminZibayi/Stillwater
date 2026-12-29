@@ -24,6 +24,20 @@ interface FloatingPetal {
   tint: number;
 }
 
+interface GoldenPollen {
+  x: number;
+  z: number;
+  h: number;
+  vx: number;
+  vz: number;
+  vh: number;
+  age: number;
+  maxAge: number;
+  phase: number;
+  size: number;
+  tint: number;
+}
+
 interface PropBubble {
   x: number;
   z: number;
@@ -44,10 +58,11 @@ type SpawnRippleFn = (
   colorOverride?: number,
 ) => void;
 
-/** Spiral oar-entry eddies, drifting petals and Quiet Launch propeller bubbles. */
+/** Spiral oar-entry eddies, drifting petals, golden bloom pollen and Quiet Launch propeller bubbles. */
 export class EddySystem {
   private readonly eddies: Eddy[] = [];
   private readonly petals: FloatingPetal[] = [];
+  private readonly pollen: GoldenPollen[] = [];
   private readonly propBubbles: PropBubble[] = [];
 
   public spawnDriveEddy(wx: number, wz: number, spin: number): void {
@@ -55,10 +70,8 @@ export class EddySystem {
     if (this.eddies.length > 26) this.eddies.shift();
   }
 
-  /** Emits celebratory golden ripples and slow drifting petals for rituals & blooms. */
-  public spawnGoldenPetals(wx: number, wz: number, spawnRipple: SpawnRippleFn): void {
-    spawnRipple(wx, wz, 195, 3.0, 1.9, 0.82, 0xf2c27c);
-    spawnRipple(wx, wz, 128, 2.3, 1.3, 0.64, 0xf5dcb0);
+  /** Emits slow curved petals and rising golden pollen motes (replaces giant concentric gold rings). */
+  public spawnGoldenPetals(wx: number, wz: number, _spawnRipple?: SpawnRippleFn): void {
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
       const spd = 16 + Math.random() * 24;
@@ -75,7 +88,26 @@ export class EddySystem {
         tint: i % 3 === 0 ? 0xf6cf7c : 0xeebcc4,
       });
     }
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      const r = 10 + Math.random() * 26;
+      const spd = 8 + Math.random() * 18;
+      this.pollen.push({
+        x: wx + Math.cos(a) * r,
+        z: wz + Math.sin(a) * r * ISO_SQUASH,
+        h: 2 + Math.random() * 8,
+        vx: Math.cos(a) * spd,
+        vz: Math.sin(a) * spd * 0.65,
+        vh: 12 + Math.random() * 16,
+        age: 0,
+        maxAge: 1.8 + Math.random() * 1.1,
+        phase: Math.random() * Math.PI * 2,
+        size: 1.1 + Math.random() * 1.1,
+        tint: i % 3 === 0 ? 0xfae6a8 : 0xf4cc7a,
+      });
+    }
     while (this.petals.length > 48) this.petals.shift();
+    while (this.pollen.length > 56) this.pollen.shift();
   }
 
   /** Lush shower of golden and pale-silver petals for the Stamp 10 finale. */
@@ -195,9 +227,54 @@ export class EddySystem {
       pt.h = Math.max(0, pt.h + pt.vh * dt);
       const life = 1 - pt.age / pt.maxAge;
       const iso = worldToIso(pt.x, pt.z);
-      og.ellipse(iso.x, iso.y - pt.h, 3.1, 1.7)
-        .fill({ color: pt.tint, alpha: clamp(life * 1.3, 0, 0.92) })
-        .stroke({ width: 0.7, color: 0x10161b, alpha: clamp(life * 0.8, 0, 0.65) });
+      const yaw = pt.rot + pt.age * 1.3;
+      const c = Math.cos(yaw);
+      const s = Math.sin(yaw);
+      const L = 5.4;
+      const W = 2.6;
+      const px = (lx: number, ly: number) => iso.x + lx * c - ly * s;
+      const py = (lx: number, ly: number) => iso.y - pt.h + (lx * s + ly * c) * 0.7;
+      og.moveTo(px(-L, 0), py(-L, 0))
+        .bezierCurveTo(
+          px(-L * 0.3, -W * 1.1),
+          py(-L * 0.3, -W * 1.1),
+          px(L * 0.45, -W * 0.9),
+          py(L * 0.45, -W * 0.9),
+          px(L, 0),
+          py(L, 0),
+        )
+        .bezierCurveTo(
+          px(L * 0.45, W * 0.9),
+          py(L * 0.45, W * 0.9),
+          px(-L * 0.3, W * 1.1),
+          py(-L * 0.3, W * 1.1),
+          px(-L, 0),
+          py(-L, 0),
+        )
+        .closePath()
+        .fill({ color: pt.tint, alpha: clamp(life * 1.3, 0, 0.9) })
+        .stroke({ width: 0.7, color: 0x10161b, alpha: clamp(life * 0.7, 0, 0.58), join: 'round' });
+    }
+
+    for (let i = this.pollen.length - 1; i >= 0; i--) {
+      const m = this.pollen[i];
+      m.age += dt;
+      if (m.age >= m.maxAge) {
+        this.pollen.splice(i, 1);
+        continue;
+      }
+      const p = m.age / m.maxAge;
+      m.x += (m.vx + Math.sin(nowSec * 2.1 + m.phase) * 7) * dt;
+      m.z += m.vz * dt;
+      m.vx *= Math.exp(-1.2 * dt);
+      m.vz *= Math.exp(-1.2 * dt);
+      m.h += m.vh * dt;
+      const fade = Math.sin(p * Math.PI) * (0.72 + 0.28 * Math.sin(nowSec * 5.2 + m.phase));
+      const iso = worldToIso(m.x, m.z);
+      og.circle(iso.x, iso.y - m.h, m.size * (0.7 + 0.3 * (1 - p))).fill({
+        color: m.tint,
+        alpha: clamp(fade * 0.82, 0, 0.85),
+      });
     }
   }
 
@@ -209,6 +286,10 @@ export class EddySystem {
     for (const pt of this.petals) {
       pt.x += shiftX;
       pt.z += shiftZ;
+    }
+    for (const m of this.pollen) {
+      m.x += shiftX;
+      m.z += shiftZ;
     }
     for (const pb of this.propBubbles) {
       pb.x += shiftX;

@@ -28,7 +28,18 @@ import { StampReflectionSystem } from '@/render/vfx/stampReflection';
 import { type WakeSample, WakeSystem } from '@/render/vfx/wake';
 import { WeatherSystem } from '@/render/vfx/weather';
 import type { IslandObstacle } from '@/sim/physics/rowingSim';
-import { Container, Graphics, type Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
+
+interface WaterBloom {
+  sprite: Sprite;
+  x: number;
+  z: number;
+  age: number;
+  maxAge: number;
+  startScale: number;
+  endScale: number;
+  maxAlpha: number;
+}
 
 /**
  * Quiet, editorial fluid VFX engine orchestrating the modular render/vfx systems:
@@ -68,6 +79,7 @@ export class PondVfx {
   private readonly lanternGlow: LanternGlowSystem;
   private readonly weather: WeatherSystem;
   private readonly spotlight: ScenarioSpotlightSystem;
+  private readonly blooms: WaterBloom[] = [];
   private currentSilentGlideAlpha = 0;
   private pendingBellMotes: { x: number; z: number } | null = null;
 
@@ -260,11 +272,31 @@ export class PondVfx {
     this.lanternGlow.spawnConvergenceWave(wx, wz);
   }
 
-  /** Emits celebratory golden ripples and slow drifting petals for rituals & blooms. */
+  /** Emits a soft radial golden watercolor wash, rising pollen motes, and curved petals (no giant rings). */
   public spawnGoldenPetals(wx: number, wz: number): void {
-    this.eddies.spawnGoldenPetals(wx, wz, (x, z, maxR, maxAge, width, alpha, colorOverride) => {
-      this.ripples.spawnRipple(x, z, maxR, maxAge, width, alpha, colorOverride);
+    this.eddies.spawnGoldenPetals(wx, wz);
+    const sprite = new Sprite(this.glowTex);
+    sprite.anchor.set(0.5);
+    sprite.blendMode = 'screen';
+    sprite.tint = 0xf4cf84;
+    sprite.alpha = 0;
+    const iso = worldToIso(wx, wz);
+    sprite.position.set(iso.x, iso.y);
+    this.underMistLayer.addChild(sprite);
+    this.blooms.push({
+      sprite,
+      x: wx,
+      z: wz,
+      age: 0,
+      maxAge: 2.35,
+      startScale: 0.75,
+      endScale: 3.15,
+      maxAlpha: 0.34,
     });
+    while (this.blooms.length > 6) {
+      const oldest = this.blooms.shift();
+      oldest?.sprite.destroy();
+    }
   }
 
   /** Emits fine cream cavitation bubbles behind the Quiet Launch brass prop (zero exhaust smoke). */
@@ -288,6 +320,10 @@ export class PondVfx {
     this.weather.shiftOrigin(shiftX, shiftZ);
     this.fireflies.shiftOrigin(shiftX, shiftZ);
     this.daytimePetals.shiftOrigin(shiftX, shiftZ);
+    for (const b of this.blooms) {
+      b.x += shiftX;
+      b.z += shiftZ;
+    }
     if (this.pendingBellMotes) {
       this.pendingBellMotes.x += shiftX;
       this.pendingBellMotes.z += shiftZ;
@@ -350,6 +386,24 @@ export class PondVfx {
 
     // 3. Concentric water ripples & soft single-stroke rings
     this.ripples.updateRipplesAndRings(dt, ug, rippleHex);
+
+    // 3.2 Soft radial watercolor blooms (ritual / Pond Art rewards, replacing giant gold rings)
+    for (let i = this.blooms.length - 1; i >= 0; i--) {
+      const b = this.blooms[i];
+      b.age += dt;
+      if (b.age >= b.maxAge) {
+        b.sprite.destroy();
+        this.blooms.splice(i, 1);
+        continue;
+      }
+      const p = b.age / b.maxAge;
+      const eased = 1 - (1 - p) * (1 - p);
+      const scale = b.startScale + (b.endScale - b.startScale) * eased;
+      const iso = worldToIso(b.x, b.z);
+      b.sprite.position.set(iso.x, iso.y);
+      b.sprite.scale.set(scale, scale * ISO_SQUASH);
+      b.sprite.alpha = Math.sin(p * Math.PI) * (1 - p * 0.25) * b.maxAlpha;
+    }
 
     // 4. Oar-entry spiral eddies & Quiet Launch stern prop bubbles
     this.eddies.updateUnder(dt, ug, wakeStrokeHex, wakeHex);
