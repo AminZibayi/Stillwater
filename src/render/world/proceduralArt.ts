@@ -82,13 +82,12 @@ export function drawArticulatedFish(
   const nx = -sa;
   const ny = ca;
 
-  // 6 spine nodes from snout (0) to tail peduncle (5) with progressive S-curve undulation
-  const totalLen = size * 2.1;
-  // Koi carry a rounder, fuller profile; pond fish keep the slimmer teardrop
+  // 7 spine nodes from rounded snout (0) to tail peduncle (6) with fluid S-curve undulation
+  const totalLen = size * 2.05;
   const widths = style.isKoi
-    ? [0.14, 0.4, 0.42, 0.32, 0.18, 0.08]
-    : [0.06, 0.34, 0.37, 0.25, 0.12, 0.05];
-  const waveAmp = style.isKoi ? size * 0.24 : size * 0.2;
+    ? [0.16, 0.36, 0.43, 0.37, 0.25, 0.14, 0.06]
+    : [0.09, 0.31, 0.36, 0.28, 0.17, 0.09, 0.04];
+  const waveAmp = style.isKoi ? size * 0.22 : size * 0.18;
   const spineX: number[] = [];
   const spineY: number[] = [];
   const leftX: number[] = [];
@@ -96,11 +95,10 @@ export function drawArticulatedFish(
   const rightX: number[] = [];
   const rightY: number[] = [];
 
-  for (let i = 0; i < 6; i++) {
-    const s = i / 5;
-    const along = size * 0.92 - s * totalLen;
-    // Snout stays poised; mid-body and peduncle carry the traveling S-wave
-    const lat = Math.sin(phase - s * 3.1) * (s * s) * waveAmp;
+  for (let i = 0; i < 7; i++) {
+    const s = i / 6;
+    const along = size * 0.9 - s * totalLen;
+    const lat = Math.sin(phase - s * 3.0) * (s * s) * waveAmp;
     const px = cx + ca * along + nx * lat;
     const py = cy + sa * along + ny * lat;
     spineX.push(px);
@@ -112,146 +110,240 @@ export function drawArticulatedFish(
     rightY.push(py - ny * halfW);
   }
 
-  // Soft underwater cast shadow offset below the swimming fish
-  const shOffX = 2.6;
-  const shOffY = 4.2;
-  g.moveTo(spineX[0] + shOffX, spineY[0] + shOffY);
-  for (let i = 1; i < 6; i++) {
-    g.lineTo(leftX[i] + shOffX, leftY[i] + shOffY);
-  }
-  for (let i = 5; i >= 1; i--) {
-    g.lineTo(rightX[i] + shOffX, rightY[i] + shOffY);
-  }
-  g.closePath().fill({ color: 0x060b10, alpha: style.bodyAlpha * 0.22 });
+  // Helper to trace a smooth rounded organic fish contour using midpoint quadratic splines
+  const traceBody = (ox = 0, oy = 0): void => {
+    const pts: [number, number][] = [];
+    // Blunt rounded snout tip + subtle cheeks
+    const snoutTipX = spineX[0] + ca * size * (style.isKoi ? 0.16 : 0.1) + ox;
+    const snoutTipY = spineY[0] + sa * size * (style.isKoi ? 0.16 : 0.1) + oy;
+    pts.push([snoutTipX, snoutTipY]);
+    for (let i = 0; i < 7; i++) pts.push([leftX[i] + ox, leftY[i] + oy]);
+    pts.push([spineX[6] + ox, spineY[6] + oy]);
+    for (let i = 6; i >= 0; i--) pts.push([rightX[i] + ox, rightY[i] + oy]);
 
-  // Silk-lagged flowing veil tail extending from peduncle (node 5)
-  const tailLag = Math.sin(phase - 3.9) * waveAmp * 1.35;
-  const tailLen = size * (style.isKoi ? 0.8 : 0.64);
-  const tailSpread = size * (style.isKoi ? 0.36 : 0.3);
-  const tBaseX = spineX[5];
-  const tBaseY = spineY[5];
+    const n = pts.length;
+    const startX = (pts[n - 1][0] + pts[0][0]) * 0.5;
+    const startY = (pts[n - 1][1] + pts[0][1]) * 0.5;
+    g.moveTo(startX, startY);
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      const q = pts[(i + 1) % n];
+      g.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5);
+    }
+    g.closePath();
+  };
+
+  // 1. Soft underwater cast shadow offset below the swimming fish
+  traceBody(2.4, 4.2);
+  g.fill({ color: 0x060b10, alpha: style.bodyAlpha * 0.22 });
+
+  // 2. Sweeping translucent silk pectoral & pelvic fins (drawn beneath the body for clean layering)
+  const pecWave = Math.sin(phase - 0.7) * 0.14;
+  const drawSideFin = (
+    nodeIdx: number,
+    side: 1 | -1,
+    len: number,
+    wid: number,
+    alphaMul: number,
+  ): void => {
+    const bx = side === 1 ? leftX[nodeIdx] : rightX[nodeIdx];
+    const by = side === 1 ? leftY[nodeIdx] : rightY[nodeIdx];
+    const sweep = 0.65 + pecWave * side;
+    const tipX = bx - ca * len * 0.72 + nx * side * len * (0.78 + sweep * 0.2);
+    const tipY = by - sa * len * 0.72 + ny * side * len * (0.78 + sweep * 0.2);
+    const leadX = bx + ca * wid * 0.35 + nx * side * len * 0.52;
+    const leadY = by + sa * wid * 0.35 + ny * side * len * 0.52;
+    const trailX = bx - ca * len * 0.95 + nx * side * len * 0.22;
+    const trailY = by - sa * len * 0.95 + ny * side * len * 0.22;
+    g.moveTo(bx, by)
+      .quadraticCurveTo(leadX, leadY, tipX, tipY)
+      .quadraticCurveTo(trailX, trailY, bx - ca * wid * 0.55, by - sa * wid * 0.55)
+      .closePath()
+      .fill({ color: style.finColor, alpha: style.finAlpha * alphaMul })
+      .stroke({ width: 0.75, color: style.outlineColor, alpha: style.outlineAlpha * 0.55 });
+  };
+  if (style.isKoi) {
+    drawSideFin(1, 1, size * 0.56, size * 0.28, 0.78);
+    drawSideFin(1, -1, size * 0.56, size * 0.28, 0.78);
+    drawSideFin(4, 1, size * 0.3, size * 0.16, 0.58);
+    drawSideFin(4, -1, size * 0.3, size * 0.16, 0.58);
+  } else {
+    drawSideFin(1, 1, size * 0.34, size * 0.18, 0.62);
+    drawSideFin(1, -1, size * 0.34, size * 0.18, 0.62);
+  }
+
+  // 3. Flowing silk-lagged veil tail extending gracefully from peduncle (node 6)
+  const tailLag = Math.sin(phase - 3.8) * waveAmp * 1.45;
+  const tailLen = size * (style.isKoi ? 0.88 : 0.68);
+  const tailSpread = size * (style.isKoi ? 0.44 : 0.32);
+  const tBaseX = spineX[6];
+  const tBaseY = spineY[6];
   const tMidX = tBaseX - ca * tailLen * 0.52 + nx * tailLag * 0.55;
   const tMidY = tBaseY - sa * tailLen * 0.52 + ny * tailLag * 0.55;
-  const tForkX = tBaseX - ca * tailLen * 0.62 + nx * tailLag * 0.75;
-  const tForkY = tBaseY - sa * tailLen * 0.62 + ny * tailLag * 0.75;
-  let tTipX: number;
-  let tTipY: number;
+  const tForkX = tBaseX - ca * tailLen * 0.68 + nx * tailLag * 0.78;
+  const tForkY = tBaseY - sa * tailLen * 0.68 + ny * tailLag * 0.78;
+  const tLeftX = tBaseX - ca * tailLen + nx * (tailLag + tailSpread);
+  const tLeftY = tBaseY - sa * tailLen + ny * (tailLag + tailSpread);
+  const tRightX = tBaseX - ca * tailLen + nx * (tailLag - tailSpread);
+  const tRightY = tBaseY - sa * tailLen + ny * (tailLag - tailSpread);
+
+  g.moveTo(tBaseX, tBaseY)
+    .quadraticCurveTo(
+      tMidX + nx * tailSpread * 0.65,
+      tMidY + ny * tailSpread * 0.65,
+      tLeftX,
+      tLeftY,
+    )
+    .quadraticCurveTo(tForkX, tForkY, tRightX, tRightY)
+    .quadraticCurveTo(
+      tMidX - nx * tailSpread * 0.65,
+      tMidY - ny * tailSpread * 0.65,
+      tBaseX,
+      tBaseY,
+    )
+    .closePath()
+    .fill({ color: style.finColor, alpha: style.finAlpha * (style.isKoi ? 0.78 : 0.85) })
+    .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.58 });
+
+  // Delicate silk fin-ray veins inside the veil tail
   if (style.isKoi) {
-    // Koi: single soft rounded silk-veil lobe (no sharp fork)
-    tTipX = tBaseX - ca * tailLen * 0.92 + nx * tailLag * 0.9;
-    tTipY = tBaseY - sa * tailLen * 0.92 + ny * tailLag * 0.9;
-    g.moveTo(tBaseX, tBaseY)
-      .quadraticCurveTo(tMidX + nx * tailSpread * 0.8, tMidY + ny * tailSpread * 0.8, tTipX, tTipY)
-      .quadraticCurveTo(
-        tMidX - nx * tailSpread * 0.8,
-        tMidY - ny * tailSpread * 0.8,
-        tBaseX,
-        tBaseY,
-      )
-      .closePath()
-      .fill({ color: style.finColor, alpha: style.finAlpha * 0.85 })
-      .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.55 });
-  } else {
-    // Pond fish: forked veil tail with crisp notches
-    const tLeftX = tBaseX - ca * tailLen + nx * (tailLag + tailSpread);
-    const tLeftY = tBaseY - sa * tailLen + ny * (tailLag + tailSpread);
-    const tRightX = tBaseX - ca * tailLen + nx * (tailLag - tailSpread);
-    const tRightY = tBaseY - sa * tailLen + ny * (tailLag - tailSpread);
-    tTipX = tForkX;
-    tTipY = tForkY;
-    g.moveTo(tBaseX, tBaseY)
-      .quadraticCurveTo(
-        tMidX + nx * tailSpread * 0.5,
-        tMidY + ny * tailSpread * 0.5,
-        tLeftX,
-        tLeftY,
-      )
-      .quadraticCurveTo(tForkX, tForkY, tRightX, tRightY)
-      .quadraticCurveTo(
-        tMidX - nx * tailSpread * 0.5,
-        tMidY - ny * tailSpread * 0.5,
-        tBaseX,
-        tBaseY,
-      )
-      .closePath()
-      .fill({ color: style.finColor, alpha: style.finAlpha })
-      .stroke({ width: 0.8, color: style.outlineColor, alpha: style.outlineAlpha * 0.7 });
+    for (const frac of [-0.55, 0, 0.55]) {
+      const rx = tBaseX - ca * tailLen * 0.78 + nx * (tailLag * 0.85 + tailSpread * frac);
+      const ry = tBaseY - sa * tailLen * 0.78 + ny * (tailLag * 0.85 + tailSpread * frac);
+      g.moveTo(tBaseX, tBaseY)
+        .quadraticCurveTo(
+          tMidX + nx * tailSpread * frac * 0.4,
+          tMidY + ny * tailSpread * frac * 0.4,
+          rx,
+          ry,
+        )
+        .stroke({ width: 0.65, color: 0xfff8e2, alpha: style.finAlpha * 0.52, cap: 'round' });
+    }
   }
 
-  // Sculpted smooth fish body contour tracing left & right spine walls
-  g.moveTo(spineX[0], spineY[0])
-    .quadraticCurveTo(leftX[1], leftY[1], leftX[2], leftY[2])
-    .quadraticCurveTo(leftX[3], leftY[3], leftX[4], leftY[4])
-    .lineTo(spineX[5], spineY[5])
-    .lineTo(rightX[4], rightY[4])
-    .quadraticCurveTo(rightX[3], rightY[3], rightX[2], rightY[2])
-    .quadraticCurveTo(rightX[1], rightY[1], spineX[0], spineY[0])
-    .closePath()
-    .fill({ color: style.bodyColor, alpha: style.bodyAlpha })
-    .stroke({
-      width: style.isKoi ? 1.15 : 0.9,
-      color: style.outlineColor,
-      alpha: style.outlineAlpha,
-    });
+  // 4. Sculpted smooth organic fish body
+  traceBody(0, 0);
+  g.fill({ color: style.bodyColor, alpha: style.bodyAlpha }).stroke({
+    width: style.isKoi ? 1.15 : 0.9,
+    color: style.outlineColor,
+    alpha: style.outlineAlpha,
+  });
 
   if (style.isKoi) {
-    // Luminous cream belly shimmer + vermilion Kohaku saddle patches along the spine
+    // Soft luminous cream-gold shoulder sheen
     if (style.bellyColor !== undefined) {
-      g.moveTo(spineX[0] - ca * size * 0.12, spineY[0] - sa * size * 0.12)
+      g.moveTo(spineX[0], spineY[0])
         .quadraticCurveTo(
-          (spineX[1] + leftX[1]) * 0.5,
-          (spineY[1] + leftY[1]) * 0.5,
+          (spineX[1] + leftX[1]) * 0.55,
+          (spineY[1] + leftY[1]) * 0.55,
           spineX[3],
           spineY[3],
         )
         .quadraticCurveTo(
-          (spineX[1] + rightX[1]) * 0.5,
-          (spineY[1] + rightY[1]) * 0.5,
-          spineX[0] - ca * size * 0.12,
-          spineY[0] - sa * size * 0.12,
+          (spineX[2] + rightX[2]) * 0.55,
+          (spineY[2] + rightY[2]) * 0.55,
+          spineX[0],
+          spineY[0],
         )
         .closePath()
-        .fill({ color: style.bellyColor, alpha: style.bodyAlpha * 0.55 });
+        .fill({ color: style.bellyColor, alpha: style.bodyAlpha * 0.52 });
     }
 
-    // Two organic vermilion-red Nishikigoi markings
-    g.circle(spineX[1] - ca * size * 0.08, spineY[1] - sa * size * 0.08, size * 0.24).fill({
-      color: 0xd95638,
-      alpha: style.bodyAlpha * 0.85,
-    });
-    g.circle(spineX[3], spineY[3], size * 0.16).fill({
-      color: 0xd95638,
-      alpha: style.bodyAlpha * 0.78,
-    });
+    // Organic asymmetrical vermilion Kohaku brushstroke saddle patches (never circular dots!)
+    const drawSaddle = (
+      i0: number,
+      i1: number,
+      wMul: number,
+      skew: number,
+      alpha: number,
+    ): void => {
+      const w0 = size * widths[i0] * wMul;
+      const w1 = size * widths[i1] * wMul;
+      const midX = (spineX[i0] + spineX[i1]) * 0.5 + nx * skew;
+      const midY = (spineY[i0] + spineY[i1]) * 0.5 + ny * skew;
+      g.moveTo(spineX[i0] + nx * (w0 * 0.7 + skew), spineY[i0] + ny * (w0 * 0.7 + skew))
+        .quadraticCurveTo(
+          midX + nx * w0,
+          midY + ny * w0,
+          spineX[i1] + nx * w1 * 0.6,
+          spineY[i1] + ny * w1 * 0.6,
+        )
+        .quadraticCurveTo(
+          spineX[i1] - ca * size * 0.08,
+          spineY[i1] - sa * size * 0.08,
+          spineX[i1] - nx * w1 * 0.7,
+          spineY[i1] - ny * w1 * 0.7,
+        )
+        .quadraticCurveTo(
+          midX - nx * w0 * 0.85,
+          midY - ny * w0 * 0.85,
+          spineX[i0] - nx * w0 * 0.5,
+          spineY[i0] - ny * w0 * 0.5,
+        )
+        .closePath()
+        .fill({ color: 0xd95638, alpha: style.bodyAlpha * alpha });
+    };
+    drawSaddle(0, 2, 0.78, size * 0.04, 0.84);
+    drawSaddle(3, 5, 0.72, -size * 0.04, 0.76);
 
-    // Translucent undulating dorsal fin ridge along spine nodes 1 -> 4
-    g.moveTo(spineX[1], spineY[1])
+    // Delicate translucent undulating dorsal fin ribbon along spine nodes 2 -> 5
+    const dorsalWave = Math.sin(phase - 1.6) * 2.0;
+    g.moveTo(spineX[2], spineY[2])
       .quadraticCurveTo(
-        spineX[2] + nx * Math.sin(phase - 1.5) * 1.4,
-        spineY[2] + ny * Math.sin(phase - 1.5) * 1.4,
-        spineX[4],
-        spineY[4],
+        spineX[3] + nx * dorsalWave,
+        spineY[3] + ny * dorsalWave,
+        spineX[5],
+        spineY[5],
       )
-      .stroke({ width: 1.45, color: 0xfbf1d8, alpha: style.bodyAlpha * 0.72, cap: 'round' });
+      .stroke({ width: 1.5, color: 0xfff5db, alpha: style.bodyAlpha * 0.68, cap: 'round' });
+
+    // Subtle dark eyes & delicate whisker barbels at the rounded snout
+    const eyeOff = size * 0.18;
+    const eyeF = size * 0.06;
+    g.circle(spineX[0] - ca * eyeF + nx * eyeOff, spineY[0] - sa * eyeF + ny * eyeOff, 1.05).fill({
+      color: INK,
+      alpha: style.bodyAlpha * 0.82,
+    });
+    g.circle(spineX[0] - ca * eyeF - nx * eyeOff, spineY[0] - sa * eyeF - ny * eyeOff, 1.05).fill({
+      color: INK,
+      alpha: style.bodyAlpha * 0.82,
+    });
+    for (const side of [1, -1] as const) {
+      const bx = spineX[0] + ca * size * 0.1 + nx * side * size * 0.12;
+      const by = spineY[0] + sa * size * 0.1 + ny * side * size * 0.12;
+      g.moveTo(bx, by)
+        .quadraticCurveTo(
+          bx + ca * size * 0.08 + nx * side * size * 0.16,
+          by + sa * size * 0.08 + ny * side * size * 0.16,
+          bx - ca * size * 0.04 + nx * side * size * 0.24,
+          by - sa * size * 0.04 + ny * side * size * 0.24,
+        )
+        .stroke({
+          width: 0.7,
+          color: style.outlineColor,
+          alpha: style.outlineAlpha * 0.55,
+          cap: 'round',
+        });
+    }
   } else {
     // Subtle dorsal spine line on regular pond fish
     g.moveTo(spineX[1], spineY[1])
-      .quadraticCurveTo(spineX[2], spineY[2], spineX[4], spineY[4])
+      .quadraticCurveTo(spineX[2], spineY[2], spineX[5], spineY[5])
       .stroke({
-        width: 0.9,
+        width: 0.85,
         color: style.outlineColor,
-        alpha: style.outlineAlpha * 0.45,
+        alpha: style.outlineAlpha * 0.42,
         cap: 'round',
       });
   }
 
-  // Delicate trailing wake shimmer behind the tail tip
-  g.moveTo(tTipX - ca * 2.5, tTipY - sa * 2.5)
+  // 5. Delicate trailing wake shimmer behind the tail fork
+  g.moveTo(tForkX - ca * 2.5, tForkY - sa * 2.5)
     .quadraticCurveTo(
-      tTipX - ca * 7.5 + nx * tailLag * 0.3,
-      tTipY - sa * 7.5 + ny * tailLag * 0.3,
-      tTipX - ca * 13,
-      tTipY - sa * 13,
+      tForkX - ca * 7.5 + nx * tailLag * 0.3,
+      tForkY - sa * 7.5 + ny * tailLag * 0.3,
+      tForkX - ca * 13.5,
+      tForkY - sa * 13.5,
     )
     .stroke({ width: 0.85, color: style.rippleColor, alpha: style.bodyAlpha * 0.3, cap: 'round' });
 }
@@ -876,125 +968,167 @@ export function drawProceduralWeatherVane(
 ): void {
   g.clear();
 
-  // Weather-driven heading & ribbon aerodynamics
+  // Weather-driven heading & silk-streamer aerodynamics
   let vaneAngle = Math.sin(nowSec * 0.45 + seedX * 0.01) * 0.28;
-  let ribbonLen = 13;
-  let ribbonDroop = 10.5;
+  let ribbonLen = 15.5;
+  let ribbonDroop = 9.5;
   let flutterFreq = 1.6;
   let flutterAmp = 1.1;
-  let ribbonColor = 0xc96b54;
+  let ribbonColor = 0xc8644e;
+  let ribbonHi = 0xe89b7e;
 
   if (weather === 'breeze') {
     vaneAngle =
       -0.22 + Math.sin(nowSec * 2.8 + seedX * 0.01) * 0.34 + Math.sin(nowSec * 6.4) * 0.08;
-    ribbonLen = 17.5;
-    ribbonDroop = 1.4;
+    ribbonLen = 20.5;
+    ribbonDroop = 1.6;
     flutterFreq = 7.4;
     flutterAmp = 2.6;
-    ribbonColor = 0xd96e52;
+    ribbonColor = 0xd6684c;
+    ribbonHi = 0xf2ad8c;
   } else if (weather === 'mist') {
     vaneAngle = Math.sin(nowSec * 0.72 + seedX * 0.015) * 0.82;
-    ribbonLen = 14.5;
-    ribbonDroop = 7.8;
+    ribbonLen = 16.5;
+    ribbonDroop = 7.4;
     flutterFreq = 2.1;
     flutterAmp = 1.4;
-    ribbonColor = 0xc8cfc9;
+    ribbonColor = 0xc5ccc6;
+    ribbonHi = 0xe6ece7;
   } else if (weather === 'rain') {
     vaneAngle = nowSec * 1.75 + Math.sin(nowSec * 4.2 + seedX * 0.01) * 0.42;
-    ribbonLen = 15.5;
-    ribbonDroop = 4.2;
+    ribbonLen = 18.0;
+    ribbonDroop = 4.4;
     flutterFreq = 11.2;
-    flutterAmp = 2.9;
-    ribbonColor = 0xb54f40;
+    flutterAmp = 2.8;
+    ribbonColor = 0xb54e3f;
+    ribbonHi = 0xde8472;
   }
 
-  // Stone socket & slender oxidized-brass vertical post
-  g.ellipse(0, 1.4, 5.8, 2.7).fill(0x3a444d).stroke({ width: 1.05, color: INK });
-  g.moveTo(0, 0.5).lineTo(0, -30).stroke({ width: 2.6, color: INK, cap: 'round' });
-  g.moveTo(0, 0.5).lineTo(0, -30).stroke({ width: 1.45, color: 0x628076, cap: 'round' });
-  // Warm brass collars & cardinal crossbars
-  g.ellipse(0, -14, 2.2, 1.1).fill(0xb8934b).stroke({ width: 0.75, color: INK });
-  g.moveTo(-5.5, -21.2)
-    .lineTo(5.5, -21.2)
-    .moveTo(-3.4, -22.8)
-    .lineTo(3.4, -19.6)
-    .stroke({ width: 0.95, color: 0x7e948a, cap: 'round' });
+  // 1. Stepped chamfered hexagonal granite pedestal matching drawProceduralStoneShrine
+  g.ellipse(0, 2.4, 8.2, 3.6).fill({ color: 0x0c151b, alpha: 0.32 });
+  g.poly([-7.8, 1.2, -5.2, -1.4, 5.2, -1.4, 7.8, 1.2, 5.2, 3.4, -5.2, 3.4], true)
+    .fill(0x3b464f)
+    .stroke({ width: 1.15, color: INK, join: 'round' });
+  g.poly([-5.6, 0.2, -3.8, -1.6, 3.8, -1.6, 5.6, 0.2, 3.8, 1.8, -3.8, 1.8], true)
+    .fill(0x5a6873)
+    .stroke({ width: 0.95, color: INK, join: 'round' });
+  // Moss tuft on pedestal corner
+  g.ellipse(-4.6, 1.4, 2.2, 0.95).fill(0x4b634b);
+  g.ellipse(-4.8, 1.1, 1.3, 0.55).fill(0x67835f);
 
-  // Fluttering silk ribbon tied just below the arrow pivot
+  // 2. Patinated verdigris-bronze sculpted post with sunlit edge & decorative brass collars
+  g.roundRect(-1.8, -31.5, 3.6, 31.8, 0.8).fill(0x4e6c64).stroke({ width: 1.1, color: INK });
+  g.rect(-1.2, -31.0, 1.1, 30.8).fill({ color: 0x7ea094, alpha: 0.65 });
+  // Decorative cast-brass collar rings
+  g.roundRect(-2.8, -14.2, 5.6, 2.2, 0.9).fill(0xc49c50).stroke({ width: 0.85, color: INK });
+  g.roundRect(-2.4, -22.8, 4.8, 1.8, 0.8).fill(0xc49c50).stroke({ width: 0.8, color: INK });
+
+  // Delicate cardinal compass crossbars with tiny diamond finials
+  g.moveTo(-7.2, -21.8)
+    .lineTo(7.2, -21.8)
+    .moveTo(-4.4, -23.6)
+    .lineTo(4.4, -20.0)
+    .stroke({ width: 1.1, color: INK, cap: 'round' });
+  g.moveTo(-7.0, -21.8)
+    .lineTo(7.0, -21.8)
+    .moveTo(-4.2, -23.5)
+    .lineTo(4.2, -20.1)
+    .stroke({ width: 0.75, color: 0x9ab4a8, cap: 'round' });
+  g.circle(-7.2, -21.8, 1.1).fill(0xdab260).stroke({ width: 0.65, color: INK });
+  g.circle(7.2, -21.8, 1.1).fill(0xdab260).stroke({ width: 0.65, color: INK });
+
+  // 3. Tapered flowing silk wind-streamer polygon with swallowtail split tip (never a uniform sausage!)
   const ribDir = Math.cos(vaneAngle) >= 0 ? -1 : 1;
-  const rx0 = 0;
+  const rx0 = ribDir * 1.4;
   const ry0 = -22.2;
   const w1 = Math.sin(nowSec * flutterFreq + seedX * 0.02) * flutterAmp;
-  const w2 = Math.sin(nowSec * flutterFreq - 1.5 + seedX * 0.02) * flutterAmp * 1.35;
-  const rx1 = rx0 + ribDir * ribbonLen * 0.52;
-  const ry1 = ry0 + ribbonDroop * 0.45 + w1;
+  const w2 = Math.sin(nowSec * flutterFreq - 1.6 + seedX * 0.02) * flutterAmp * 1.35;
+  const rx1 = rx0 + ribDir * ribbonLen * 0.48;
+  const ry1 = ry0 + ribbonDroop * 0.42 + w1;
   const rx2 = rx0 + ribDir * ribbonLen;
   const ry2 = ry0 + ribbonDroop + w2;
-  g.moveTo(rx0, ry0)
-    .quadraticCurveTo(rx1, ry1, rx2, ry2)
-    .stroke({ width: 2.9, color: INK, cap: 'round' });
-  g.moveTo(rx0, ry0)
-    .quadraticCurveTo(rx1, ry1, rx2, ry2)
-    .stroke({ width: 1.85, color: ribbonColor, cap: 'round' });
-  g.moveTo(rx0, ry0 - 0.3)
-    .quadraticCurveTo(rx1, ry1 - 0.5, rx2, ry2 - 0.4)
-    .stroke({ width: 0.65, color: 0xf4dfba, alpha: 0.55, cap: 'round' });
+  const notchX = rx0 + ribDir * (ribbonLen - 3.2);
+  const notchY = ry2 - 0.1 + w2 * 0.15;
 
-  // Spinning directional brass arrow projected into 2.5D isometric horizontal plane
-  const pivotY = -26.5;
-  const ax = Math.cos(vaneAngle) * 11.5;
+  g.moveTo(rx0, ry0 - 1.3)
+    .quadraticCurveTo(rx1, ry1 - 1.8, rx2, ry2 - 1.3)
+    .lineTo(notchX, notchY)
+    .lineTo(rx2, ry2 + 1.5)
+    .quadraticCurveTo(rx1, ry1 + 1.2, rx0, ry0 + 1.1)
+    .closePath()
+    .fill(ribbonColor)
+    .stroke({ width: 0.95, color: INK, join: 'round' });
+  // Delicate sunlit silk upper fold sheen
+  g.moveTo(rx0, ry0 - 0.7)
+    .quadraticCurveTo(rx1, ry1 - 1.1, rx2 - ribDir * 2.0, ry2 - 0.8)
+    .stroke({ width: 0.75, color: ribbonHi, alpha: 0.72, cap: 'round' });
+
+  // 4. Spinning sculpted brass arrow projected into 2.5D isometric horizontal plane
+  const pivotY = -27.4;
+  const ax = Math.cos(vaneAngle) * 12.2;
   const ay = Math.sin(vaneAngle) * 3.8;
-  const tailX = -ax * 0.85;
-  const tailY = pivotY - ay * 0.85;
+  const tailX = -ax * 0.88;
+  const tailY = pivotY - ay * 0.88;
   const headX = ax;
   const headY = pivotY + ay;
 
-  // Tail vane fin (trapezoid fletching)
+  // Sculpted swallowtail fletching vane with sunlit top half
   g.poly(
     [
       tailX,
-      tailY - 3.2,
-      tailX + ax * 0.38,
-      tailY + ay * 0.38 - 1.5,
-      tailX + ax * 0.38,
-      tailY + ay * 0.38 + 1.6,
+      tailY - 3.4,
+      tailX + ax * 0.44,
+      tailY + ay * 0.44 - 1.4,
+      tailX + ax * 0.44,
+      tailY + ay * 0.44 + 1.5,
       tailX,
-      tailY + 3.0,
+      tailY + 3.2,
+      tailX + ax * 0.14,
+      tailY + ay * 0.14,
     ],
     true,
   )
     .fill(0xc49a4c)
-    .stroke({ width: 0.9, color: INK, join: 'round' });
+    .stroke({ width: 0.95, color: INK, join: 'round' });
+  g.moveTo(tailX + ax * 0.08, tailY - 1.8)
+    .lineTo(tailX + ax * 0.4, tailY + ay * 0.4 - 0.7)
+    .stroke({ width: 0.75, color: 0xf4d88c, alpha: 0.75, cap: 'round' });
 
-  // Arrow shaft
+  // Brass arrow shaft
   g.moveTo(tailX, tailY).lineTo(headX, headY).stroke({ width: 2.3, color: INK, cap: 'round' });
-  g.moveTo(tailX, tailY)
-    .lineTo(headX, headY)
-    .stroke({ width: 1.35, color: 0xe3b962, cap: 'round' });
+  g.moveTo(tailX, tailY).lineTo(headX, headY).stroke({ width: 1.3, color: 0xe3b962, cap: 'round' });
 
-  // Directional brass arrowhead
+  // Beveled directional brass arrowhead
   const tipSign = ax >= 0 ? 1 : -1;
   const nx = -ay * 0.22;
   const ny = ax * 0.22;
   const lenNorm = Math.hypot(nx, ny) || 1;
-  const px = (nx / lenNorm) * 2.4;
-  const py = (ny / lenNorm) * 2.4;
+  const px = (nx / lenNorm) * 2.6;
+  const py = (ny / lenNorm) * 2.6;
   g.poly(
     [
-      headX + tipSign * 4.2,
+      headX + tipSign * 4.6,
       headY + ay * 0.25,
-      headX - tipSign * 1.2 + px,
+      headX - tipSign * 1.4 + px,
       headY - ay * 0.1 + py,
-      headX - tipSign * 1.2 - px,
+      headX - tipSign * 0.2,
+      headY,
+      headX - tipSign * 1.4 - px,
       headY - ay * 0.1 - py,
     ],
     true,
   )
-    .fill(0xf0cb76)
+    .fill(0xf2cf7a)
     .stroke({ width: 0.95, color: INK, join: 'round' });
 
-  // Top brass finial sphere
-  g.circle(0, -30.5, 2.0).fill(0xe4b862).stroke({ width: 0.95, color: INK });
+  // Sculpted lotus-bud brass finial atop the post
+  g.moveTo(0, -34.8)
+    .quadraticCurveTo(2.4, -32.6, 1.8, -31.2)
+    .lineTo(-1.8, -31.2)
+    .quadraticCurveTo(-2.4, -32.6, 0, -34.8)
+    .closePath()
+    .fill(0xebc46c)
+    .stroke({ width: 0.95, color: INK, join: 'round' });
 }
 
 /**

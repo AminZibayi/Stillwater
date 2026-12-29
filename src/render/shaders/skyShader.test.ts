@@ -1,11 +1,7 @@
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import { HORIZON_CREST, sampleHorizonY } from '@/render/shaders/horizonCurve';
-import {
-  SkyCanopyFilter,
-  type SkyMoodState,
-  resolveSkyState,
-  stepSkyMoodState,
-} from '@/render/shaders/skyShader';
+import { type SkyMoodState, resolveSkyState, stepSkyMoodState } from '@/render/shaders/skyMood';
+import { SkyCanopyFilter } from '@/render/shaders/skyShader';
 import skySrc from '@/render/shaders/skyShader.ts?raw';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 

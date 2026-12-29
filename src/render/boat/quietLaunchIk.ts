@@ -21,8 +21,8 @@ interface PickupKinematics {
  *  - 0.38..0.56: soft grasp & vertical lift with the bottle
  *  - 0.56..1.00: cradle softly toward the rower's lap/chest and settle back
  */
-export function getPickupKinematics(pose: PickupPoseState): PickupKinematics {
-  if (!pose.active) {
+export function getPickupKinematics(pose: PickupPoseState, suppressed = false): PickupKinematics {
+  if (suppressed || !pose.active) {
     return {
       reachWeight: 0,
       handTarget: { x: 10, y: 0, z: 10 },
@@ -112,7 +112,7 @@ interface QuietLaunchArmRig {
  * IK bounds tests. Handles tiller steering, pickup/release sweeps and the held lantern.
  */
 export function computeQuietLaunchArmRig(input: QuietLaunchArmInput): QuietLaunchArmRig {
-  const pickupKin = getPickupKinematics(input.pickup);
+  const pickupKin = getPickupKinematics(input.pickup, input.holdingLantern);
   const roll = input.roll + pickupKin.rollBias;
   const hip = { x: -4, y: 0, z: 4.5 };
   const pHip = projBoat3D(hip, roll);

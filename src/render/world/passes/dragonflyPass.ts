@@ -7,6 +7,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { WorldPassContext } from './passContext';
 
 const INK = 0x10161b;
+const SHADOW = 0x060b10;
 
 export interface AmbientBird {
   x: number;
@@ -131,7 +132,7 @@ export function updateDragonfliesAndBirds(
 
       if (Math.abs(df.x - boatX) > cullX || Math.abs(df.z - boatZ) > cullZ) continue;
 
-      // Reference-matched delicate dragonfly: segmented light-blue body + 4 sleek swept wings
+      // Delicate water-ink dragonfly: low-altitude water shadow, 4 glinting wings & compound eyes
       const iso = worldToIso(df.x, df.z);
       const cx = iso.x;
       const cy = iso.y - df.h;
@@ -140,6 +141,15 @@ export function updateDragonfliesAndBirds(
       const sa = Math.sin(a);
       const flap = resting ? 0 : Math.sin(df.wingPhase) * 0.22;
 
+      // Soft surface shadow directly below low-flying dragonflies
+      if (df.h < 38 && df.state !== 'perched') {
+        const sScale = clamp(1 - df.h / 46, 0.2, 1);
+        g.ellipse(iso.x, iso.y + 1.5, 4.4 * sScale, 1.8 * sScale).fill({
+          color: SHADOW,
+          alpha: 0.2 * sScale,
+        });
+      }
+
       // Draw two pairs of slender translucent teardrop wings swept back together
       const drawWing = (
         side: number,
@@ -147,6 +157,7 @@ export function updateDragonfliesAndBirds(
         len: number,
         wid: number,
         attach: number,
+        glint: boolean,
       ): void => {
         const wa = a + Math.PI + side * (spread + flap);
         const wca = Math.cos(wa);
@@ -163,28 +174,36 @@ export function updateDragonfliesAndBirds(
           pts.push(wx + lx * wca - ly * wsa, wy + lx * wsa + ly * wca);
         }
         g.poly(pts, true)
-          .fill({ color: dfHex, alpha: 0.14 })
+          .fill({ color: dfHex, alpha: 0.16 })
           .stroke({ width: 0.95, color: dfHex, alpha: 0.85 });
+        if (glint) {
+          g.moveTo(ox + wca * 1.4, oy + wsa * 1.4)
+            .lineTo(ox + wca * (len * 1.65), oy + wsa * (len * 1.65))
+            .stroke({ width: 0.55, color: 0xffffff, alpha: 0.38, cap: 'round' });
+        }
       };
 
       // Fore-wings (longer, sleekly angled back) & hind-wings (slightly shorter & tucked)
-      drawWing(-1, resting ? 0.36 : 0.56, 5.4, 1.35, 1.8);
-      drawWing(1, resting ? 0.36 : 0.56, 5.4, 1.35, 1.8);
-      drawWing(-1, resting ? 0.18 : 0.32, 4.1, 1.05, 0.2);
-      drawWing(1, resting ? 0.18 : 0.32, 4.1, 1.05, 0.2);
+      drawWing(-1, resting ? 0.36 : 0.56, 5.4, 1.35, 1.8, true);
+      drawWing(1, resting ? 0.36 : 0.56, 5.4, 1.35, 1.8, true);
+      drawWing(-1, resting ? 0.18 : 0.32, 4.1, 1.05, 0.2, false);
+      drawWing(1, resting ? 0.18 : 0.32, 4.1, 1.05, 0.2, false);
 
       // Dark hairline body contour for clean storybook readability against pink lotuses
       g.moveTo(cx - ca * 5.8, cy - sa * 5.8)
         .lineTo(cx + ca * 4.8, cy + sa * 4.8)
-        .stroke({ width: 2.7, color: INK, alpha: 0.65, cap: 'round' });
+        .stroke({ width: 2.7, color: INK, alpha: 0.68, cap: 'round' });
 
-      // Thin light-blue abdomen & thorax
+      // Thin light-blue abdomen & fuller thorax at wing attachment
       g.moveTo(cx - ca * 5.8, cy - sa * 5.8)
         .lineTo(cx + ca * 4.8, cy + sa * 4.8)
         .stroke({ width: 1.55, color: dfHex, cap: 'round' });
+      g.ellipse(cx + ca * 1.9, cy + sa * 1.9, 1.5, 1.15)
+        .fill(dfHex)
+        .stroke({ width: 0.7, color: INK, alpha: 0.72 });
 
       // Delicate abdomen segment ticks
-      for (const seg of [-3.8, -1.8, 0.2]) {
+      for (const seg of [-3.8, -1.8, 0.0]) {
         const sx = cx + ca * seg;
         const sy = cy + sa * seg;
         g.moveTo(sx - sa * 0.9, sy + ca * 0.9)
@@ -192,10 +211,12 @@ export function updateDragonfliesAndBirds(
           .stroke({ width: 0.65, color: INK, alpha: 0.55 });
       }
 
-      // Tiny rounded head tip
-      g.circle(cx + ca * 5.1, cy + sa * 5.1, 1.35)
-        .fill(dfHex)
-        .stroke({ width: 0.75, color: INK, alpha: 0.75 });
+      // Rounded head with subtle paired compound eyes
+      const hx = cx + ca * 5.1;
+      const hy = cy + sa * 5.1;
+      g.circle(hx, hy, 1.35).fill(dfHex).stroke({ width: 0.75, color: INK, alpha: 0.78 });
+      g.circle(hx - sa * 0.85, hy + ca * 0.85, 0.5).fill({ color: INK, alpha: 0.82 });
+      g.circle(hx + sa * 0.85, hy - ca * 0.85, 0.5).fill({ color: INK, alpha: 0.82 });
     }
   }
 

@@ -9,7 +9,7 @@ export interface SpotlightRenderInput {
   phaseElapsed: number;
 }
 
-export interface SpotlightPhaseDurations {
+interface SpotlightPhaseDurations {
   primingDurationSec?: number;
   resolvingDurationSec?: number;
 }
@@ -28,7 +28,7 @@ type MotePattern =
   | 'marsh_wisp';
 type StreakPattern = 'none' | 'wind_ribbon' | 'breeze_horizontal' | 'current_silver';
 
-export interface ScenarioVisualProfile {
+interface ScenarioVisualProfile {
   readonly id: ScenarioId;
   readonly primaryColor: number;
   readonly secondaryColor: number;
@@ -560,7 +560,7 @@ interface StarGlint {
   color: number;
 }
 
-export interface SpotlightUpdateArgs {
+interface SpotlightUpdateArgs {
   dt: number;
   nowSec: number;
   boatX: number;

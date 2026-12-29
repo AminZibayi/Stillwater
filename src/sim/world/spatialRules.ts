@@ -1,5 +1,6 @@
 import {
   type BiomeId,
+  getBiomeAt,
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
   getChunkSignaturePropWorldPos,
@@ -23,22 +24,9 @@ export type SpatialEntityClass =
   | 'subsurface'
   | 'airborne';
 
-export type SpatialRelation =
-  | 'mount'
-  | 'forbid'
-  | 'underpass'
-  | 'overlap'
-  | 'separate_zsort'
-  | 'overpass';
+type SpatialRelation = 'mount' | 'forbid' | 'underpass' | 'overlap' | 'separate_zsort' | 'overpass';
 
-export type RenderTier =
-  | 'water'
-  | 'subsurface'
-  | 'water_surface'
-  | 'terrain'
-  | 'entity'
-  | 'light'
-  | 'air';
+type RenderTier = 'water' | 'subsurface' | 'water_surface' | 'terrain' | 'entity' | 'light' | 'air';
 
 export const ENTITY_RENDER_TIER: Record<SpatialEntityClass, RenderTier> = {
   terrain: 'terrain',
@@ -233,7 +221,7 @@ export const SPATIAL_INTERACTION_MATRIX: Record<
   },
 };
 
-export interface IslandExtents {
+interface IslandExtents {
   rx: number;
   rz: number;
   maxVisualR: number;
@@ -265,9 +253,9 @@ export function computeIslandExtents(biomeId: BiomeId, r: number): IslandExtents
   };
 }
 
-export type ShrineIslandRelation = 'mounted' | 'rim_conflict' | 'clear';
+type ShrineIslandRelation = 'mounted' | 'rim_conflict' | 'clear';
 
-export interface IslandFootprintLike {
+interface IslandFootprintLike {
   x: number;
   z: number;
   r: number;
@@ -344,12 +332,7 @@ export interface SpatialFootprint {
 }
 
 /** Tests whether an elliptical footprint overlaps a point + radial margin. */
-export function overlapsFootprint(
-  x: number,
-  z: number,
-  radius: number,
-  fp: SpatialFootprint,
-): boolean {
+function overlapsFootprint(x: number, z: number, radius: number, fp: SpatialFootprint): boolean {
   const erx = fp.rx + radius;
   const erz = fp.rz + radius;
   if (erx <= 0 || erz <= 0) return false;
@@ -394,7 +377,30 @@ export function computeNeighborLandmarkFootprints(cx: number, cz: number): Spati
 
       const lan = getChunkLanternWorldPos(ncx, ncz);
       if (lan.x >= minX && lan.x <= maxX && lan.z >= minZ && lan.z <= maxZ) {
-        out.push({ x: lan.x, z: lan.z, rx: 46, rz: 46, kind: 'neighbor_landmark', solid: true });
+        const neighborBiomeId = getBiomeAt(cnx, cnz).id;
+        if (shouldMountShrineOnIsland(cnx, cnz, neighborBiomeId)) {
+          // Match chunkView's upper-bound mount radius so seam neighbors never clip the island rim.
+          const maxMountR =
+            cnx === 0 && cnz === 0 ? 58 : neighborBiomeId === 'whispering_reeds' ? 68 : 62;
+          const ext = computeIslandExtents(neighborBiomeId, maxMountR);
+          out.push({
+            x: lan.x,
+            z: lan.z,
+            rx: ext.rx,
+            rz: ext.rz,
+            kind: 'neighbor_landmark',
+            solid: true,
+          });
+        } else {
+          out.push({
+            x: lan.x,
+            z: lan.z,
+            rx: 46,
+            rz: 46,
+            kind: 'neighbor_landmark',
+            solid: true,
+          });
+        }
       }
 
       const sig = getChunkSignaturePropWorldPos(ncx, ncz);
@@ -503,12 +509,12 @@ export function steerVelocityAroundSolids(
     const avoidRz = (s.rz ?? s.r) + margin + lookahead;
     const norm = (dx * dx) / (avoidRx * avoidRx) + (dz * dz) / (avoidRz * avoidRz);
     if (norm >= 1) continue;
-    const dist = Math.sqrt((dx * dx) / (avoidRx * avoidRx) + (dz * dz) / (avoidRz * avoidRz));
+    const dist = Math.sqrt(norm);
     const gradX = dx / (avoidRx * avoidRx);
     const gradZ = dz / (avoidRz * avoidRz);
-    const gradLen = Math.hypot(gradX, gradZ) || 1;
-    const nx = gradX / gradLen;
-    const nz = gradZ / gradLen;
+    const gradLen = Math.hypot(gradX, gradZ);
+    const nx = gradLen > 0 ? gradX / gradLen : 1;
+    const nz = gradLen > 0 ? gradZ / gradLen : 0;
     const t = Math.max(0, 1 - dist);
     // Radial push away from solid center
     outVx += nx * strength * t * dt;

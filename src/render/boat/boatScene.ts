@@ -33,6 +33,9 @@ export interface BoatRenderScene {
   frogFallbackGfx: Graphics;
   bowDragonflyGfx: Graphics;
   scarfWave: number;
+  clothLag: number;
+  clothVel: number;
+  prevLean: number;
   propAngle: number;
   pickupPose: PickupPoseState;
   bowDragonflyActive: boolean;
