@@ -339,4 +339,35 @@ describe('Skiff Concept B + Rig 2 Kai paddle & skeleton anatomy bounds', () => {
       }
     }
   });
+
+  it('keeps moored resting hands comfortably reachable with natural downward elbows on both craft', () => {
+    const costume = getCostume('classic_rower');
+    const hip = { x: -4, y: 0, z: 4.5 };
+    const pHip = projBoat3D(hip, 0);
+    const spine = computeTorsoSpine(pHip, costume, -0.07, 0.08, 1.35, 1.0, 0.08, 0);
+
+    for (const [nearHand, farHand, upper, fore] of [
+      [
+        { x: pHip.x + 8.8, y: pHip.y - 3.6 },
+        { x: pHip.x + 12.6, y: pHip.y - 4.4 },
+        SKIFF_UPPER_ARM,
+        SKIFF_FOREARM,
+      ],
+      [
+        { x: pHip.x + 8.6, y: pHip.y - 3.2 },
+        { x: pHip.x + 12.2, y: pHip.y - 4.5 },
+        QUIET_LAUNCH_UPPER_ARM,
+        QUIET_LAUNCH_FOREARM,
+      ],
+    ] as const) {
+      const nearEl = solveSkiffElbow(spine.pNearSh, nearHand, upper, fore);
+      const farEl = solveSkiffElbow(spine.pFarSh, farHand, upper, fore);
+      finitePoint(nearEl);
+      finitePoint(farEl);
+      expect(dist(spine.pNearSh, nearHand)).toBeLessThan(upper + fore);
+      expect(dist(spine.pFarSh, farHand)).toBeLessThan(upper + fore);
+      expect(nearEl.y).toBeGreaterThan(spine.pNearSh.y);
+      expect(farEl.y).toBeGreaterThan(spine.pFarSh.y);
+    }
+  });
 });

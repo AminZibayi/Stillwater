@@ -272,7 +272,7 @@ export class RenderSystem {
         : 0;
     const lanternWarmth = Math.max(world.getNearestLanternWarmth(pose.x, pose.z), skinWarmth);
     boatRenderer.setBowDragonfly(missionController.isBowDragonflyPerched());
-    boatRenderer.render(boat, palette, elapsed, lanternWarmth, pose);
+    boatRenderer.render(boat, palette, elapsed, lanternWarmth, pose, sim.moored);
 
     // Update theme-specific atmospheric details & GPU water shader (using continuous unwrapped camera)
     // Dev tuning multipliers clone the live theme so base theme blending stays untouched.

@@ -5,6 +5,41 @@ import type { BoatSimulation, Vec2 } from '@/sim/physics/rowingSim';
 import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, CREAM, CREAM_FAR, INK } from './boatScene';
 
+/**
+ * Minimal hand-inked bow mooring cleat & iron/brass ring matching Stillwater's linework.
+ * Positioned at the exact anchor used by `BoatRenderer.getBowAttachmentIsoPos` so the
+ * live `MooringRopeView` attaches cleanly to real hardware on every hull skin.
+ */
+export function drawBowMooringCleat(
+  g: Graphics,
+  x: number,
+  y: number,
+  ringColor: number,
+  cleatColor: number,
+  showRestingLoop: boolean,
+): void {
+  // Tiny low-profile timber/metal cleat backing plate with rivets
+  g.roundRect(x - 2.9, y - 1.5, 5.8, 2.3, 0.8)
+    .fill(cleatColor)
+    .stroke({ width: 0.9, color: INK, join: 'round' });
+  // Hanging mooring eye-ring
+  g.circle(x, y + 1.1, 1.55).stroke({ width: 1.85, color: INK });
+  g.circle(x, y + 1.1, 1.55).stroke({ width: 0.95, color: ringColor });
+  // Short coiled hemp tie loop resting neatly beneath the bow when unmoored
+  if (showRestingLoop) {
+    g.arc(x - 1.2, y + 2.5, 2.1, 0.15, Math.PI * 1.15).stroke({
+      width: 2.0,
+      color: INK,
+      cap: 'round',
+    });
+    g.arc(x - 1.2, y + 2.5, 2.1, 0.15, Math.PI * 1.15).stroke({
+      width: 1.05,
+      color: 0xc2ab82,
+      cap: 'round',
+    });
+  }
+}
+
 export type WristStyle = 'oar' | 'tiller' | 'lantern' | 'pickup';
 
 export interface TorsoSpineRig {

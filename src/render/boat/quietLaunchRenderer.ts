@@ -10,6 +10,7 @@ import {
   computeBowCompanionGlance,
   computeTorsoSpine,
   drawArmAndHand,
+  drawBowMooringCleat,
   drawCostumeHead,
   drawCostumeTorso,
   drawSeatedLegs,
@@ -345,42 +346,76 @@ export function renderQuietLaunch(
 
   // [Z=2] Rig 2 seated legs, shared 2-segment curved spine shoulders, far arm & head
   const hipWorld = { x: pHip.x, y: pHip.y + pickupKin.hipShiftY };
-  drawSeatedLegs(gUnder, hipWorld, lean, costume);
+  const isPickingUp = !holdingLantern && pickupKin.reachWeight > 0.15;
+  const activeRest = !holdingLantern && !isPickingUp ? scene.mooredBlend : 0;
+  const calmBreath = Math.sin(nowSec * 1.65);
+  const restLean = lerp(lean, -0.07 + Math.sin(nowSec * 1.2) * 0.02, activeRest);
+  const restTwist = lerp(twist, 0.08, activeRest);
+  const restDrop = lerp(boat.shoulderDrop, 1.35, activeRest);
+  const restGaze = lerp(boat.headGaze, 0.08 + Math.sin(nowSec * 0.85) * 0.035, activeRest);
+  const restNearHand = { x: hipWorld.x + 8.6, y: hipWorld.y - 3.2 + calmBreath * 0.35 };
+  const restFarHand = { x: hipWorld.x + 12.2, y: hipWorld.y - 4.5 + calmBreath * 0.3 };
+  const blendedNearHand = holdingLantern
+    ? nearHand
+    : {
+        x: lerp(nearHand.x, restNearHand.x, activeRest),
+        y: lerp(nearHand.y, restNearHand.y, activeRest),
+      };
+  const blendedFarHand = holdingLantern
+    ? farHand
+    : {
+        x: lerp(farHand.x, restFarHand.x, activeRest),
+        y: lerp(farHand.y, restFarHand.y, activeRest),
+      };
+
+  drawSeatedLegs(gUnder, hipWorld, restLean, costume);
 
   const spine = computeTorsoSpine(
     hipWorld,
     costume,
-    lean,
-    twist,
-    boat.shoulderDrop,
+    restLean,
+    restTwist,
+    restDrop,
     nowSec,
-    boat.headGaze,
+    restGaze,
     boat.headBob,
   );
   const { pNearSh, pFarSh } = spine;
-  const farElbow = solveTwoBoneIK(pFarSh, farHand, QUIET_LAUNCH_UPPER_ARM, QUIET_LAUNCH_FOREARM, 1);
-  const nearElbow = solveTwoBoneIK(
-    pNearSh,
-    nearHand,
+  const farElbow = solveTwoBoneIK(
+    pFarSh,
+    blendedFarHand,
     QUIET_LAUNCH_UPPER_ARM,
     QUIET_LAUNCH_FOREARM,
-    holdingLantern ? 1 : -1,
+    1,
+  );
+  const nearElbow = solveTwoBoneIK(
+    pNearSh,
+    blendedNearHand,
+    QUIET_LAUNCH_UPPER_ARM,
+    QUIET_LAUNCH_FOREARM,
+    holdingLantern || activeRest > 0.45 ? 1 : -1,
   );
 
-  const isPickingUp = !holdingLantern && pickupKin.reachWeight > 0.15;
   const leverBaseX = clamp(pTillerBase.x, -36, -15);
   const leverBaseY = pTillerBase.y + 4.5;
   const tillerAng = Math.atan2(pTillerGrip.y - leverBaseY, pTillerGrip.x - leverBaseX);
-  const nearWristStyle: WristStyle = holdingLantern ? 'lantern' : isPickingUp ? 'pickup' : 'tiller';
-  const farWristStyle: WristStyle = holdingLantern ? 'lantern' : 'oar';
-  const nearGripAngle = holdingLantern ? -0.18 : isPickingUp ? undefined : tillerAng;
-  const farGripAngle = holdingLantern ? -0.12 : undefined;
+  const nearWristStyle: WristStyle =
+    holdingLantern || activeRest > 0.45 ? 'lantern' : isPickingUp ? 'pickup' : 'tiller';
+  const farWristStyle: WristStyle = holdingLantern || activeRest > 0.45 ? 'lantern' : 'oar';
+  const nearGripAngle = holdingLantern
+    ? -0.18
+    : activeRest > 0.45
+      ? 0.08
+      : isPickingUp
+        ? undefined
+        : tillerAng;
+  const farGripAngle = holdingLantern ? -0.12 : activeRest > 0.45 ? 0.04 : undefined;
 
   drawArmAndHand(
     gUnder,
     pFarSh,
     farElbow,
-    farHand,
+    blendedFarHand,
     false,
     costume,
     farGripAngle,
@@ -394,19 +429,19 @@ export function renderQuietLaunch(
     scene,
     gTorso,
     costume,
-    twist,
+    restTwist,
     spine.dropOffset,
     nowSec,
     choreo.warmth,
     lanHex,
-    lean,
+    restLean,
     spine.headLocal,
   );
 
   const companionGlance = holdingLantern ? 0 : computeBowCompanionGlance(scene, boat);
   scene.headGroup.position.set(spine.headLocal.x, spine.headLocal.y);
   scene.headGroup.rotation =
-    -lean * 0.24 + boat.headGaze * 0.36 + pickupKin.headBias + companionGlance;
+    -restLean * 0.24 + restGaze * 0.36 + pickupKin.headBias + companionGlance;
   drawCostumeHead(gHead, costume, nowSec, scene.clothLag);
 
   // [Z=3] Stepped curved foredeck, gooseneck bow lantern & swallowtail pennon + 3-value outer hull
@@ -424,7 +459,17 @@ export function renderQuietLaunch(
     scene.scarfWave,
     lanHex,
   );
-  drawKarakuriOuterHull(gOver, theme, sternX, sternNearY, bowX, bowY, nearMidY, midRollY);
+  drawKarakuriOuterHull(
+    gOver,
+    theme,
+    sternX,
+    sternNearY,
+    bowX,
+    bowY,
+    nearMidY,
+    midRollY,
+    scene.mooredBlend < 0.15,
+  );
 
   // [Z=4] Sunburst Karakuri Side Paddlebox + Spinning 8-Blade Brass Wheel + Foam Droplets!
   drawSidePaddlebox(gOver, theme, midRollY, scene.propAngle, motorThrottle, nowSec);
@@ -447,7 +492,7 @@ export function renderQuietLaunch(
     gOver,
     pNearSh,
     nearElbow,
-    nearHand,
+    blendedNearHand,
     true,
     costume,
     nearGripAngle,
@@ -547,6 +592,7 @@ function drawKarakuriOuterHull(
   bowY: number,
   nearMidY: number,
   midRollY: number,
+  showRestingLoop: boolean,
 ): void {
   const keelY = 12.6 + midRollY * 0.18;
 
@@ -660,6 +706,8 @@ function drawKarakuriOuterHull(
     .moveTo(sternX + 0.8, sternNearY + 0.2)
     .quadraticCurveTo(2, nearMidY + 0.5, bowX - 2.2, bowY + 0.2)
     .stroke({ width: 1.95, color: theme.rim, cap: 'round' });
+
+  drawBowMooringCleat(gOver, bowX - 5.5, bowY + 5.2, theme.metalHi, theme.iron, showRestingLoop);
 }
 
 function drawSidePaddlebox(

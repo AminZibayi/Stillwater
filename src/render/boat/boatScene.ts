@@ -44,6 +44,8 @@ export interface BoatRenderScene {
   bowDragonflyActive: boolean;
   gunwaleFrogState: GunwaleFrogState;
   gunwaleFrogT: number;
+  /** Smooth 0..1 resting blend while moored at a pier (stows paddle, relaxes posture). */
+  mooredBlend: number;
   getActiveCraft: () => CraftType;
   getActiveBoatSkin: () => BoatSkin;
 }

@@ -53,6 +53,7 @@ export class BoatRenderer {
     bowDragonflyActive: false,
     gunwaleFrogState: 'hidden',
     gunwaleFrogT: 0,
+    mooredBlend: 0,
     getActiveCraft: () => this.getActiveCraft(),
     getActiveBoatSkin: () => this.getActiveBoatSkin(),
   };
@@ -199,9 +200,20 @@ export class BoatRenderer {
     nowSec: number,
     lanternWarmth = 0,
     pose?: { x: number; z: number },
+    moored = false,
   ): void {
     const dt = this.lastRenderSec >= 0 ? clamp(nowSec - this.lastRenderSec, 0, 0.1) : 0;
     this.lastRenderSec = nowSec;
+
+    const targetMoored = moored ? 1 : 0;
+    const moorRate = moored ? 2.4 : 4.5;
+    this.scene.mooredBlend = lerp(
+      this.scene.mooredBlend,
+      targetMoored,
+      dt > 0 ? Math.min(1, dt * moorRate) : 1,
+    );
+    if (this.scene.mooredBlend < 0.004) this.scene.mooredBlend = 0;
+    else if (this.scene.mooredBlend > 0.996) this.scene.mooredBlend = 1;
 
     const costume = this.getActiveCostume();
     const rx = pose?.x ?? boat.x;

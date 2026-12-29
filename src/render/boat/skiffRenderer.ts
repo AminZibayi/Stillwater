@@ -16,6 +16,7 @@ import {
   computeBowCompanionGlance,
   computeTorsoSpine,
   drawArmAndHand,
+  drawBowMooringCleat,
   drawCostumeHead,
   drawCostumeTorso,
   drawSeatedLegs,
@@ -359,8 +360,10 @@ export function renderSkiff(
     .stroke({ width: 1.2, color: wakeHex, alpha: 0.46, cap: 'round' });
 
   // Underwater blade silhouette & far-side lower paddle (occluded behind boat hull)
-  if (!holdingLantern && rig.inWater) drawPaddleUnderwater(gUnder, rig, paddlePose);
-  if (!holdingLantern && rig.activeSide < 0) {
+  const restBlend = holdingLantern ? 0 : scene.mooredBlend;
+  const paddleRest = restBlend > 0.35;
+  if (!holdingLantern && !paddleRest && rig.inWater) drawPaddleUnderwater(gUnder, rig, paddlePose);
+  if (!holdingLantern && !paddleRest && rig.activeSide < 0) {
     drawPaddleAboveWater(gUnder, rig, paddlePose, skin, sc, 'lower');
   }
 
@@ -481,8 +484,17 @@ export function renderSkiff(
   const hip = { x: -4, y: 0, z: 4.5 };
   const pHip = projBoat3D(hip, roll);
   const hipWorld = { x: pHip.x, y: pHip.y + pickupKin.hipShiftY };
-  const lean = boat.torsoLean + pickupKin.leanBias;
-  const twist = boat.torsoTwist + pickupKin.twistBias;
+  const isPickingUp = !holdingLantern && pickupKin.reachWeight > 0.15;
+  const activeRest = !holdingLantern && !isPickingUp ? restBlend : 0;
+  const calmBreath = Math.sin(nowSec * 1.65);
+  const lean = lerp(
+    boat.torsoLean + pickupKin.leanBias,
+    -0.07 + Math.sin(nowSec * 1.2) * 0.02,
+    activeRest,
+  );
+  const twist = lerp(boat.torsoTwist + pickupKin.twistBias, 0.08, activeRest);
+  const shoulderDrop = lerp(boat.shoulderDrop, 1.35, activeRest);
+  const headGaze = lerp(boat.headGaze, 0.08 + Math.sin(nowSec * 0.85) * 0.035, activeRest);
   drawSeatedLegs(gUnder, hipWorld, lean, costume);
 
   const spine = computeTorsoSpine(
@@ -490,32 +502,53 @@ export function renderSkiff(
     costume,
     lean,
     twist,
-    boat.shoulderDrop,
+    shoulderDrop,
     nowSec,
-    boat.headGaze,
+    headGaze,
     boat.headBob,
   );
   const { pNearSh, pFarSh } = spine;
 
   const pLantern = projBoat3D(choreo.localPos, roll);
+  const restNearHand = { x: hipWorld.x + 8.8, y: hipWorld.y - 3.6 + calmBreath * 0.35 };
+  const restFarHand = { x: hipWorld.x + 12.6, y: hipWorld.y - 4.4 + calmBreath * 0.3 };
   const baseNearHand = holdingLantern
     ? { x: pLantern.x - 4, y: pLantern.y + 2 }
     : paddlePose.nearHand;
   const reachHand = projBoat3D(pickupKin.handTarget, roll);
-  const isPickingUp = !holdingLantern && pickupKin.reachWeight > 0.15;
   const nearHand = holdingLantern
     ? baseNearHand
     : {
-        x: lerp(baseNearHand.x, reachHand.x, pickupKin.reachWeight),
-        y: lerp(baseNearHand.y, reachHand.y, pickupKin.reachWeight),
+        x: lerp(
+          lerp(baseNearHand.x, reachHand.x, pickupKin.reachWeight),
+          restNearHand.x,
+          activeRest,
+        ),
+        y: lerp(
+          lerp(baseNearHand.y, reachHand.y, pickupKin.reachWeight),
+          restNearHand.y,
+          activeRest,
+        ),
       };
-  const farHand = holdingLantern ? { x: pLantern.x + 4, y: pLantern.y + 1 } : paddlePose.farHand;
+  const farHand = holdingLantern
+    ? { x: pLantern.x + 4, y: pLantern.y + 1 }
+    : {
+        x: lerp(paddlePose.farHand.x, restFarHand.x, activeRest),
+        y: lerp(paddlePose.farHand.y, restFarHand.y, activeRest),
+      };
 
-  // Pose-aware wrist flexion (feathered oar grip vs cupped lantern cradle vs bottle reach)
-  const nearWristStyle: WristStyle = holdingLantern ? 'lantern' : isPickingUp ? 'pickup' : 'oar';
-  const farWristStyle: WristStyle = holdingLantern ? 'lantern' : 'oar';
-  const nearGripAngle = holdingLantern ? -0.18 : isPickingUp ? undefined : paddlePose.oarShaftAng;
-  const farGripAngle = holdingLantern ? -0.12 : paddlePose.oarShaftAng;
+  // Pose-aware wrist flexion (feathered oar grip vs cupped lantern cradle vs bottle reach vs moored rest)
+  const nearWristStyle: WristStyle =
+    holdingLantern || activeRest > 0.45 ? 'lantern' : isPickingUp ? 'pickup' : 'oar';
+  const farWristStyle: WristStyle = holdingLantern || activeRest > 0.45 ? 'lantern' : 'oar';
+  const nearGripAngle = holdingLantern
+    ? -0.18
+    : activeRest > 0.45
+      ? 0.08
+      : isPickingUp
+        ? undefined
+        : paddlePose.oarShaftAng;
+  const farGripAngle = holdingLantern ? -0.12 : activeRest > 0.45 ? 0.04 : paddlePose.oarShaftAng;
 
   const armStretch = 1 + 0.2 * pickupKin.reachWeight;
   const farElbow = solveSkiffElbow(pFarSh, farHand, SKIFF_UPPER_ARM, SKIFF_FOREARM);
@@ -550,20 +583,41 @@ export function renderSkiff(
   // Head & costume headwear (tracking curved spine top + subtle companion glance)
   const companionGlance = holdingLantern ? 0 : computeBowCompanionGlance(scene, boat);
   scene.headGroup.position.set(spine.headLocal.x, spine.headLocal.y);
-  scene.headGroup.rotation =
-    -lean * 0.24 + boat.headGaze * 0.36 + pickupKin.headBias + companionGlance;
+  scene.headGroup.rotation = -lean * 0.24 + headGaze * 0.36 + pickupKin.headBias + companionGlance;
   drawCostumeHead(gHead, costume, nowSec, scene.clothLag);
 
-  // [Z=3] Outer skiff hull (3-value water-ink craft + skin details)
-  drawBoatOuterHull(gOver, skin, sc, sternX, sternY, bowX, bowY, nearMidY, midRollY, nowSec);
+  // [Z=3] Outer skiff hull (3-value water-ink craft + skin details + bow mooring cleat)
+  drawBoatOuterHull(
+    gOver,
+    skin,
+    sc,
+    sternX,
+    sternY,
+    bowX,
+    bowY,
+    nearMidY,
+    midRollY,
+    nowSec,
+    scene.mooredBlend < 0.15,
+  );
 
-  // [Z=4] Paddle handle/shaft (full on near side, upper grip above gunwale on far side) + IK near arm
-  if (holdingLantern) {
-    gOver.moveTo(-18, -8).lineTo(26, -3).stroke({ width: 3.6, color: INK, cap: 'round' });
-    gOver
-      .moveTo(-18, -8)
-      .lineTo(26, -3)
-      .stroke({ width: 2.0, color: skin.palette.oar, cap: 'round' });
+  // [Z=4] Paddle handle/shaft (stowed across gunwale when holding lantern or moored) + IK near arm
+  if (holdingLantern || paddleRest) {
+    const stowAlpha = holdingLantern ? 1 : clamp((restBlend - 0.35) / 0.3, 0, 1);
+    const stowX0 = -20;
+    const stowY0 = -8.2;
+    const stowX1 = 26;
+    const stowY1 = -3.4;
+    if (stowAlpha > 0.05) {
+      gOver
+        .moveTo(stowX0, stowY0)
+        .lineTo(stowX1, stowY1)
+        .stroke({ width: 3.6, color: INK, alpha: stowAlpha, cap: 'round' });
+      gOver
+        .moveTo(stowX0, stowY0)
+        .lineTo(stowX1, stowY1)
+        .stroke({ width: 2.0, color: skin.palette.oar, alpha: stowAlpha, cap: 'round' });
+    }
   } else if (rig.activeSide >= 0) {
     drawPaddleAboveWater(gOver, rig, paddlePose, skin, sc, 'full');
   } else {
@@ -594,7 +648,7 @@ export function renderSkiff(
   }
 
   // [Z=5] Crisp waterline meniscus at oar entry
-  if (!holdingLantern && rig.inWater && paddlePose.pWaterHit) {
+  if (!holdingLantern && !paddleRest && rig.inWater && paddlePose.pWaterHit) {
     const pw = paddlePose.pWaterHit;
     gOver.ellipse(pw.x, pw.y, 6.6, 2.7).stroke({ width: 1.25, color: wakeHex, alpha: 0.78 });
   }
@@ -611,6 +665,7 @@ function drawBoatOuterHull(
   nearMidY: number,
   midRollY: number,
   nowSec: number,
+  showRestingLoop: boolean,
 ): void {
   const keelY = 12.5 + midRollY * 0.18;
 
@@ -680,6 +735,7 @@ function drawBoatOuterHull(
         true,
       )
       .stroke({ width: 1.95, color: INK, join: 'round' });
+    drawBowMooringCleat(gOver, bowX - 5.5, bowY + 5.2, sc.rivet, sc.bowCap, showRestingLoop);
     return;
   }
 
@@ -741,6 +797,7 @@ function drawBoatOuterHull(
       .moveTo(bowX - 0.6, bowY + 4.0)
       .quadraticCurveTo(bowX + 0.4 + sway * 0.5, bowY + 7.2, bowX - 1.2 + sway, bowY + 9.2)
       .stroke({ width: 1.4, color: 0xb84635, cap: 'round' });
+    drawBowMooringCleat(gOver, bowX - 5.5, bowY + 5.2, sc.rivet, sc.bowCap, showRestingLoop);
     return;
   }
 
@@ -795,6 +852,7 @@ function drawBoatOuterHull(
       .circle(bowX - 1.8, bowY + 3.2, 2.3)
       .fill(sc.rivet)
       .stroke({ width: 0.95, color: INK });
+    drawBowMooringCleat(gOver, bowX - 5.5, bowY + 5.2, sc.rivet, sc.bowCap, showRestingLoop);
     return;
   }
 
@@ -934,12 +992,15 @@ function drawBoatOuterHull(
     .quadraticCurveTo(0, nearMidY + 0.6, bowX - 2.6, bowY + 0.2)
     .stroke({ width: 1.95, color: skin.palette.rim, cap: 'round' });
 
-  // Braided hemp bow mooring loop on default Hinoki Wasen
-  if (skin.hullStyle === 'classic') {
-    gOver
-      .arc(bowX - 6.8, bowY + 5.8, 2.1, 0.3, Math.PI * 1.45)
-      .stroke({ width: 1.25, color: 0xd6bd8d, cap: 'round' });
-  }
+  // Minimal bow mooring cleat & braided ring at the exact MooringRopeView anchor
+  drawBowMooringCleat(
+    gOver,
+    bowX - 5.5,
+    bowY + 5.2,
+    skin.hullStyle === 'classic' ? 0xd6bd8d : sc.rivet,
+    skin.hullStyle === 'lotus_barge' ? 0x8a6d48 : sc.bowCap,
+    showRestingLoop,
+  );
 
   // Sculpted layered lotus-petal prow cradling warm amber ember on Lotus Barge
   if (skin.hullStyle === 'lotus_barge') {
