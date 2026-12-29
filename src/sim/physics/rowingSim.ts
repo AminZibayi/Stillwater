@@ -376,6 +376,8 @@ export class BoatSimulation {
   private eddyTimer = 0;
   private propWashTimer = 0;
   private stuckTimer = 0;
+  private targetDetourTimer = 0;
+  private targetDetourSign = 1;
   private driftBiasAngle = 0;
   private prevStepVx = 42;
   private prevStepVz = 0;
@@ -825,6 +827,9 @@ export class BoatSimulation {
       this.autoDrift
     ) {
       const target = env?.guidanceTarget ?? null;
+      if (this.targetDetourTimer > 0) {
+        this.targetDetourTimer = Math.max(0, this.targetDetourTimer - dt);
+      }
       if (target) {
         const tdx = toroidalDeltaX(this.x, target.x);
         const tdz = toroidalDeltaZ(this.z, target.z);
@@ -832,7 +837,8 @@ export class BoatSimulation {
         if (tdist > 95) {
           const baseAngle = Math.atan2(tdz, tdx);
           const sway = Math.sin(nowSec * 0.4) * 0.12;
-          const steerAngle = baseAngle + sway;
+          const detour = this.targetDetourTimer > 0 ? this.targetDetourSign * 1.15 : 0;
+          const steerAngle = baseAngle + sway + detour;
           dirX = Math.cos(steerAngle);
           dirZ = Math.sin(steerAngle);
           const arrivalEase = clamp((tdist - 95) / 110, 0.35, 1);
@@ -843,6 +849,7 @@ export class BoatSimulation {
           dirX = 0;
           dirZ = 0;
           mag = 0;
+          this.targetDetourTimer = 0;
         }
       } else {
         const wander = this.driftBiasAngle + Math.sin(nowSec * 0.16) * 0.36;
@@ -851,12 +858,17 @@ export class BoatSimulation {
         mag = 0.68;
       }
 
-      // Gentle stuck-recovery safeguard if auto-drift stalls near an island
+      // Gentle stuck-recovery safeguard if auto-drift stalls near an island or stone lantern
       const spd = Math.hypot(this.vx, this.vz);
       if (mag > 0.08 && spd < 10) {
         this.stuckTimer += dt;
         if (this.stuckTimer > 1.2) {
-          this.driftBiasAngle += 1.05;
+          if (target) {
+            this.targetDetourSign = -this.targetDetourSign;
+            this.targetDetourTimer = 2.0;
+          } else {
+            this.driftBiasAngle += 1.05;
+          }
           this.stuckTimer = 0;
         }
       } else {

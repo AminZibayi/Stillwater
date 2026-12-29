@@ -578,11 +578,34 @@ export function getChunkPierWorldPos(cx: number, cz: number): { x: number; z: nu
   if (ccx === 0 && ccz === 0) {
     return { x: icx * CHUNK_SIZE - 195, z: icz * CHUNK_SIZE - 180 };
   }
+  const baseX = icx * CHUNK_SIZE;
+  const baseZ = icz * CHUNK_SIZE;
+  const lantern = getChunkLanternWorldPos(icx, icz);
+  const isClear = (x: number, z: number): boolean =>
+    Math.hypot(x - lantern.x, z - lantern.z) >= 140 &&
+    Math.hypot(x + 56 - lantern.x, z + 40 - lantern.z) >= 98;
+
   const rng = alea(`pier-pos:${ccx},${ccz}`);
-  return {
-    x: icx * CHUNK_SIZE + 220 + rng() * (CHUNK_SIZE - 440),
-    z: icz * CHUNK_SIZE + 220 + rng() * (CHUNK_SIZE - 440),
-  };
+  let bestX = baseX + 220;
+  let bestZ = baseZ + 220;
+  let bestDist = -1;
+  for (let i = 0; i < 24; i++) {
+    const x = baseX + 220 + rng() * (CHUNK_SIZE - 440);
+    const z = baseZ + 220 + rng() * (CHUNK_SIZE - 440);
+    if (isClear(x, z)) {
+      return { x, z };
+    }
+    const d = Math.min(
+      Math.hypot(x - lantern.x, z - lantern.z),
+      Math.hypot(x + 56 - lantern.x, z + 40 - lantern.z),
+    );
+    if (d > bestDist) {
+      bestDist = d;
+      bestX = x;
+      bestZ = z;
+    }
+  }
+  return { x: bestX, z: bestZ };
 }
 
 /**

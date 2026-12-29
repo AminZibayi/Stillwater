@@ -221,6 +221,10 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
         if (hasOutpostPier(cx, cz)) {
           const pier = getChunkPierWorldPos(cx, cz);
           expect(Math.hypot(pos.x - pier.x, pos.z - pier.z)).toBeGreaterThanOrEqual(200);
+          expect(Math.hypot(pier.x - lantern.x, pier.z - lantern.z)).toBeGreaterThanOrEqual(125);
+          expect(
+            Math.hypot(pier.x + 56 - lantern.x, pier.z + 40 - lantern.z),
+          ).toBeGreaterThanOrEqual(86);
         }
       }
     }
