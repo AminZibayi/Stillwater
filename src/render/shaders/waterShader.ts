@@ -23,6 +23,16 @@ export interface WaterCurrentInput {
   strength: number;
 }
 
+interface BellWaveSlot {
+  timer: number;
+  originX: number;
+  originY: number;
+  dirX: number;
+  dirZ: number;
+  targetDist: number;
+  directional: boolean;
+}
+
 const BELL_WAVE_DURATION_SEC = 2.6;
 
 const GL_VERT = `in vec2 aPosition;
@@ -60,8 +70,10 @@ uniform vec4 uSheenColor;          // rgb 0..1, a = sheenIntensity
 uniform vec4 uParams;              // x = waveScale, y = causticStrength, z = horizonBandY, w = cameraZoom
 uniform vec4 uSkyColor;            // rgb = sky horizon 0..1, a = awakeningRatio 0..1
 uniform vec4 uWeatherState;        // x = mistBlend, y = rainBlend, z = breezeBlend, w = daylightAmount
-uniform highp vec4 uGuideOrigin;   // xy = boat iso rel screen center, z = target world dist, w = bellWaveProgress
-uniform vec4 uGuideDir;            // xy = world unit dir boat->target, z = unused, w = bellWaveAlpha
+uniform highp vec4 uBellWave0;     // xy = origin iso rel screen center, z = targetDist, w = progress 0..1
+uniform vec4 uBellDir0;            // xy = world unit dir, z = directional (0 or 1), w = alpha 0..1
+uniform highp vec4 uBellWave1;     // xy = origin iso rel screen center, z = targetDist, w = progress 0..1
+uniform vec4 uBellDir1;            // xy = world unit dir, z = directional (0 or 1), w = alpha 0..1
 uniform highp vec4 uCurrentOrigin; // xy = current origin iso rel screen center, z = length, w = unused
 uniform vec4 uCurrentDir;          // xy = world unit flow dir, z = currentStrength, w = unused
 uniform sampler2D uTexture;
@@ -78,7 +90,25 @@ highp vec2 hash22(highp vec2 p) {
   return fract((p3.xx + p3.yz) * p3.zy);
 }
 
-// Minimalist flat-ink water glint: tiny gently arched horizontal shimmer tick (zero star flares)
+// GPU-owned ambient flat-ink water strokes (replaces per-frame CPU waveStrokesGfx loop)
+float flatInkWaveStroke(highp vec2 wp, vec2 cellSize, highp float timeSec) {
+  highp vec2 g = wp / cellSize;
+  highp vec2 id = floor(g);
+  vec2 f = fract(g);
+  vec2 rnd = hash22(id + vec2(17.3, 41.9));
+  vec2 center = vec2(0.26 + 0.48 * rnd.x, 0.26 + 0.48 * rnd.y);
+  center.x += sin(timeSec * 0.72 + rnd.y * 6.2831) * (5.5 / cellSize.x);
+  vec2 d = (f - center) * cellSize;
+  float halfLen = 6.5 + rnd.x * 7.5;
+  float nx = d.x / halfLen;
+  if (abs(nx) > 1.0) return 0.0;
+  float archY = (1.0 - nx * nx) * -1.7;
+  float taper = 1.0 - smoothstep(0.18, 1.0, abs(nx));
+  float stroke = 1.0 - smoothstep(0.42, 1.25, abs(d.y - archY));
+  return stroke * taper * (0.20 + rnd.y * 0.14);
+}
+
+// Minimalist flat-ink sunlit glint: crisp arched shimmer tick composited post-veil
 float flatInkGlint(highp vec2 wp, vec2 cellSize, highp float timeSec, float densityCut) {
   highp vec2 g = wp / cellSize;
   highp vec2 id = floor(g);
@@ -86,19 +116,19 @@ float flatInkGlint(highp vec2 wp, vec2 cellSize, highp float timeSec, float dens
   vec2 rnd = hash22(id);
   if (rnd.y < densityCut) return 0.0;
 
-  float breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.65 + rnd.x * 0.75) + rnd.y * 6.2831)), 2.8);
-  if (breath < 0.04) return 0.0;
+  float breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.85 + rnd.x * 0.85) + rnd.y * 6.2831)), 1.75);
+  if (breath < 0.05) return 0.0;
 
-  vec2 center = 0.24 + 0.52 * rnd + vec2(sin(timeSec * 0.35 + rnd.x * 6.2831) * 0.05, 0.0);
+  vec2 center = 0.22 + 0.56 * rnd + vec2(sin(timeSec * 0.42 + rnd.x * 6.2831) * 0.06, 0.0);
   vec2 d = (f - center) * cellSize;
-  float halfLen = 5.5 + rnd.x * 6.5;
+  float halfLen = 7.5 + rnd.x * 8.5;
   float nx = d.x / halfLen;
   if (abs(nx) > 1.0) return 0.0;
 
-  float archY = (1.0 - nx * nx) * -1.45;
+  float archY = (1.0 - nx * nx) * -1.65;
   float distToCurve = abs(d.y - archY);
-  float taper = smoothstep(1.0, 0.22, abs(nx));
-  float stroke = 1.0 - smoothstep(0.35, 1.15, distToCurve);
+  float taper = 1.0 - smoothstep(0.16, 1.0, abs(nx));
+  float stroke = 1.0 - smoothstep(0.55, 1.55, distToCurve);
   return stroke * taper * breath;
 }
 
@@ -119,6 +149,31 @@ float inkCurrentLine(float along, float across, float laneY, float segLen, float
   float w = 0.45 + 0.55 * taper;
   float line = 1.0 - smoothstep(w * 0.4, w + 0.75, abs(dy));
   return line * taper;
+}
+
+// Evaluates one GPU Water Bell wave slot (directional crescent arc or close-range soft pulse)
+float evalBellWave(highp vec2 isoRelCam, highp vec4 waveOrigin, vec4 waveDir) {
+  float alpha = clamp(waveDir.w, 0.0, 1.0);
+  if (alpha <= 0.005) return 0.0;
+  highp vec2 rel = vec2(isoRelCam.x - waveOrigin.x, (isoRelCam.y - waveOrigin.y) / 0.58);
+  float dist = length(rel);
+  if (dist <= 10.0) return 0.0;
+
+  float progress = clamp(waveOrigin.w, 0.0, 1.0);
+  float ease = 1.0 - pow(1.0 - progress, 2.2);
+  float isDirectional = step(0.5, waveDir.z);
+  float maxR = mix(76.0, min(max(waveOrigin.z, 120.0) - 12.0, 360.0), isDirectional);
+  float r1 = mix(24.0, maxR, ease);
+  float r2 = r1 - 24.0;
+
+  vec2 radialDir = rel / max(dist, 0.001);
+  float align = dot(radialDir, waveDir.xy);
+  float arcTaper = mix(1.0, smoothstep(0.48, 0.94, align), isDirectional);
+  float echoTaper = mix(0.42, smoothstep(0.62, 0.96, align) * 0.58, isDirectional);
+
+  float stroke1 = (1.0 - smoothstep(0.55, 1.95, abs(dist - r1))) * arcTaper;
+  float stroke2 = (1.0 - smoothstep(0.45, 1.50, abs(dist - r2))) * echoTaper;
+  return clamp(stroke1 + stroke2, 0.0, 1.0) * alpha;
 }
 
 void main(void) {
@@ -150,7 +205,7 @@ void main(void) {
 
   float waterLuma = dot(uWaterColor.rgb, vec3(0.299, 0.587, 0.114));
   float jadeClarity = clamp((uWaterColor.g - uWaterColor.r) * 2.4, 0.0, 1.0) * smoothstep(0.14, 0.32, waterLuma);
-  float mistCalm = max(smoothstep(0.28, 0.10, uDeepColor.a), mistBlend * 0.85);
+  float mistCalm = max(1.0 - smoothstep(0.10, 0.28, uDeepColor.a), mistBlend * 0.85);
 
   float clarityPool = smoothstep(0.25, 0.88, swell2) * jadeClarity;
   col += (uWaterColor.rgb * 0.28 + uSheenColor.rgb * 0.18) * clarityPool * (0.28 + awakening * 0.08 * daylight);
@@ -161,7 +216,7 @@ void main(void) {
   vec3 causticCol = mix(uSheenColor.rgb, vec3(0.96, 0.90, 0.72), daylight * awakening * 0.32);
   col += causticCol * dapple * uParams.y * dappleWeight * (1.0 + daylight * awakening * 0.35);
 
-  // 1. Reusable minimalist water-ink current (independent of guidance; active only when currentStrength > 0)
+  // Reusable minimalist water-ink current (independent of guidance; active only when currentStrength > 0)
   float currentStrength = clamp(uCurrentDir.z, 0.0, 1.0);
   if (currentStrength > 0.01) {
     highp vec2 relCurrent = vec2(isoRelCam.x - uCurrentOrigin.x, (isoRelCam.y - uCurrentOrigin.y) / 0.58);
@@ -189,44 +244,6 @@ void main(void) {
       vec3 inkCurrentCol = mix(uSheenColor.rgb, vec3(0.92, 0.87, 0.74), 0.28);
       col = mix(col, inkCurrentCol, lines * corridorMask * currentStrength * 0.30);
     }
-  }
-
-  // 2. Minimalist directional Water Bell arc (clean tapered 1.2px ink-wash crescent)
-  float bellAlpha = clamp(uGuideDir.w, 0.0, 1.0);
-  if (bellAlpha > 0.005) {
-    highp vec2 relBoat = vec2(isoRelCam.x - uGuideOrigin.x, (isoRelCam.y - uGuideOrigin.y) / 0.58);
-    float distBoat = length(relBoat);
-    if (distBoat > 10.0) {
-      float targetDist = max(uGuideOrigin.z, 120.0);
-      float bellProgress = clamp(uGuideOrigin.w, 0.0, 1.0);
-      float ease = 1.0 - pow(1.0 - bellProgress, 2.2);
-      float r1 = mix(28.0, min(targetDist - 12.0, 360.0), ease);
-      float r2 = r1 - 24.0;
-
-      vec2 radialDir = relBoat / max(distBoat, 0.001);
-      float align = dot(radialDir, uGuideDir.xy);
-      float arcTaper = smoothstep(0.55, 0.96, align);
-
-      float stroke1 = (1.0 - smoothstep(0.4, 1.55, abs(distBoat - r1))) * arcTaper;
-      float stroke2 = (1.0 - smoothstep(0.35, 1.25, abs(distBoat - r2))) * smoothstep(0.68, 0.98, align) * 0.52;
-      float bellArc = clamp(stroke1 + stroke2, 0.0, 1.0) * bellAlpha;
-
-      vec3 bellCol = mix(uSheenColor.rgb, vec3(0.95, 0.89, 0.72), 0.52);
-      col = mix(col, bellCol, bellArc * 0.54);
-    }
-  }
-
-  // 3. Minimalist flat-ink sunlit glints (tiny arched shimmer ticks)
-  float weatherDamp = (1.0 - rainBlend * 0.72) * (1.0 - mistBlend * 0.45);
-  if (weatherDamp > 0.02) {
-    highp vec2 gp = worldPos + vec2(sin(worldPos.y * 0.01 + t * 0.3) * 10.0, 0.0);
-    float gA = flatInkGlint(gp, vec2(96.0, 46.0), timeSec, 0.56);
-    float gB = flatInkGlint(gp + vec2(48.0, 23.0), vec2(128.0, 58.0), timeSec * 0.85 + 1.9, 0.52);
-    float glint = clamp(gA * 0.8 + gB * 0.65, 0.0, 1.0);
-
-    float timeVis = mix(0.22, 1.0, daylight);
-    vec3 glintCol = mix(uSheenColor.rgb, vec3(0.95, 0.92, 0.82), 0.35 + daylight * 0.45);
-    col = mix(col, glintCol, clamp(glint * 0.38 * timeVis * weatherDamp, 0.0, 0.48));
   }
 
   vec2 uv = clamp(fragPx / max(uResolution.xy, vec2(1.0)), 0.0, 1.0);
@@ -261,6 +278,33 @@ void main(void) {
   float depthFade = smoothstep(0.08, 1.0, uv.y);
   col = mix(col, uDeepColor.rgb, depthFade * mix(0.26, 0.20, jadeClarity));
 
+  // Post-veil GPU surface details so glints, wave strokes, and Water Bell arcs stay crisp on unawakened coves
+  float ambientStroke = flatInkWaveStroke(worldPos, vec2(148.0, 92.0), timeSec);
+  col = mix(col, uSheenColor.rgb, ambientStroke * (1.0 - rainBlend * 0.45));
+
+  float weatherDamp = (1.0 - rainBlend * 0.68) * (1.0 - mistBlend * 0.38);
+  if (weatherDamp > 0.02) {
+    highp vec2 gp = worldPos + vec2(sin(worldPos.y * 0.01 + t * 0.3) * 8.0, 0.0);
+    float gA = flatInkGlint(gp, vec2(92.0, 44.0), timeSec, 0.36);
+    float gB = flatInkGlint(gp + vec2(46.0, 22.0), vec2(124.0, 56.0), timeSec * 0.85 + 1.9, 0.42);
+    float glint = clamp(gA * 0.85 + gB * 0.72, 0.0, 1.0);
+
+    float timeVis = mix(0.36, 1.0, daylight);
+    vec3 glintCol = mix(uSheenColor.rgb, vec3(0.98, 0.95, 0.84), 0.55 + daylight * 0.38);
+    col = mix(col, glintCol, clamp(glint * 0.58 * timeVis * weatherDamp, 0.0, 0.66));
+  }
+
+  // 2-slot overlapping GPU Water Bell waves (directional crescent arcs or close-range soft pulse)
+  float bellArc = clamp(
+    evalBellWave(isoRelCam, uBellWave0, uBellDir0) + evalBellWave(isoRelCam, uBellWave1, uBellDir1),
+    0.0,
+    1.0
+  );
+  if (bellArc > 0.004) {
+    vec3 bellCol = mix(uSheenColor.rgb, vec3(0.96, 0.91, 0.74), 0.62);
+    col = mix(col, bellCol, bellArc * 0.78);
+  }
+
   finalColor = vec4(col + _src.rgb * 0.0, 1.0);
 }`;
 
@@ -282,8 +326,10 @@ struct WaterUniforms {
   uParams: vec4<f32>,
   uSkyColor: vec4<f32>,
   uWeatherState: vec4<f32>,
-  uGuideOrigin: vec4<f32>,
-  uGuideDir: vec4<f32>,
+  uBellWave0: vec4<f32>,
+  uBellDir0: vec4<f32>,
+  uBellWave1: vec4<f32>,
+  uBellDir1: vec4<f32>,
   uCurrentOrigin: vec4<f32>,
   uCurrentDir: vec4<f32>,
 };
@@ -327,6 +373,23 @@ fn hash22(p: vec2<f32>) -> vec2<f32> {
   return fract((p3.xx + p3.yz) * p3.zy);
 }
 
+fn flatInkWaveStroke(wp: vec2<f32>, cellSize: vec2<f32>, timeSec: f32) -> f32 {
+  let g = wp / cellSize;
+  let id = floor(g);
+  let f = fract(g);
+  let rnd = hash22(id + vec2<f32>(17.3, 41.9));
+  var center = vec2<f32>(0.26 + 0.48 * rnd.x, 0.26 + 0.48 * rnd.y);
+  center.x += sin(timeSec * 0.72 + rnd.y * 6.2831) * (5.5 / cellSize.x);
+  let d = (f - center) * cellSize;
+  let halfLen = 6.5 + rnd.x * 7.5;
+  let nx = d.x / halfLen;
+  if (abs(nx) > 1.0) { return 0.0; }
+  let archY = (1.0 - nx * nx) * -1.7;
+  let taper = 1.0 - smoothstep(0.18, 1.0, abs(nx));
+  let stroke = 1.0 - smoothstep(0.42, 1.25, abs(d.y - archY));
+  return stroke * taper * (0.20 + rnd.y * 0.14);
+}
+
 fn flatInkGlint(wp: vec2<f32>, cellSize: vec2<f32>, timeSec: f32, densityCut: f32) -> f32 {
   let g = wp / cellSize;
   let id = floor(g);
@@ -334,19 +397,19 @@ fn flatInkGlint(wp: vec2<f32>, cellSize: vec2<f32>, timeSec: f32, densityCut: f3
   let rnd = hash22(id);
   if (rnd.y < densityCut) { return 0.0; }
 
-  let breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.65 + rnd.x * 0.75) + rnd.y * 6.2831)), 2.8);
-  if (breath < 0.04) { return 0.0; }
+  let breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.85 + rnd.x * 0.85) + rnd.y * 6.2831)), 1.75);
+  if (breath < 0.05) { return 0.0; }
 
-  let center = vec2<f32>(0.24) + 0.52 * rnd + vec2<f32>(sin(timeSec * 0.35 + rnd.x * 6.2831) * 0.05, 0.0);
+  let center = vec2<f32>(0.22) + 0.56 * rnd + vec2<f32>(sin(timeSec * 0.42 + rnd.x * 6.2831) * 0.06, 0.0);
   let d = (f - center) * cellSize;
-  let halfLen = 5.5 + rnd.x * 6.5;
+  let halfLen = 7.5 + rnd.x * 8.5;
   let nx = d.x / halfLen;
   if (abs(nx) > 1.0) { return 0.0; }
 
-  let archY = (1.0 - nx * nx) * -1.45;
+  let archY = (1.0 - nx * nx) * -1.65;
   let distToCurve = abs(d.y - archY);
-  let taper = smoothstep(1.0, 0.22, abs(nx));
-  let stroke = 1.0 - smoothstep(0.35, 1.15, distToCurve);
+  let taper = 1.0 - smoothstep(0.16, 1.0, abs(nx));
+  let stroke = 1.0 - smoothstep(0.55, 1.55, distToCurve);
   return stroke * taper * breath;
 }
 
@@ -366,6 +429,30 @@ fn inkCurrentLine(along: f32, across: f32, laneY: f32, segLen: f32, speed: f32, 
   let w = 0.45 + 0.55 * taper;
   let line = 1.0 - smoothstep(w * 0.4, w + 0.75, abs(dy));
   return line * taper;
+}
+
+fn evalBellWave(isoRelCam: vec2<f32>, waveOrigin: vec4<f32>, waveDir: vec4<f32>) -> f32 {
+  let alpha = clamp(waveDir.w, 0.0, 1.0);
+  if (alpha <= 0.005) { return 0.0; }
+  let rel = vec2<f32>(isoRelCam.x - waveOrigin.x, (isoRelCam.y - waveOrigin.y) / 0.58);
+  let dist = length(rel);
+  if (dist <= 10.0) { return 0.0; }
+
+  let progress = clamp(waveOrigin.w, 0.0, 1.0);
+  let ease = 1.0 - pow(1.0 - progress, 2.2);
+  let isDirectional = step(0.5, waveDir.z);
+  let maxR = mix(76.0, min(max(waveOrigin.z, 120.0) - 12.0, 360.0), isDirectional);
+  let r1 = mix(24.0, maxR, ease);
+  let r2 = r1 - 24.0;
+
+  let radialDir = rel / max(dist, 0.001);
+  let align = dot(radialDir, waveDir.xy);
+  let arcTaper = mix(1.0, smoothstep(0.48, 0.94, align), isDirectional);
+  let echoTaper = mix(0.42, smoothstep(0.62, 0.96, align) * 0.58, isDirectional);
+
+  let stroke1 = (1.0 - smoothstep(0.55, 1.95, abs(dist - r1))) * arcTaper;
+  let stroke2 = (1.0 - smoothstep(0.45, 1.50, abs(dist - r2))) * echoTaper;
+  return clamp(stroke1 + stroke2, 0.0, 1.0) * alpha;
 }
 
 @fragment
@@ -398,7 +485,7 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
 
   let waterLuma = dot(waterUniforms.uWaterColor.rgb, vec3<f32>(0.299, 0.587, 0.114));
   let jadeClarity = clamp((waterUniforms.uWaterColor.g - waterUniforms.uWaterColor.r) * 2.4, 0.0, 1.0) * smoothstep(0.14, 0.32, waterLuma);
-  let mistCalm = max(smoothstep(0.28, 0.10, waterUniforms.uDeepColor.a), mistBlend * 0.85);
+  let mistCalm = max(1.0 - smoothstep(0.10, 0.28, waterUniforms.uDeepColor.a), mistBlend * 0.85);
 
   let clarityPool = smoothstep(0.25, 0.88, swell2) * jadeClarity;
   col += (waterUniforms.uWaterColor.rgb * 0.28 + waterUniforms.uSheenColor.rgb * 0.18) * clarityPool * (0.28 + awakening * 0.08 * daylight);
@@ -409,7 +496,6 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let causticCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.96, 0.90, 0.72), daylight * awakening * 0.32);
   col += causticCol * dapple * waterUniforms.uParams.y * dappleWeight * (1.0 + daylight * awakening * 0.35);
 
-  // 1. Reusable minimalist water-ink current (independent of guidance)
   let currentStrength = clamp(waterUniforms.uCurrentDir.z, 0.0, 1.0);
   if (currentStrength > 0.01) {
     let relCurrent = vec2<f32>(
@@ -440,47 +526,6 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
       let inkCurrentCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.92, 0.87, 0.74), 0.28);
       col = mix(col, inkCurrentCol, lines * corridorMask * currentStrength * 0.30);
     }
-  }
-
-  // 2. Minimalist directional Water Bell arc
-  let bellAlpha = clamp(waterUniforms.uGuideDir.w, 0.0, 1.0);
-  if (bellAlpha > 0.005) {
-    let relBoat = vec2<f32>(
-      isoRelCam.x - waterUniforms.uGuideOrigin.x,
-      (isoRelCam.y - waterUniforms.uGuideOrigin.y) / 0.58
-    );
-    let distBoat = length(relBoat);
-    if (distBoat > 10.0) {
-      let targetDist = max(waterUniforms.uGuideOrigin.z, 120.0);
-      let bellProgress = clamp(waterUniforms.uGuideOrigin.w, 0.0, 1.0);
-      let ease = 1.0 - pow(1.0 - bellProgress, 2.2);
-      let r1 = mix(28.0, min(targetDist - 12.0, 360.0), ease);
-      let r2 = r1 - 24.0;
-
-      let radialDir = relBoat / max(distBoat, 0.001);
-      let align = dot(radialDir, waterUniforms.uGuideDir.xy);
-      let arcTaper = smoothstep(0.55, 0.96, align);
-
-      let stroke1 = (1.0 - smoothstep(0.4, 1.55, abs(distBoat - r1))) * arcTaper;
-      let stroke2 = (1.0 - smoothstep(0.35, 1.25, abs(distBoat - r2))) * smoothstep(0.68, 0.98, align) * 0.52;
-      let bellArc = clamp(stroke1 + stroke2, 0.0, 1.0) * bellAlpha;
-
-      let bellCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.95, 0.89, 0.72), 0.52);
-      col = mix(col, bellCol, bellArc * 0.54);
-    }
-  }
-
-  // 3. Minimalist flat-ink sunlit glints
-  let weatherDamp = (1.0 - rainBlend * 0.72) * (1.0 - mistBlend * 0.45);
-  if (weatherDamp > 0.02) {
-    let gp = worldPos + vec2<f32>(sin(worldPos.y * 0.01 + t * 0.3) * 10.0, 0.0);
-    let gA = flatInkGlint(gp, vec2<f32>(96.0, 46.0), timeSec, 0.56);
-    let gB = flatInkGlint(gp + vec2<f32>(48.0, 23.0), vec2<f32>(128.0, 58.0), timeSec * 0.85 + 1.9, 0.52);
-    let glint = clamp(gA * 0.8 + gB * 0.65, 0.0, 1.0);
-
-    let timeVis = mix(0.22, 1.0, daylight);
-    let glintCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.95, 0.92, 0.82), 0.35 + daylight * 0.45);
-    col = mix(col, glintCol, clamp(glint * 0.38 * timeVis * weatherDamp, 0.0, 0.48));
   }
 
   let uv = clamp(fragPx / max(waterUniforms.uResolution.xy, vec2<f32>(1.0, 1.0)), vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0));
@@ -515,14 +560,53 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let depthFade = smoothstep(0.08, 1.0, uv.y);
   col = mix(col, waterUniforms.uDeepColor.rgb, depthFade * mix(0.26, 0.20, jadeClarity));
 
+  let ambientStroke = flatInkWaveStroke(worldPos, vec2<f32>(148.0, 92.0), timeSec);
+  col = mix(col, waterUniforms.uSheenColor.rgb, ambientStroke * (1.0 - rainBlend * 0.45));
+
+  let weatherDamp = (1.0 - rainBlend * 0.68) * (1.0 - mistBlend * 0.38);
+  if (weatherDamp > 0.02) {
+    let gp = worldPos + vec2<f32>(sin(worldPos.y * 0.01 + t * 0.3) * 8.0, 0.0);
+    let gA = flatInkGlint(gp, vec2<f32>(92.0, 44.0), timeSec, 0.36);
+    let gB = flatInkGlint(gp + vec2<f32>(46.0, 22.0), vec2<f32>(124.0, 56.0), timeSec * 0.85 + 1.9, 0.42);
+    let glint = clamp(gA * 0.85 + gB * 0.72, 0.0, 1.0);
+
+    let timeVis = mix(0.36, 1.0, daylight);
+    let glintCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.98, 0.95, 0.84), 0.55 + daylight * 0.38);
+    col = mix(col, glintCol, clamp(glint * 0.58 * timeVis * weatherDamp, 0.0, 0.66));
+  }
+
+  let bellArc = clamp(
+    evalBellWave(isoRelCam, waterUniforms.uBellWave0, waterUniforms.uBellDir0) +
+      evalBellWave(isoRelCam, waterUniforms.uBellWave1, waterUniforms.uBellDir1),
+    0.0,
+    1.0
+  );
+  if (bellArc > 0.004) {
+    let bellCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.96, 0.91, 0.74), 0.62);
+    col = mix(col, bellCol, bellArc * 0.78);
+  }
+
   return vec4<f32>(col + _src.rgb * 0.0, 1.0);
 }
 `;
 
+function createEmptyBellSlot(): BellWaveSlot {
+  return {
+    timer: 0,
+    originX: 0,
+    originY: 0,
+    dirX: 1,
+    dirZ: 0,
+    targetDist: 0,
+    directional: false,
+  };
+}
+
 /**
  * Lightweight dual WebGPU (WGSL) + WebGL2 (GLSL) animated water surface filter.
- * Renders Stillwater's flat watercolor pond washes, quiet arched ink-wash glints,
- * directional Water Bell crescent arcs, and optional reusable water-current bands.
+ * Owns Stillwater's flat watercolor pond washes, ambient arched wave strokes,
+ * post-veil sunlit glints, 2-slot overlapping GPU Water Bell waves, and optional
+ * decoupled water-current bands.
  */
 export class WaterSurfaceFilter extends Filter {
   private mistBlend = 0;
@@ -531,8 +615,13 @@ export class WaterSurfaceFilter extends Filter {
   private awakeningBlend = 1;
   private daylightBlend = 0;
   private currentStrengthBlend = 0;
-  private bellWaveTimer = 0;
   private lastTimeSec: number | null = null;
+  private lastGuidance: WaterGuidanceInput | null = null;
+  private nextBellSlot = 0;
+  private readonly bellSlots: [BellWaveSlot, BellWaveSlot] = [
+    createEmptyBellSlot(),
+    createEmptyBellSlot(),
+  ];
 
   constructor() {
     const gpuProgram = GpuProgram.from({
@@ -557,8 +646,10 @@ export class WaterSurfaceFilter extends Filter {
           uParams: { value: new Float32Array([1.0, 0.08, 0.08, 1.0]), type: 'vec4<f32>' },
           uSkyColor: { value: new Float32Array([0.11, 0.17, 0.26, 1.0]), type: 'vec4<f32>' },
           uWeatherState: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
-          uGuideOrigin: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
-          uGuideDir: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
+          uBellWave0: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
+          uBellDir0: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
+          uBellWave1: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
+          uBellDir1: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
           uCurrentOrigin: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
           uCurrentDir: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
         }),
@@ -566,9 +657,22 @@ export class WaterSurfaceFilter extends Filter {
     });
   }
 
-  /** Launches a minimalist tapered crescent arc along the active Water Bell bearing. */
-  public triggerBellWave(): void {
-    this.bellWaveTimer = BELL_WAVE_DURATION_SEC;
+  /**
+   * Launches an overlapping GPU Water Bell wave. Snapshots the latest guidance
+   * bearing when a distant target exists, or emits a clean close-range GPU pulse
+   * when near a shrine or without an active target.
+   */
+  public triggerBellWave(guidanceOverride?: WaterGuidanceInput | null): void {
+    const g = guidanceOverride ?? this.lastGuidance;
+    const slot = this.bellSlots[this.nextBellSlot];
+    this.nextBellSlot = (this.nextBellSlot + 1) % 2;
+    slot.timer = BELL_WAVE_DURATION_SEC;
+    slot.originX = g ? g.boatIsoRelCamX : 0;
+    slot.originY = g ? g.boatIsoRelCamY : 0;
+    slot.dirX = g ? g.dirX : 1;
+    slot.dirZ = g ? g.dirZ : 0;
+    slot.targetDist = g ? g.targetDist : 0;
+    slot.directional = Boolean(g && g.targetDist > 36);
   }
 
   public update(
@@ -588,6 +692,7 @@ export class WaterSurfaceFilter extends Filter {
     guidance?: WaterGuidanceInput | null,
     current?: WaterCurrentInput | null,
   ): void {
+    this.lastGuidance = guidance ?? null;
     const clampedAwakening = Math.max(0, Math.min(1, awakeningRatio));
     const clampedDaylight = Math.max(0, Math.min(1, daylightAmount));
     const targetCurrentStrength = current ? Math.max(0, Math.min(1, current.strength)) : 0;
@@ -612,8 +717,10 @@ export class WaterSurfaceFilter extends Filter {
       this.awakeningBlend += (clampedAwakening - this.awakeningBlend) * slowRate;
       this.daylightBlend += (clampedDaylight - this.daylightBlend) * blendRate;
       this.currentStrengthBlend += (targetCurrentStrength - this.currentStrengthBlend) * blendRate;
-      if (this.bellWaveTimer > 0) {
-        this.bellWaveTimer = Math.max(0, this.bellWaveTimer - dt);
+      for (const slot of this.bellSlots) {
+        if (slot.timer > 0) {
+          slot.timer = Math.max(0, slot.timer - dt);
+        }
       }
     }
 
@@ -661,24 +768,26 @@ export class WaterSurfaceFilter extends Filter {
     ws[2] = this.breezeBlend;
     ws[3] = this.daylightBlend;
 
-    const bellProgress =
-      this.bellWaveTimer > 0 ? 1 - this.bellWaveTimer / BELL_WAVE_DURATION_SEC : 0;
-    const bellAlpha =
-      this.bellWaveTimer > 0 && guidance
-        ? Math.sin(bellProgress * Math.PI) * (1 - bellProgress * 0.2)
-        : 0;
+    const writeBellSlot = (
+      slot: BellWaveSlot,
+      waveArr: Float32Array,
+      dirArr: Float32Array,
+    ): void => {
+      const active = slot.timer > 0;
+      const progress = active ? 1 - slot.timer / BELL_WAVE_DURATION_SEC : 0;
+      const alpha = active ? Math.sin(progress * Math.PI) * (1 - progress * 0.18) : 0;
+      waveArr[0] = guidance ? guidance.boatIsoRelCamX : slot.originX;
+      waveArr[1] = guidance ? guidance.boatIsoRelCamY : slot.originY;
+      waveArr[2] = slot.targetDist;
+      waveArr[3] = progress;
+      dirArr[0] = slot.dirX;
+      dirArr[1] = slot.dirZ;
+      dirArr[2] = slot.directional ? 1 : 0;
+      dirArr[3] = alpha;
+    };
 
-    const go = u.uGuideOrigin as Float32Array;
-    go[0] = guidance ? guidance.boatIsoRelCamX : 0;
-    go[1] = guidance ? guidance.boatIsoRelCamY : 0;
-    go[2] = guidance ? guidance.targetDist : 0;
-    go[3] = bellProgress;
-
-    const gd = u.uGuideDir as Float32Array;
-    gd[0] = guidance ? guidance.dirX : 1;
-    gd[1] = guidance ? guidance.dirZ : 0;
-    gd[2] = 0;
-    gd[3] = bellAlpha;
+    writeBellSlot(this.bellSlots[0], u.uBellWave0 as Float32Array, u.uBellDir0 as Float32Array);
+    writeBellSlot(this.bellSlots[1], u.uBellWave1 as Float32Array, u.uBellDir1 as Float32Array);
 
     const co = u.uCurrentOrigin as Float32Array;
     co[0] = current ? current.originIsoRelCamX : 0;

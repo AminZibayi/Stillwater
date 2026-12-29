@@ -101,9 +101,9 @@ export class LanternGlowSystem {
   }
 
   /**
-   * Subtle non-spammy Water Bell response: releases 3 delicate golden radial motes
-   * (reusing `glowTex`) and 1 soft water ripple drifting partway from the boat along
-   * the current guidance bearing.
+   * Subtle non-spammy Water Bell response (dusk/midnight only): releases 3 delicate
+   * golden radial motes drifting partway from the boat along the active guidance bearing.
+   * Water-surface bell waves now render on the GPU in `WaterSurfaceFilter`.
    */
   public spawnDirectionalBellMotes(fromX: number, fromZ: number, toX: number, toZ: number): void {
     if (this.bellMoteCooldown > 0) return;

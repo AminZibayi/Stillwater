@@ -27,6 +27,7 @@ import {
 import { StampReflectionSystem } from '@/render/vfx/stampReflection';
 import { type WakeSample, WakeSystem } from '@/render/vfx/wake';
 import { WeatherSystem } from '@/render/vfx/weather';
+import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import { Container, Graphics, type Texture } from 'pixi.js';
 
 /**
@@ -317,6 +318,7 @@ export class PondVfx {
     silentGlideAlpha = 0,
     fireflyAnchors?: readonly FireflyAnchor[],
     spotlight?: SpotlightRenderInput,
+    solids: readonly IslandObstacle[] = [],
   ): void {
     this.currentSilentGlideAlpha = clamp(silentGlideAlpha, 0, 1);
     const safeZoom = Math.max(0.25, cameraZoom);
@@ -407,7 +409,7 @@ export class PondVfx {
       fireflyHex,
     );
 
-    // 8.2 Daytime guidance: sparse wind-borne petals & sunlit surface glints (dawn/jade)
+    // 8.2 Daytime petals: drawn on underGfx (below islands & boat) with solid/hull deflection
     const daylightFactor = getDaylightFactor(timeOfDay);
     this.daytimePetals.updateAndRender(
       dt,
@@ -420,7 +422,10 @@ export class PondVfx {
       worldViewH,
       daylightFactor,
       guidanceTarget,
-      og,
+      ug,
+      solids,
+      boatVx,
+      boatVz,
     );
 
     // 8.3 Optional delicate golden guiding motes triggered by Water Bell Space (dusk/midnight only)

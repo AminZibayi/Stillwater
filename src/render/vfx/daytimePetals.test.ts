@@ -151,4 +151,46 @@ describe('DaytimePetalsLayer', () => {
       .reduce((sum, p, i) => sum + (p.x - startBellX[i]), 0);
     expect(bellMoved).toBeGreaterThan(passiveMoved * 1.4);
   });
+
+  it('deflects petals outside solid island colliders and the boat hull', () => {
+    const layer = new DaytimePetalsLayer();
+    const gfx = createFakeGfx();
+    const island = { x: 180, z: 0, r: 48 };
+    runFrames(layer, gfx, 1, 5);
+    const particles = (
+      layer as unknown as {
+        particles: Array<{ x: number; z: number; vx: number; vz: number }>;
+      }
+    ).particles;
+    // Place one petal inside the island and one inside the boat hull
+    particles[0].x = 180;
+    particles[0].z = 0;
+    particles[1].x = 4;
+    particles[1].z = 2;
+
+    for (let i = 0; i < 6; i++) {
+      layer.updateAndRender(
+        1 / 30,
+        i / 30,
+        0,
+        0,
+        0,
+        0,
+        1280,
+        720,
+        1,
+        { x: 400, z: 0, passiveStrength: 0.75 },
+        gfx as unknown as Graphics,
+        [island],
+        20,
+        0,
+      );
+    }
+
+    expect(Math.hypot(particles[0].x - island.x, particles[0].z - island.z)).toBeGreaterThanOrEqual(
+      island.r + 7,
+    );
+    const hullNorm = Math.hypot(particles[1].x / 36, particles[1].z / 20);
+    expect(hullNorm).toBeGreaterThanOrEqual(1);
+  });
 });

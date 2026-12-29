@@ -319,15 +319,23 @@ export class RenderSystem {
       outpostPiers: collectOutpostPierCandidates(sim.world.sim),
       fallbackSundialPier: getNearestSundialPierWorldPos(boat.x, boat.z),
     });
-    let waterGuidance = null;
+    const boatIsoRelCamX = pose.x - camera.camXValue;
+    const boatIsoRelCamY = (pose.z - camera.camZValue) * ISO_SQUASH;
+    let waterGuidance = {
+      boatIsoRelCamX,
+      boatIsoRelCamY,
+      dirX: 1,
+      dirZ: 0,
+      targetDist: 0,
+    };
     if (guidanceTarget) {
       const gdx = toroidalDeltaX(pose.x, guidanceTarget.x);
       const gdz = toroidalDeltaZ(pose.z, guidanceTarget.z);
       const gdist = Math.hypot(gdx, gdz);
-      if (gdist > 36) {
+      if (gdist > 1) {
         waterGuidance = {
-          boatIsoRelCamX: pose.x - camera.camXValue,
-          boatIsoRelCamY: (pose.z - camera.camZValue) * ISO_SQUASH,
+          boatIsoRelCamX,
+          boatIsoRelCamY,
           dirX: gdx / gdist,
           dirZ: gdz / gdist,
           targetDist: gdist,
@@ -414,6 +422,7 @@ export class RenderSystem {
         phase: scenarioDirector.getPhase(),
         phaseElapsed: scenarioDirector.getPhaseElapsed(),
       },
+      world.getActiveIslands(),
     );
 
     // Smooth camera follow + continuous unwrapped delta tracking + smooth zoom (75%-200%)

@@ -1,6 +1,8 @@
 import { toroidalDeltaX, toroidalDeltaZ } from '@/content/biomes';
 import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
+import type { IslandObstacle } from '@/sim/physics/rowingSim';
+import { pushPointOutsideSolids, steerVelocityAroundSolids } from '@/sim/world/spatialRules';
 import type { Graphics } from 'pixi.js';
 import { lerpHexColor } from './color';
 import { type SmartGuidanceTarget, selectGuidedCorridorIndices } from './fireflies';
@@ -30,11 +32,15 @@ const GUIDED_BELL_COUNT = 7;
 const DAYTIME_SEPARATION_DIST = 62;
 const DAYTIME_ARRIVAL_SOFT_DIST = 165;
 const DAYTIME_ARRIVAL_INNER_DIST = 72;
+const PETAL_SOLID_PAD = 8;
+const BOAT_HULL_RX = 36;
+const BOAT_HULL_RZ = 20;
 
 /**
  * Daytime counterpart to the smart sparse fireflies: quiet flat-ink picture-book
- * petals drifting along the pond surface during `dawn`/`jade`. Sunlit shimmer ticks
- * now live in `WaterSurfaceFilter` on the GPU.
+ * petals drifting along the water surface (below islands and the boat) during
+ * `dawn`/`jade`, deflecting around island colliders and the boat hull.
+ * Sunlit shimmer ticks live in `WaterSurfaceFilter` on the GPU.
  */
 export class DaytimePetalsLayer {
   private readonly particles: DaytimePetal[] = [];
@@ -66,11 +72,52 @@ export class DaytimePetalsLayer {
     this.bellNudgeZ = boatZ;
   }
 
-  private seedParticle(p: DaytimePetal, camX: number, camZ: number, idx: number): void {
+  private pushOutsideBoatHull(
+    p: DaytimePetal,
+    boatX: number,
+    boatZ: number,
+    boatVx: number,
+    boatVz: number,
+  ): void {
+    const dx = toroidalDeltaX(boatX, p.x);
+    const dz = toroidalDeltaZ(boatZ, p.z);
+    const nx = dx / BOAT_HULL_RX;
+    const nz = dz / BOAT_HULL_RZ;
+    const normSq = nx * nx + nz * nz;
+    if (normSq >= 1) return;
+
+    const norm = Math.sqrt(Math.max(normSq, 1e-6));
+    const dirX = normSq > 1e-6 ? nx / norm : 1;
+    const dirZ = normSq > 1e-6 ? nz / norm : 0;
+    p.x = boatX + dirX * (BOAT_HULL_RX + 2);
+    p.z = boatZ + dirZ * (BOAT_HULL_RZ + 2);
+    const boatSpd = Math.hypot(boatVx, boatVz);
+    const wakePush = 14 + Math.min(36, boatSpd * 0.45);
+    p.vx += dirX * wakePush;
+    p.vz += dirZ * wakePush;
+  }
+
+  private seedParticle(
+    p: DaytimePetal,
+    camX: number,
+    camZ: number,
+    boatX: number,
+    boatZ: number,
+    idx: number,
+    solids: readonly IslandObstacle[],
+  ): void {
     const angle = ((idx + 0.5) / PETAL_COUNT) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
     const radius = 120 + Math.sqrt(((idx + Math.random()) % PETAL_COUNT) / PETAL_COUNT) * 620;
     p.x = camX + Math.cos(angle) * radius;
     p.z = camZ + Math.sin(angle) * radius * 0.88;
+    if (solids.length > 0) {
+      const clamped = pushPointOutsideSolids(p.x, p.z, PETAL_SOLID_PAD, solids);
+      if (clamped.pushed) {
+        p.x = clamped.x;
+        p.z = clamped.z;
+      }
+    }
+    this.pushOutsideBoatHull(p, boatX, boatZ, 0, 0);
     p.vx = 5 + Math.random() * 8;
     p.vz = (Math.random() - 0.5) * 5;
     p.yaw = Math.random() * Math.PI * 2;
@@ -89,6 +136,9 @@ export class DaytimePetalsLayer {
     daylightFactor: number,
     guidanceTarget: SmartGuidanceTarget | null | undefined,
     gfx: Graphics,
+    solids: readonly IslandObstacle[] = [],
+    boatVx = 0,
+    boatVz = 0,
   ): void {
     const targetWeight = clamp((daylightFactor - 0.15) * 1.35, 0, 1);
     this.dayWeight = lerp(this.dayWeight, targetWeight, Math.min(1, dt * 1.4));
@@ -128,7 +178,7 @@ export class DaytimePetalsLayer {
       const camDx = toroidalDeltaX(camX, p.x);
       const camDz = toroidalDeltaZ(camZ, p.z);
       if (!this.seeded || Math.hypot(camDx, camDz) > DAYTIME_RECYCLE_DIST) {
-        this.seedParticle(p, camX, camZ, idx);
+        this.seedParticle(p, camX, camZ, boatX, boatZ, idx, solids);
         continue;
       }
 
@@ -191,8 +241,36 @@ export class DaytimePetalsLayer {
       const drag = Math.exp((isGuided ? -0.72 : -0.9) * dt);
       p.vx *= drag;
       p.vz *= drag;
+
+      // Steer smoothly around island/shrine/pier colliders before integrating
+      if (solids.length > 0) {
+        const steered = steerVelocityAroundSolids(
+          p.x,
+          p.z,
+          p.vx,
+          p.vz,
+          PETAL_SOLID_PAD,
+          22,
+          solids,
+          dt,
+          78,
+        );
+        p.vx = steered.vx;
+        p.vz = steered.vz;
+      }
+
       p.x += p.vx * dt;
       p.z += p.vz * dt;
+
+      // Hard clamp outside solid shorelines and boat hull so petals never cross onto land or the skiff
+      if (solids.length > 0) {
+        const clamped = pushPointOutsideSolids(p.x, p.z, PETAL_SOLID_PAD, solids);
+        if (clamped.pushed) {
+          p.x = clamped.x;
+          p.z = clamped.z;
+        }
+      }
+      this.pushOutsideBoatHull(p, boatX, boatZ, boatVx, boatVz);
 
       const spd = Math.hypot(p.vx, p.vz);
       if (isGuided && spd > 4) {
@@ -259,10 +337,9 @@ export class DaytimePetalsLayer {
           py(-L * 0.5, 0),
         )
         .closePath()
-        .fill({ color: petalShadeHex, alpha: alpha * 0.48 });
+        .fill({ color: petalShadeHex, alpha: alpha * 0.52 });
     }
-
-    if (!this.seeded) this.seeded = true;
+    this.seeded = true;
   }
 
   public shiftOrigin(shiftX: number, shiftZ: number): void {
@@ -270,5 +347,7 @@ export class DaytimePetalsLayer {
       p.x += shiftX;
       p.z += shiftZ;
     }
+    this.bellNudgeX += shiftX;
+    this.bellNudgeZ += shiftZ;
   }
 }
