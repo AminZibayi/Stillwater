@@ -164,15 +164,28 @@ float guidingGlintAt(highp vec2 rel, vec2 center, float halfLen, float strength)
   return stroke * taper * strength;
 }
 
-// Evaluates one GPU Water Bell wave slot as a sparse sequence of guiding glints
+// Evaluates one GPU Water Bell slot: soft circular hull ripple always, plus 5 sparse guiding glints when directional
 float evalBellWave(highp vec2 isoRelCam, highp vec4 waveOrigin, vec4 waveDir) {
   float alpha = clamp(waveDir.w, 0.0, 1.0);
   if (alpha <= 0.005) return 0.0;
   highp vec2 rel = vec2(isoRelCam.x - waveOrigin.x, (isoRelCam.y - waveOrigin.y) / 0.58);
+  float dist = length(rel);
   float progress = clamp(waveOrigin.w, 0.0, 1.0);
   float isDirectional = step(0.5, waveDir.z);
   float sum = 0.0;
 
+  // Soft circular hull acoustic ripple on every chime
+  if (dist > 10.0) {
+    float ease = 1.0 - pow(1.0 - progress, 2.2);
+    float r1 = mix(22.0, 68.0, ease);
+    float r2 = r1 - 20.0;
+    float hullFade = 1.0 - smoothstep(0.55, 1.0, progress);
+    float ring1 = (1.0 - smoothstep(0.5, 1.65, abs(dist - r1))) * 0.62;
+    float ring2 = (1.0 - smoothstep(0.45, 1.4, abs(dist - r2))) * 0.34;
+    sum += (ring1 + ring2) * hullFade;
+  }
+
+  // Sparse sequence of 5 guiding glints stepping outward along the active target bearing
   if (isDirectional > 0.5) {
     vec2 dir = waveDir.xy;
     vec2 perp = vec2(-dir.y, dir.x);
@@ -188,13 +201,6 @@ float evalBellWave(highp vec2 isoRelCam, highp vec4 waveOrigin, vec4 waveDir) {
       float halfLen = mix(11.5, 7.5, frac);
       sum += guidingGlintAt(rel, pos, halfLen, pulse);
     }
-  } else {
-    float r = mix(32.0, 56.0, 1.0 - pow(1.0 - progress, 2.0));
-    float pulse = sin(progress * 3.14159) * 0.78;
-    sum += guidingGlintAt(rel, vec2(r, 0.0), 8.5, pulse);
-    sum += guidingGlintAt(rel, vec2(-r, 0.0), 8.5, pulse);
-    sum += guidingGlintAt(rel, vec2(0.0, r * 0.78), 7.5, pulse * 0.85);
-    sum += guidingGlintAt(rel, vec2(0.0, -r * 0.78), 7.5, pulse * 0.85);
   }
   return clamp(sum, 0.0, 1.0) * alpha;
 }
@@ -470,9 +476,20 @@ fn evalBellWave(isoRelCam: vec2<f32>, waveOrigin: vec4<f32>, waveDir: vec4<f32>)
   let alpha = clamp(waveDir.w, 0.0, 1.0);
   if (alpha <= 0.005) { return 0.0; }
   let rel = vec2<f32>(isoRelCam.x - waveOrigin.x, (isoRelCam.y - waveOrigin.y) / 0.58);
+  let dist = length(rel);
   let progress = clamp(waveOrigin.w, 0.0, 1.0);
   let isDirectional = step(0.5, waveDir.z);
   var sum = 0.0;
+
+  if (dist > 10.0) {
+    let ease = 1.0 - pow(1.0 - progress, 2.2);
+    let r1 = mix(22.0, 68.0, ease);
+    let r2 = r1 - 20.0;
+    let hullFade = 1.0 - smoothstep(0.55, 1.0, progress);
+    let ring1 = (1.0 - smoothstep(0.5, 1.65, abs(dist - r1))) * 0.62;
+    let ring2 = (1.0 - smoothstep(0.45, 1.4, abs(dist - r2))) * 0.34;
+    sum += (ring1 + ring2) * hullFade;
+  }
 
   if (isDirectional > 0.5) {
     let dir = waveDir.xy;
@@ -489,13 +506,6 @@ fn evalBellWave(isoRelCam: vec2<f32>, waveOrigin: vec4<f32>, waveDir: vec4<f32>)
       let halfLen = mix(11.5, 7.5, frac);
       sum += guidingGlintAt(rel, pos, halfLen, pulse);
     }
-  } else {
-    let r = mix(32.0, 56.0, 1.0 - pow(1.0 - progress, 2.0));
-    let pulse = sin(progress * 3.14159) * 0.78;
-    sum += guidingGlintAt(rel, vec2<f32>(r, 0.0), 8.5, pulse);
-    sum += guidingGlintAt(rel, vec2<f32>(-r, 0.0), 8.5, pulse);
-    sum += guidingGlintAt(rel, vec2<f32>(0.0, r * 0.78), 7.5, pulse * 0.85);
-    sum += guidingGlintAt(rel, vec2<f32>(0.0, -r * 0.78), 7.5, pulse * 0.85);
   }
   return clamp(sum, 0.0, 1.0) * alpha;
 }
