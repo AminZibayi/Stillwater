@@ -244,6 +244,7 @@ const PROTOTYPE_METHODS = [
   'constructor',
   'getPulseBeatIndex',
   'getPulseBeatPhase',
+  'getVolume',
   'performToggle',
   'playBottlePickupSequence',
   'playBuoyToll',

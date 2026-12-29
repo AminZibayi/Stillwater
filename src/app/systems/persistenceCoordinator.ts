@@ -67,6 +67,20 @@ export class PersistenceCoordinator {
     }, this.debounceMs) as unknown as number;
   }
 
+  public cancelAndDispose(): void {
+    this.dirty = false;
+    if (this.timer !== null) {
+      globalThis.clearTimeout(this.timer);
+      this.timer = null;
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.handlePageHide);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+  }
+
   public dispose(): void {
     if (this.timer !== null) {
       globalThis.clearTimeout(this.timer);

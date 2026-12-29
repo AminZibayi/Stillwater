@@ -191,6 +191,88 @@ export const BIOME_MOMENTS: Record<BiomeId, BiomeMomentDef> = {
   },
 };
 
+interface ScenarioConditions {
+  time: TimeOfDay;
+  weather: WeatherMode;
+}
+
+interface ResolvedBiomeMoment {
+  biomeId: BiomeId;
+  conditions: ScenarioConditions;
+}
+
+/**
+ * Canonical weather/time requirements for each global phenomenon. Weather-only phenomena
+ * leave `time` undefined so forcing them preserves the current time of day.
+ */
+const PHENOMENON_CONDITIONS: Record<
+  GlobalPhenomenonId,
+  { time?: TimeOfDay; weather: WeatherMode }
+> = {
+  breeze_reeds: { weather: 'breeze' },
+  morning_chorus: { time: 'dawn', weather: 'still' },
+  lantern_tide: { time: 'dusk', weather: 'still' },
+  raindrop_sanctuary: { weather: 'rain' },
+  starlight_mirror: { time: 'midnight', weather: 'still' },
+  silver_mist_veil: { weather: 'mist' },
+};
+
+/** Representative resonant time/weather pairing for each biome's signature moment. */
+const BIOME_MOMENT_PRESETS: Record<BiomeMomentId, ScenarioConditions> = {
+  reed_pipe_breeze: { time: 'dawn', weather: 'breeze' },
+  echoing_ring: { time: 'midnight', weather: 'mist' },
+  stepping_stone_congregation: { time: 'dawn', weather: 'rain' },
+  curtain_of_leaves: { time: 'dusk', weather: 'rain' },
+  the_unfurling: { time: 'dawn', weather: 'mist' },
+  silver_run: { time: 'jade', weather: 'rain' },
+  patient_heron: { time: 'dawn', weather: 'still' },
+  iridescent_halo: { time: 'jade', weather: 'still' },
+  tidal_resonance: { time: 'midnight', weather: 'still' },
+  seed_fluff_drift: { time: 'dusk', weather: 'breeze' },
+};
+
+/**
+ * Resolves the time/weather needed to realize a global phenomenon. Current conditions are
+ * preserved when they already satisfy the phenomenon; unknown ids return null.
+ */
+export function resolvePhenomenonConditions(
+  id: GlobalPhenomenonId,
+  currentTime: TimeOfDay,
+  currentWeather: WeatherMode,
+): ScenarioConditions | null {
+  const def = GLOBAL_PHENOMENA.find((p) => p.id === id);
+  if (!def) return null;
+  if (def.isEligible(currentTime, currentWeather)) {
+    return { time: currentTime, weather: currentWeather };
+  }
+  const required = PHENOMENON_CONDITIONS[id];
+  return {
+    time: required.time ?? currentTime,
+    weather: required.weather,
+  };
+}
+
+/**
+ * Resolves the biome and time/weather needed to realize a biome moment. When `exactPreset`
+ * is false (default), current conditions are preserved when they already resonate with the
+ * moment; when `exactPreset` is true, the canonical preset pair is always returned. Unknown
+ * ids return null.
+ */
+export function resolveBiomeMomentConditions(
+  id: BiomeMomentId,
+  currentTime: TimeOfDay,
+  currentWeather: WeatherMode,
+  exactPreset = false,
+): ResolvedBiomeMoment | null {
+  const moment = Object.values(BIOME_MOMENTS).find((m) => m.id === id);
+  if (!moment) return null;
+  const conditions =
+    !exactPreset && moment.resonanceMatch(currentTime, currentWeather)
+      ? { time: currentTime, weather: currentWeather }
+      : { ...BIOME_MOMENT_PRESETS[id] };
+  return { biomeId: moment.biomeId, conditions };
+}
+
 const BIOME_STILLNESS_POOLS: Record<BiomeId, readonly StillnessEncounterType[]> = {
   whispering_reeds: ['resting_dragonfly', 'golden_koi'],
   lantern_cove: ['drifting_wish', 'golden_koi'],
@@ -350,6 +432,40 @@ export class ScenarioDirector {
 
   getPhaseElapsed(): number {
     return this.phaseElapsed;
+  }
+
+  /**
+   * DEV-only trigger: immediately spotlights a known phenomenon or biome moment
+   * regardless of current time/weather eligibility. Starts in 'PRIMING' by default,
+   * or jumps directly to 'ACTIVE' (elapsed 0) when `options.startActive` is true.
+   */
+  forceTrigger(id: ScenarioId, options?: { startActive?: boolean }): boolean {
+    const phenomenon = GLOBAL_PHENOMENA.find((p) => p.id === id);
+    const biomeMoment = phenomenon
+      ? null
+      : (Object.values(BIOME_MOMENTS).find((moment) => moment.id === id) ?? null);
+    if (phenomenon) {
+      this.activeSpotlight = {
+        id: phenomenon.id,
+        kind: 'phenomenon',
+        biomeId: null,
+        resonant: true,
+      };
+    } else if (biomeMoment) {
+      this.activeSpotlight = {
+        id: biomeMoment.id,
+        kind: 'biome_moment',
+        biomeId: biomeMoment.biomeId,
+        resonant: true,
+      };
+    } else {
+      return false;
+    }
+    this.lastSpotlightId = id;
+    this.triggerCounts.set(id, (this.triggerCounts.get(id) ?? 0) + 1);
+    this.lastTriggeredAt.set(id, this.totalElapsed);
+    this.transitionSpotlightPhase(options?.startActive ? 'ACTIVE' : 'PRIMING', 0);
+    return true;
   }
 
   getStillnessElapsed(): number {

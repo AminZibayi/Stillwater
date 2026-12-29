@@ -40,10 +40,20 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: 'pnpm serve:dist',
-    url: 'http://127.0.0.1:4173/stillwater/',
-    reuseExistingServer: !process.env.CI,
-    timeout: 30_000,
-  },
+  webServer: [
+    {
+      command: 'pnpm serve:dist',
+      url: 'http://127.0.0.1:4173/stillwater/',
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
+    {
+      // Dev-only specs (developer control panel) run against the Vite dev server,
+      // which activates the dynamically imported dev bundle via import.meta.env.DEV.
+      command: 'pnpm exec vite --port 5173 --strictPort',
+      url: 'http://127.0.0.1:5173/',
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+  ],
 });
