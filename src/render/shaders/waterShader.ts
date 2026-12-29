@@ -116,7 +116,7 @@ float flatInkGlint(highp vec2 wp, vec2 cellSize, highp float timeSec, float dens
   vec2 rnd = hash22(id);
   if (rnd.y < densityCut) return 0.0;
 
-  float breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.85 + rnd.x * 0.85) + rnd.y * 6.2831)), 1.75);
+  float breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.85 + rnd.x * 0.85) + rnd.y * 6.2831)), 2.4);
   if (breath < 0.05) return 0.0;
 
   vec2 center = 0.22 + 0.56 * rnd + vec2(sin(timeSec * 0.42 + rnd.x * 6.2831) * 0.06, 0.0);
@@ -151,29 +151,52 @@ float inkCurrentLine(float along, float across, float laneY, float segLen, float
   return line * taper;
 }
 
-// Evaluates one GPU Water Bell wave slot (directional crescent arc or close-range soft pulse)
+// Single delicate arched flat-ink guiding glint tick at center in boat-relative water space
+float guidingGlintAt(highp vec2 rel, vec2 center, float halfLen, float strength) {
+  if (strength <= 0.01) return 0.0;
+  vec2 d = rel - center;
+  float nx = d.x / max(halfLen, 1.0);
+  if (abs(nx) > 1.0) return 0.0;
+  float archY = (1.0 - nx * nx) * -1.45;
+  float distToCurve = abs(d.y - archY);
+  float taper = 1.0 - smoothstep(0.16, 1.0, abs(nx));
+  float stroke = 1.0 - smoothstep(0.45, 1.35, distToCurve);
+  return stroke * taper * strength;
+}
+
+// Evaluates one GPU Water Bell wave slot as a sparse sequence of guiding glints
 float evalBellWave(highp vec2 isoRelCam, highp vec4 waveOrigin, vec4 waveDir) {
   float alpha = clamp(waveDir.w, 0.0, 1.0);
   if (alpha <= 0.005) return 0.0;
   highp vec2 rel = vec2(isoRelCam.x - waveOrigin.x, (isoRelCam.y - waveOrigin.y) / 0.58);
-  float dist = length(rel);
-  if (dist <= 10.0) return 0.0;
-
   float progress = clamp(waveOrigin.w, 0.0, 1.0);
-  float ease = 1.0 - pow(1.0 - progress, 2.2);
   float isDirectional = step(0.5, waveDir.z);
-  float maxR = mix(76.0, min(max(waveOrigin.z, 120.0) - 12.0, 360.0), isDirectional);
-  float r1 = mix(24.0, maxR, ease);
-  float r2 = r1 - 24.0;
+  float sum = 0.0;
 
-  vec2 radialDir = rel / max(dist, 0.001);
-  float align = dot(radialDir, waveDir.xy);
-  float arcTaper = mix(1.0, smoothstep(0.48, 0.94, align), isDirectional);
-  float echoTaper = mix(0.42, smoothstep(0.62, 0.96, align) * 0.58, isDirectional);
-
-  float stroke1 = (1.0 - smoothstep(0.55, 1.95, abs(dist - r1))) * arcTaper;
-  float stroke2 = (1.0 - smoothstep(0.45, 1.50, abs(dist - r2))) * echoTaper;
-  return clamp(stroke1 + stroke2, 0.0, 1.0) * alpha;
+  if (isDirectional > 0.5) {
+    vec2 dir = waveDir.xy;
+    vec2 perp = vec2(-dir.y, dir.x);
+    float maxDist = min(max(waveOrigin.z, 140.0) - 20.0, 320.0);
+    for (int i = 0; i < 5; i++) {
+      float fi = float(i);
+      float frac = fi / 4.0;
+      float d = mix(38.0, maxDist, frac);
+      float sway = sin(fi * 1.9 + 0.4) * 14.0;
+      vec2 pos = dir * d + perp * sway;
+      float p = clamp((progress - fi * 0.11) / 0.46, 0.0, 1.0);
+      float pulse = sin(p * 3.14159) * mix(1.0, 0.72, frac);
+      float halfLen = mix(11.5, 7.5, frac);
+      sum += guidingGlintAt(rel, pos, halfLen, pulse);
+    }
+  } else {
+    float r = mix(32.0, 56.0, 1.0 - pow(1.0 - progress, 2.0));
+    float pulse = sin(progress * 3.14159) * 0.78;
+    sum += guidingGlintAt(rel, vec2(r, 0.0), 8.5, pulse);
+    sum += guidingGlintAt(rel, vec2(-r, 0.0), 8.5, pulse);
+    sum += guidingGlintAt(rel, vec2(0.0, r * 0.78), 7.5, pulse * 0.85);
+    sum += guidingGlintAt(rel, vec2(0.0, -r * 0.78), 7.5, pulse * 0.85);
+  }
+  return clamp(sum, 0.0, 1.0) * alpha;
 }
 
 void main(void) {
@@ -285,24 +308,24 @@ void main(void) {
   float weatherDamp = (1.0 - rainBlend * 0.68) * (1.0 - mistBlend * 0.38);
   if (weatherDamp > 0.02) {
     highp vec2 gp = worldPos + vec2(sin(worldPos.y * 0.01 + t * 0.3) * 8.0, 0.0);
-    float gA = flatInkGlint(gp, vec2(92.0, 44.0), timeSec, 0.36);
-    float gB = flatInkGlint(gp + vec2(46.0, 22.0), vec2(124.0, 56.0), timeSec * 0.85 + 1.9, 0.42);
-    float glint = clamp(gA * 0.85 + gB * 0.72, 0.0, 1.0);
+    float gA = flatInkGlint(gp, vec2(176.0, 92.0), timeSec, 0.78);
+    float gB = flatInkGlint(gp + vec2(88.0, 46.0), vec2(228.0, 118.0), timeSec * 0.85 + 1.9, 0.82);
+    float glint = clamp(gA * 0.85 + gB * 0.68, 0.0, 1.0);
 
-    float timeVis = mix(0.36, 1.0, daylight);
+    float timeVis = mix(0.32, 1.0, daylight);
     vec3 glintCol = mix(uSheenColor.rgb, vec3(0.98, 0.95, 0.84), 0.55 + daylight * 0.38);
-    col = mix(col, glintCol, clamp(glint * 0.58 * timeVis * weatherDamp, 0.0, 0.66));
+    col = mix(col, glintCol, clamp(glint * 0.52 * timeVis * weatherDamp, 0.0, 0.6));
   }
 
-  // 2-slot overlapping GPU Water Bell waves (directional crescent arcs or close-range soft pulse)
-  float bellArc = clamp(
+  // 2-slot overlapping GPU Water Bell guiding glints
+  float bellGlints = clamp(
     evalBellWave(isoRelCam, uBellWave0, uBellDir0) + evalBellWave(isoRelCam, uBellWave1, uBellDir1),
     0.0,
     1.0
   );
-  if (bellArc > 0.004) {
-    vec3 bellCol = mix(uSheenColor.rgb, vec3(0.96, 0.91, 0.74), 0.62);
-    col = mix(col, bellCol, bellArc * 0.78);
+  if (bellGlints > 0.004) {
+    vec3 bellCol = mix(uSheenColor.rgb, vec3(0.98, 0.92, 0.72), 0.68);
+    col = mix(col, bellCol, bellGlints * 0.82);
   }
 
   finalColor = vec4(col + _src.rgb * 0.0, 1.0);
@@ -397,7 +420,7 @@ fn flatInkGlint(wp: vec2<f32>, cellSize: vec2<f32>, timeSec: f32, densityCut: f3
   let rnd = hash22(id);
   if (rnd.y < densityCut) { return 0.0; }
 
-  let breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.85 + rnd.x * 0.85) + rnd.y * 6.2831)), 1.75);
+  let breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.85 + rnd.x * 0.85) + rnd.y * 6.2831)), 2.4);
   if (breath < 0.05) { return 0.0; }
 
   let center = vec2<f32>(0.22) + 0.56 * rnd + vec2<f32>(sin(timeSec * 0.42 + rnd.x * 6.2831) * 0.06, 0.0);
@@ -431,28 +454,50 @@ fn inkCurrentLine(along: f32, across: f32, laneY: f32, segLen: f32, speed: f32, 
   return line * taper;
 }
 
+fn guidingGlintAt(rel: vec2<f32>, center: vec2<f32>, halfLen: f32, strength: f32) -> f32 {
+  if (strength <= 0.01) { return 0.0; }
+  let d = rel - center;
+  let nx = d.x / max(halfLen, 1.0);
+  if (abs(nx) > 1.0) { return 0.0; }
+  let archY = (1.0 - nx * nx) * -1.45;
+  let distToCurve = abs(d.y - archY);
+  let taper = 1.0 - smoothstep(0.16, 1.0, abs(nx));
+  let stroke = 1.0 - smoothstep(0.45, 1.35, distToCurve);
+  return stroke * taper * strength;
+}
+
 fn evalBellWave(isoRelCam: vec2<f32>, waveOrigin: vec4<f32>, waveDir: vec4<f32>) -> f32 {
   let alpha = clamp(waveDir.w, 0.0, 1.0);
   if (alpha <= 0.005) { return 0.0; }
   let rel = vec2<f32>(isoRelCam.x - waveOrigin.x, (isoRelCam.y - waveOrigin.y) / 0.58);
-  let dist = length(rel);
-  if (dist <= 10.0) { return 0.0; }
-
   let progress = clamp(waveOrigin.w, 0.0, 1.0);
-  let ease = 1.0 - pow(1.0 - progress, 2.2);
   let isDirectional = step(0.5, waveDir.z);
-  let maxR = mix(76.0, min(max(waveOrigin.z, 120.0) - 12.0, 360.0), isDirectional);
-  let r1 = mix(24.0, maxR, ease);
-  let r2 = r1 - 24.0;
+  var sum = 0.0;
 
-  let radialDir = rel / max(dist, 0.001);
-  let align = dot(radialDir, waveDir.xy);
-  let arcTaper = mix(1.0, smoothstep(0.48, 0.94, align), isDirectional);
-  let echoTaper = mix(0.42, smoothstep(0.62, 0.96, align) * 0.58, isDirectional);
-
-  let stroke1 = (1.0 - smoothstep(0.55, 1.95, abs(dist - r1))) * arcTaper;
-  let stroke2 = (1.0 - smoothstep(0.45, 1.50, abs(dist - r2))) * echoTaper;
-  return clamp(stroke1 + stroke2, 0.0, 1.0) * alpha;
+  if (isDirectional > 0.5) {
+    let dir = waveDir.xy;
+    let perp = vec2<f32>(-dir.y, dir.x);
+    let maxDist = min(max(waveOrigin.z, 140.0) - 20.0, 320.0);
+    for (var i = 0; i < 5; i = i + 1) {
+      let fi = f32(i);
+      let frac = fi / 4.0;
+      let d = mix(38.0, maxDist, frac);
+      let sway = sin(fi * 1.9 + 0.4) * 14.0;
+      let pos = dir * d + perp * sway;
+      let p = clamp((progress - fi * 0.11) / 0.46, 0.0, 1.0);
+      let pulse = sin(p * 3.14159) * mix(1.0, 0.72, frac);
+      let halfLen = mix(11.5, 7.5, frac);
+      sum += guidingGlintAt(rel, pos, halfLen, pulse);
+    }
+  } else {
+    let r = mix(32.0, 56.0, 1.0 - pow(1.0 - progress, 2.0));
+    let pulse = sin(progress * 3.14159) * 0.78;
+    sum += guidingGlintAt(rel, vec2<f32>(r, 0.0), 8.5, pulse);
+    sum += guidingGlintAt(rel, vec2<f32>(-r, 0.0), 8.5, pulse);
+    sum += guidingGlintAt(rel, vec2<f32>(0.0, r * 0.78), 7.5, pulse * 0.85);
+    sum += guidingGlintAt(rel, vec2<f32>(0.0, -r * 0.78), 7.5, pulse * 0.85);
+  }
+  return clamp(sum, 0.0, 1.0) * alpha;
 }
 
 @fragment
@@ -566,24 +611,24 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let weatherDamp = (1.0 - rainBlend * 0.68) * (1.0 - mistBlend * 0.38);
   if (weatherDamp > 0.02) {
     let gp = worldPos + vec2<f32>(sin(worldPos.y * 0.01 + t * 0.3) * 8.0, 0.0);
-    let gA = flatInkGlint(gp, vec2<f32>(92.0, 44.0), timeSec, 0.36);
-    let gB = flatInkGlint(gp + vec2<f32>(46.0, 22.0), vec2<f32>(124.0, 56.0), timeSec * 0.85 + 1.9, 0.42);
-    let glint = clamp(gA * 0.85 + gB * 0.72, 0.0, 1.0);
+    let gA = flatInkGlint(gp, vec2<f32>(176.0, 92.0), timeSec, 0.78);
+    let gB = flatInkGlint(gp + vec2<f32>(88.0, 46.0), vec2<f32>(228.0, 118.0), timeSec * 0.85 + 1.9, 0.82);
+    let glint = clamp(gA * 0.85 + gB * 0.68, 0.0, 1.0);
 
-    let timeVis = mix(0.36, 1.0, daylight);
+    let timeVis = mix(0.32, 1.0, daylight);
     let glintCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.98, 0.95, 0.84), 0.55 + daylight * 0.38);
-    col = mix(col, glintCol, clamp(glint * 0.58 * timeVis * weatherDamp, 0.0, 0.66));
+    col = mix(col, glintCol, clamp(glint * 0.52 * timeVis * weatherDamp, 0.0, 0.6));
   }
 
-  let bellArc = clamp(
+  let bellGlints = clamp(
     evalBellWave(isoRelCam, waterUniforms.uBellWave0, waterUniforms.uBellDir0) +
       evalBellWave(isoRelCam, waterUniforms.uBellWave1, waterUniforms.uBellDir1),
     0.0,
     1.0
   );
-  if (bellArc > 0.004) {
-    let bellCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.96, 0.91, 0.74), 0.62);
-    col = mix(col, bellCol, bellArc * 0.78);
+  if (bellGlints > 0.004) {
+    let bellCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.98, 0.92, 0.72), 0.68);
+    col = mix(col, bellCol, bellGlints * 0.82);
   }
 
   return vec4<f32>(col + _src.rgb * 0.0, 1.0);
