@@ -58,6 +58,7 @@ export interface HudCallbacks {
   onSelectCraft?: (craft: CraftType) => void;
   onOpenBottleLetter?: () => void;
   onCloseBottleLetter?: () => void;
+  onPaperMotionCue?: (mode: 'crumple' | 'origami', direction: 'close' | 'open') => void;
   onJournalReceipt?: () => void;
   onInteractWorldInstrument?: () => void;
   /** Launches the screen-space golden mote arc from `from` to `to`; invokes `onArrived` on bloom. */

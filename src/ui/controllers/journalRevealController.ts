@@ -4,7 +4,9 @@ import { getJournalNoteCopy, getPondArtCopy, m } from '@/platform/i18n';
 import type { StillwaterSaveV1 } from '@/platform/persistence';
 import type { JournalRevealKind, JournalRevealPayload } from '@/ui/hudTypes';
 import type { OverlayManager } from '@/ui/overlayManager';
+import type { PaperTuckRequest } from './bottleLetterController';
 import { prefersReducedMotion } from './hudDom';
+import { capturePaperSheetTextures } from './paperSheetSnapshot';
 import { buildSanctuaryChartSvg } from './sanctuaryChartSvg';
 import type { UiController } from './types';
 
@@ -29,6 +31,10 @@ interface JournalRevealDeps {
    * payload instead of overlapping — `flushPending` replays it once the blocker clears.
    */
   isBlocked?: () => boolean;
+  /** Optional shared 3D Canvas2D paper-tuck runner; returns true when it owns settlement. */
+  playPaperTuck?: (req: PaperTuckRequest) => boolean;
+  /** Cancels any active 3D paper-tuck motion cleanly before opening a new sheet. */
+  cancelPaperTuck?: () => void;
   prefersReducedMotion?: () => boolean;
 }
 
@@ -124,6 +130,8 @@ export class JournalRevealController implements UiController {
   private revealSettleTimer = 0;
   private focusTimer = 0;
   private pendingPayload: JournalRevealPayload | null = null;
+  private activeKind: JournalRevealKind = 'notes';
+  private paperMotionActive = false;
   private readonly reducedMotion: () => boolean;
   private readonly onKeyDown: (event: KeyboardEvent) => void;
 
@@ -163,7 +171,7 @@ export class JournalRevealController implements UiController {
   }
 
   public isClosing(): boolean {
-    return this.deps.dom.backdrop.classList.contains('is-closing');
+    return this.paperMotionActive || this.deps.dom.backdrop.classList.contains('is-closing');
   }
 
   public close(): boolean {
@@ -188,6 +196,52 @@ export class JournalRevealController implements UiController {
     dom.backdrop.setAttribute('aria-hidden', 'true');
     dom.sheet.blur();
 
+    if (!this.reducedMotion() && this.deps.playPaperTuck) {
+      const sheetRect = dom.sheet.getBoundingClientRect();
+      const width = Math.max(120, sheetRect.width || wrapRect.width || 360);
+      const height = Math.max(160, sheetRect.height || wrapRect.height || 460);
+      const previewImg = dom.preview.querySelector('img');
+      const previewTitle = dom.preview.querySelector('.journal-reveal-card-title')?.textContent;
+      const previewNote = dom.preview.querySelector('.journal-reveal-card-note')?.textContent;
+      const textures = capturePaperSheetTextures({
+        sheetEl: dom.sheet,
+        width,
+        height,
+        kicker: dom.kicker.textContent ?? undefined,
+        title: previewTitle ?? dom.title.textContent ?? undefined,
+        body: previewNote ?? undefined,
+        previewImage: previewImg instanceof HTMLImageElement ? previewImg : null,
+      });
+      this.paperMotionActive = true;
+      const started = this.deps.playPaperTuck({
+        mode: this.activeKind === 'notes' ? 'crumple' : 'origami',
+        direction: 'close',
+        frontTexture: textures.front,
+        backTexture: textures.back,
+        textureWidth: textures.width,
+        textureHeight: textures.height,
+        bounds: {
+          centerX: (sheetRect.left || wrapRect.left) + width * 0.5,
+          centerY: (sheetRect.top || wrapRect.top) + height * 0.5,
+          width,
+          height,
+          targetX,
+          targetY,
+        },
+        onComplete: () => {
+          this.paperMotionActive = false;
+          dom.wrap.classList.remove('is-paper-motion-hidden');
+          dom.backdrop.classList.remove('is-closing');
+          this.deps.onSettled();
+        },
+      });
+      if (started) {
+        dom.wrap.classList.add('is-paper-motion-hidden');
+        return true;
+      }
+      this.paperMotionActive = false;
+    }
+
     const duration = this.reducedMotion() ? 0 : 460;
     this.revealCloseTimer = window.setTimeout(() => {
       dom.backdrop.classList.remove('is-closing');
@@ -210,6 +264,12 @@ export class JournalRevealController implements UiController {
     window.clearTimeout(this.revealCloseTimer);
     window.clearTimeout(this.revealSettleTimer);
     window.clearTimeout(this.focusTimer);
+    if (this.paperMotionActive) {
+      this.paperMotionActive = false;
+      this.deps.cancelPaperTuck?.();
+      dom.wrap.classList.remove('is-paper-motion-hidden');
+    }
+    this.activeKind = payload.kind;
     this.deps.closeDrawers();
 
     dom.kicker.textContent = m.journal_reveal_kicker();

@@ -5,7 +5,10 @@ import type { RGB, TimeOfDay, WeatherMode } from '@/content/palettes';
 import { m } from '@/platform/i18n';
 import type { JournalTabId, StillwaterSaveV1, UnlockedTools } from '@/platform/persistence';
 import gsap from 'gsap';
-import { BottleLetterController } from './controllers/bottleLetterController';
+import {
+  BottleLetterController,
+  type PaperTuckRequest,
+} from './controllers/bottleLetterController';
 import { DrawerController } from './controllers/drawerController';
 import { HudControlsController } from './controllers/hudControlsController';
 import { type HudDom, createHudDom, syncHudTopInset } from './controllers/hudDom';
@@ -16,6 +19,7 @@ import {
   JournalRevealController,
   createJournalRevealPayload,
 } from './controllers/journalRevealController';
+import { PaperMotionEngine } from './controllers/paperMotionEngine';
 import { PopoverController } from './controllers/popoverController';
 import { QuestTrackerController } from './controllers/questTrackerController';
 import { SettingsHelpController } from './controllers/settingsHelpController';
@@ -54,11 +58,13 @@ export class HudController {
   private readonly journal: JournalController;
   private readonly bottleLetter: BottleLetterController;
   private readonly journalReveal: JournalRevealController;
+  private readonly paperMotion: PaperMotionEngine | null;
   private readonly whisper: WhisperController;
   private readonly telemetry: TelemetryController;
   private readonly vignette = new VignetteController();
   private readonly unlockRituals: UnlockRitualController<UnlockRitualPayload>;
   private readonly hudControls: HudControlsController;
+  private currentTimeOfDay: TimeOfDay = 'dusk';
   private celebratedBottleId: string | null = null;
   private clueStarBaselineSeeded = false;
 
@@ -115,6 +121,21 @@ export class HudController {
     });
     this.whisper = new WhisperController(this.runtime);
     this.telemetry = new TelemetryController(this.dom);
+    this.paperMotion = this.dom.paperMotionCanvas
+      ? new PaperMotionEngine(this.dom.paperMotionCanvas)
+      : null;
+    const playPaperTuck = (req: PaperTuckRequest): boolean => {
+      if (!this.paperMotion) return false;
+      this.paperMotion.play({
+        ...req,
+        timeOfDay: this.currentTimeOfDay,
+        onSoundCue: (mode, direction) => this.cb.onPaperMotionCue?.(mode, direction),
+      });
+      return true;
+    };
+    const cancelPaperTuck = (): void => {
+      this.paperMotion?.cancelAndSettle();
+    };
     this.bottleLetter = new BottleLetterController({
       dom: {
         backdrop: this.dom.bottleLetterBackdrop,
@@ -128,6 +149,8 @@ export class HudController {
       overlays: this.overlays,
       cb,
       closeDrawers: () => this.closeDrawers(),
+      playPaperTuck,
+      cancelPaperTuck,
       onSettled: () => {
         this.whisper.pulseJournalReceipt(true);
         this.scheduleUnlockRitualPump();
@@ -150,6 +173,8 @@ export class HudController {
       },
       overlays: this.overlays,
       closeDrawers: () => this.closeDrawers(),
+      playPaperTuck,
+      cancelPaperTuck,
       onSettled: () => {
         this.whisper.pulseJournalReceipt(true);
         this.scheduleUnlockRitualPump();
@@ -214,6 +239,7 @@ export class HudController {
   }
 
   public setTimeButton(time: TimeOfDay): void {
+    this.currentTimeOfDay = time;
     this.popovers.setTime(time);
   }
 
@@ -512,6 +538,7 @@ export class HudController {
     this.hudControls.dispose();
     this.bottleLetter.dispose();
     this.journalReveal.dispose();
+    this.paperMotion?.dispose();
     this.journal.dispose();
     this.wardrobe.dispose();
     this.settingsHelp.dispose();

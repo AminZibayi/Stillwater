@@ -359,6 +359,8 @@ export async function createGameRuntime(): Promise<void> {
     },
     onOpenBottleLetter: () => audio.playPaperUnfold(boat.x, boat.z),
     onCloseBottleLetter: () => audio.playPaperFold(boat.x, boat.z),
+    onPaperMotionCue: (mode, direction) =>
+      audio.playPaperMotionCue(mode, direction, boat.x, boat.z),
     onJournalReceipt: () => audio.playJournalTuck(boat.x, boat.z),
     onInteractWorldInstrument: () => {
       const nearby = simSlice.nearbyWorldInstrument;
