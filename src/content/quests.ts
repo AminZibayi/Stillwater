@@ -129,22 +129,6 @@ export function resolveAmbientQuest(input: AmbientQuestInput): AmbientQuestState
         hasTouchCopy: true,
       };
     }
-    if (!save.tools.wishLanterns) {
-      if (save.litSanctuaries.length >= WISH_LANTERN_UNLOCK_LIT_THRESHOLD) {
-        return {
-          id: 'onboard_return_boathouse',
-          kind: 'onboarding',
-          biomeId: 'lantern_cove',
-        };
-      }
-      return {
-        id: 'onboard_light_cove',
-        kind: 'onboarding',
-        biomeId: 'lantern_cove',
-        progress: save.litSanctuaries.length,
-        total: WISH_LANTERN_UNLOCK_LIT_THRESHOLD,
-      };
-    }
     if (!save.awakenedWaters.includes('lantern_cove')) {
       const total = getWaterAwakeningThreshold('lantern_cove');
       const coveLit =

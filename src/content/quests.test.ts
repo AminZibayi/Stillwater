@@ -1,11 +1,7 @@
 import { getWaterAwakeningThreshold } from '@/content/biomes';
 import { createDefaultSave } from '@/platform/persistence';
 import { describe, expect, it } from 'vitest';
-import {
-  WISH_LANTERN_UNLOCK_LIT_THRESHOLD,
-  countLitSanctuariesInBiome,
-  resolveAmbientQuest,
-} from './quests';
+import { countLitSanctuariesInBiome, resolveAmbientQuest } from './quests';
 
 describe('ambient quests resolver', () => {
   it('guides fresh onboarding step by step until release', () => {
@@ -49,27 +45,9 @@ describe('ambient quests resolver', () => {
       hasTouchCopy: true,
     });
 
-    // 3. Lighting shrines toward Wish Lantern threshold
+    // 3. First shrine lit progresses directly toward awakening Lantern Cove
+    // (Wish Lanterns now unlock organically via stillness drifting_wish pickup)
     save.litSanctuaries.push('lan:0,0');
-    expect(resolveAmbientQuest({ save })).toEqual({
-      id: 'onboard_light_cove',
-      kind: 'onboarding',
-      biomeId: 'lantern_cove',
-      progress: 1,
-      total: WISH_LANTERN_UNLOCK_LIT_THRESHOLD,
-    });
-
-    for (let i = 1; i < WISH_LANTERN_UNLOCK_LIT_THRESHOLD; i++) {
-      save.litSanctuaries.push(`lan:${i},0`);
-    }
-    expect(resolveAmbientQuest({ save })).toEqual({
-      id: 'onboard_return_boathouse',
-      kind: 'onboarding',
-      biomeId: 'lantern_cove',
-    });
-
-    // 4. Wish Lanterns unlocked, Lantern Cove not yet awakened
-    save.tools.wishLanterns = true;
     const coveThreshold = getWaterAwakeningThreshold('lantern_cove');
     expect(resolveAmbientQuest({ save, lanternCoveLitCount: 1 })).toEqual({
       id: 'onboard_awaken_cove',

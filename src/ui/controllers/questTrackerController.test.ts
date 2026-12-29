@@ -1,4 +1,4 @@
-import { WISH_LANTERN_UNLOCK_LIT_THRESHOLD } from '@/content/quests';
+import { getWaterAwakeningThreshold } from '@/content/biomes';
 import { getBottleCopy, m } from '@/platform/i18n';
 import { createDefaultSave } from '@/platform/persistence';
 import { HudController } from '@/ui/hudController';
@@ -83,21 +83,14 @@ describe('QuestTrackerController integration via HudController', () => {
 
     save.litSanctuaries.push('lan:0,0');
     hud.syncSaveView(save);
-    expect(root.dataset.questId).toBe('onboard_light_cove');
+    const coveThreshold = getWaterAwakeningThreshold('lantern_cove');
+    expect(root.dataset.questId).toBe('onboard_awaken_cove');
     expect(meta.textContent).toBe(
       m.quest_progress_shrines({
         progress: '1',
-        total: String(WISH_LANTERN_UNLOCK_LIT_THRESHOLD),
+        total: String(coveThreshold),
       }),
     );
-
-    for (let i = 1; i < WISH_LANTERN_UNLOCK_LIT_THRESHOLD; i++) {
-      save.litSanctuaries.push(`lan:${i},0`);
-    }
-    hud.syncSaveView(save);
-    expect(root.dataset.questId).toBe('onboard_return_boathouse');
-    expect(text.textContent).toBe(m.quest_onboard_return_boathouse());
-    expect(meta.textContent).toBe('');
 
     hud.dispose();
   });
