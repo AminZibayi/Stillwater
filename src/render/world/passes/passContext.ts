@@ -1,6 +1,6 @@
 import type { PondPalette, RGB, TimeOfDay, WeatherMode } from '@/content/palettes';
 import { rgbToHex } from '@/content/palettes';
-import { ISO_SQUASH } from '@/core/iso';
+import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp } from '@/core/math';
 import type { WorldFrameInput } from '@/render/world/frameInput';
 import { mixColor } from '@/render/world/proceduralArt';
@@ -114,6 +114,8 @@ export interface WorldPassContext {
   boatVz: number;
   boatFacing: number;
   boatSpeed: number;
+  bowIsoX: number;
+  bowIsoY: number;
   alertMul: number;
   camX: number;
   camZ: number;
@@ -174,6 +176,9 @@ export function buildWorldPassContext(
   const isDaylight = timeOfDay === 'dawn' || timeOfDay === 'jade';
 
   const boatSpeed = Math.hypot(boat.vx, boat.vz);
+  const boatIsoFallback = worldToIso(boat.x, boat.z);
+  const bowIsoX = boat.bowIsoX ?? boatIsoFallback.x + boat.facing * 38.5;
+  const bowIsoY = boat.bowIsoY ?? boatIsoFallback.y - 8.2;
   const safeZoom = Math.max(0.25, camera.zoom);
   const worldViewW = camera.width / safeZoom;
   const worldViewH = camera.height / safeZoom;
@@ -194,6 +199,8 @@ export function buildWorldPassContext(
     boatVz: boat.vz,
     boatFacing: boat.facing,
     boatSpeed,
+    bowIsoX,
+    bowIsoY,
     alertMul,
     camX,
     camZ,

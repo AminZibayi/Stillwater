@@ -605,6 +605,12 @@ export class WorldView {
           ctx.mooredPierActive,
           ctx.playerHull,
           ctx.timeOfDay,
+          {
+            dt: ctx.dt,
+            bowIsoX: ctx.bowIsoX,
+            bowIsoY: ctx.bowIsoY,
+            onMooringRipple: ctx.cb.onMooringRipple,
+          },
         );
       }
 

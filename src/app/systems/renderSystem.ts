@@ -220,6 +220,7 @@ export class RenderSystem {
       palette,
       services.weather,
     );
+    const bowIso = boatRenderer.getBowAttachmentIsoPos(boat, pose);
     const worldFrameInput: WorldFrameInput = {
       time: { dt, nowSec: elapsed },
       boat: {
@@ -228,6 +229,8 @@ export class RenderSystem {
         vx: boat.vx,
         vz: boat.vz,
         facing: boat.facingVisual,
+        bowIsoX: bowIso.x,
+        bowIsoY: bowIso.y,
       },
       camera: {
         x: camera.camXValue,

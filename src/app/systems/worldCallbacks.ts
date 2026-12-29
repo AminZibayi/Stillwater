@@ -42,6 +42,15 @@ export function createWorldCallbacks(deps: {
         maxAlpha: 0.28,
       });
     },
+    onMooringRipple: (wx, wz) => {
+      deps.vfx.spawnSoftWaterRing(wx, wz, {
+        startRadius: 7,
+        endRadius: 24,
+        duration: 1.35,
+        maxAlpha: 0.34,
+        width: 1.0,
+      });
+    },
   };
 }
 

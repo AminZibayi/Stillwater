@@ -18,6 +18,8 @@ export interface WorldFrameInput {
     vx: number;
     vz: number;
     facing: number;
+    bowIsoX?: number;
+    bowIsoY?: number;
   };
   camera: {
     x: number;

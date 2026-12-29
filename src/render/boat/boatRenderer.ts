@@ -152,6 +152,47 @@ export class BoatRenderer {
     return getCostume(this.previewCostumeId ?? this.equippedCostumeId);
   }
 
+  /** Computes the accurate bow mooring attachment point in world-isometric coordinates. */
+  public getBowAttachmentIsoPos(
+    boat: BoatSimulation,
+    pose?: { x: number; z: number },
+  ): { x: number; y: number } {
+    const rx = pose?.x ?? boat.x;
+    const rz = pose?.z ?? boat.z;
+    const iso = worldToIso(rx, rz);
+    const waveBob = Math.sin(boat.bobPhase) * 1.45 + Math.sin(boat.bobPhase * 0.61 + 1.2) * 0.55;
+    const originY = iso.y + waveBob + boat.heave * 0.42;
+
+    // Bow stem tips mirror skiffRenderer / quietLaunchRenderer; the mooring ring sits just
+    // inboard of and below the tip (the braided hemp loop on the default skiff).
+    const hull = this.getActiveBoatSkin().hullStyle;
+    let tipX = 44.0;
+    let tipY = -13.4;
+    if (this.getActiveCraft() === 'quiet_launch') {
+      tipX = 48.5;
+      tipY = -13.8;
+    } else if (hull === 'willow_sprigs') {
+      tipX = 45.0;
+      tipY = -14.5;
+    } else if (hull === 'brass_trim') {
+      tipX = 44.5;
+      tipY = -14.2;
+    }
+    const localBowX = tipX - 5.5;
+    const localBowY = tipY + 5.2;
+
+    const sx = localBowX * boat.facingVisual;
+    const sy = localBowY;
+    const rot = boat.pitch + boat.yawOffset * 0.13;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+
+    return {
+      x: iso.x + sx * cos - sy * sin,
+      y: originY + sx * sin + sy * cos,
+    };
+  }
+
   public render(
     boat: BoatSimulation,
     palette: PondPalette,

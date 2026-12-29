@@ -11,6 +11,7 @@ import {
   buildHexHull,
   isoPtsToWorldHull,
 } from './chunkPlacement';
+import { MooringRopeView } from './mooringRopeView';
 import type { BiomeSignatureProp, ColliderEntry, MooringPier } from './worldTypes';
 
 /** Shared render layers and texture inputs required to build streamed chunk landmarks. */
@@ -63,13 +64,19 @@ export function createOriginBoathouse(
 
   const container = new Container();
   const gfx = new Graphics();
+  const bollardGfx = new Graphics();
+  const mooringRope = new MooringRopeView();
   const bulbGfx = new Graphics();
   const glow = new GlowFilter({ distance: 12, outerStrength: 1.9, color: 0xf2c27c });
   bulbGfx.filters = [glow];
   container.addChild(gfx);
+  container.addChild(mooringRope.backContainer);
+  container.addChild(bollardGfx);
   container.addChild(bulbGfx);
   container.zIndex = Math.round(BOATHOUSE_LAYOUT.pierZ + oz + 12);
   deps.entityLayer.addChild(container);
+  mooringRope.frontContainer.zIndex = container.zIndex + 1;
+  deps.entityLayer.addChild(mooringRope.frontContainer);
 
   const slipGfx = new Graphics();
   deps.surfaceLayer.addChild(slipGfx);
@@ -112,6 +119,8 @@ export function createOriginBoathouse(
     colliders: colliderEntries,
     container,
     gfx,
+    bollardGfx,
+    mooringRope,
     bulbGfx,
     glow,
     lightPool,
@@ -154,13 +163,19 @@ export function createOutpostPier(
 
   const container = new Container();
   const gfx = new Graphics();
+  const bollardGfx = new Graphics();
+  const mooringRope = new MooringRopeView();
   const bulbGfx = new Graphics();
   const glow = new GlowFilter({ distance: 10, outerStrength: 1.6, color: 0xf2c27c });
   bulbGfx.filters = [glow];
   container.addChild(gfx);
+  container.addChild(mooringRope.backContainer);
+  container.addChild(bollardGfx);
   container.addChild(bulbGfx);
   container.zIndex = Math.round(pz + 4);
   deps.entityLayer.addChild(container);
+  mooringRope.frontContainer.zIndex = container.zIndex + 1;
+  deps.entityLayer.addChild(mooringRope.frontContainer);
 
   const slipGfx = new Graphics();
   deps.surfaceLayer.addChild(slipGfx);
@@ -207,6 +222,8 @@ export function createOutpostPier(
     ],
     container,
     gfx,
+    bollardGfx,
+    mooringRope,
     bulbGfx,
     glow,
     lightPool,

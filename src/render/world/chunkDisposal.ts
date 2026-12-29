@@ -90,6 +90,7 @@ export function unloadChunkView(
     const pier = ch.pier;
     bag.add({
       destroy: () => {
+        pier.mooringRope.destroy();
         pier.container.destroy({ children: true });
         pier.isletContainer?.destroy({ children: true });
         pier.cabinContainer?.destroy({ children: true });
