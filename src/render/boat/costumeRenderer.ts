@@ -26,16 +26,21 @@ export function drawBowMooringCleat(
   g.circle(x, y + 0.9, 1.35).stroke({ width: 0.9, color: ringColor });
   // Short braided hemp tie loop resting neatly beneath the bow when unmoored
   if (showRestingLoop) {
-    g.arc(x - 1.0, y + 2.2, 1.85, 0.2, Math.PI * 1.12).stroke({
-      width: 1.85,
-      color: INK,
-      cap: 'round',
-    });
-    g.arc(x - 1.0, y + 2.2, 1.85, 0.2, Math.PI * 1.12).stroke({
-      width: 0.95,
-      color: 0xc2ab82,
-      cap: 'round',
-    });
+    // Call beginPath() before each arc() so PixiJS v8 does not chain from the prior path's last point
+    g.beginPath()
+      .arc(x - 1.0, y + 2.2, 1.85, 0.2, Math.PI * 1.12)
+      .stroke({
+        width: 1.85,
+        color: INK,
+        cap: 'round',
+      });
+    g.beginPath()
+      .arc(x - 1.0, y + 2.2, 1.85, 0.2, Math.PI * 1.12)
+      .stroke({
+        width: 0.95,
+        color: 0xc2ab82,
+        cap: 'round',
+      });
   }
 }
 

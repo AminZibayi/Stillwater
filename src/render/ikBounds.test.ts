@@ -1,7 +1,8 @@
 import { getCostume } from '@/content/cosmetics';
 import { BoatSimulation, projBoat3D, solveTwoBoneIK } from '@/sim/physics/rowingSim';
+import { Graphics } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import { computeTorsoSpine } from './boat/costumeRenderer';
+import { computeTorsoSpine, drawBowMooringCleat } from './boat/costumeRenderer';
 import {
   QUIET_LAUNCH_FOREARM,
   QUIET_LAUNCH_UPPER_ARM,
@@ -368,6 +369,18 @@ describe('Skiff Concept B + Rig 2 Kai paddle & skeleton anatomy bounds', () => {
       expect(dist(spine.pFarSh, farHand)).toBeLessThan(upper + fore);
       expect(nearEl.y).toBeGreaterThan(spine.pNearSh.y);
       expect(farEl.y).toBeGreaterThan(spine.pFarSh.y);
+    }
+  });
+
+  it('keeps bow mooring cleat resting-loop arcs detached from prior path points', () => {
+    const g = new Graphics();
+    drawBowMooringCleat(g, 33.5, -1.3, 0xd6bd8d, 0x3b302a, true);
+    const strokeInstructions = g.context.instructions.filter((inst) => inst.action === 'stroke');
+    // 1 plate + 2 ring strokes + 2 resting-loop arc strokes
+    expect(strokeInstructions).toHaveLength(5);
+    for (const inst of strokeInstructions.slice(3)) {
+      const subActions = inst.data.path.instructions.map((p: { action: string }) => p.action);
+      expect(subActions).toEqual(['arc']);
     }
   });
 });
