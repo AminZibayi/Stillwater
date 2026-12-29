@@ -5,6 +5,8 @@ import type { HudRuntime } from './hudRuntime';
 import type { UiController } from './types';
 
 const TOOL_ENTRANCE_TTL_MS = 800;
+const TOOL_CALLOUT_TTL_MS = 12000;
+const TOOL_CALLOUT_FADE_MS = 600;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 type CalloutToolKey = keyof UnlockedTools | 'autoDrift';
@@ -185,6 +187,8 @@ export class SettingsHelpController implements UiController {
   private readonly disposers: Array<() => void> = [];
   private readonly onPointerChange: () => void;
   private readonly toolCallouts = new Map<CalloutToolKey, HTMLElement>();
+  private readonly calloutTimers = new Map<CalloutToolKey, number>();
+  private readonly calloutFadeTimers = new Map<CalloutToolKey, number>();
   private readonly entranceTimers = new Map<CalloutToolKey, number>();
   private readonly deferredToolCallouts = new Set<CalloutToolKey>();
 
@@ -428,9 +432,31 @@ export class SettingsHelpController implements UiController {
     callout.appendChild(glyph);
     spec.buttonEl.appendChild(callout);
     this.toolCallouts.set(spec.toolKey, callout);
+    // Fade the keycap chip softly after a calm reading window even if untried;
+    // the ambient .tool-untried glow stays until the player uses the tool.
+    const fadeTimer = window.setTimeout(() => {
+      this.calloutTimers.delete(spec.toolKey);
+      callout.classList.add('is-fading');
+      const removeTimer = window.setTimeout(() => {
+        this.calloutFadeTimers.delete(spec.toolKey);
+        this.removeToolCallout(spec.toolKey);
+      }, TOOL_CALLOUT_FADE_MS);
+      this.calloutFadeTimers.set(spec.toolKey, removeTimer);
+    }, TOOL_CALLOUT_TTL_MS);
+    this.calloutTimers.set(spec.toolKey, fadeTimer);
   }
 
   private removeToolCallout(toolKey: CalloutToolKey): void {
+    const timer = this.calloutTimers.get(toolKey);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      this.calloutTimers.delete(toolKey);
+    }
+    const fadeTimer = this.calloutFadeTimers.get(toolKey);
+    if (fadeTimer !== undefined) {
+      window.clearTimeout(fadeTimer);
+      this.calloutFadeTimers.delete(toolKey);
+    }
     const callout = this.toolCallouts.get(toolKey);
     if (callout) {
       callout.remove();
@@ -461,6 +487,10 @@ export class SettingsHelpController implements UiController {
 
   public dispose(): void {
     this.deferredToolCallouts.clear();
+    for (const timer of this.calloutTimers.values()) window.clearTimeout(timer);
+    this.calloutTimers.clear();
+    for (const timer of this.calloutFadeTimers.values()) window.clearTimeout(timer);
+    this.calloutFadeTimers.clear();
     for (const timer of this.entranceTimers.values()) window.clearTimeout(timer);
     this.entranceTimers.clear();
     for (const callout of this.toolCallouts.values()) callout.remove();

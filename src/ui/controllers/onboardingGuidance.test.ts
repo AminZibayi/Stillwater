@@ -191,9 +191,17 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
     expect(chimeBtn.classList.contains('tool-untried')).toBe(true);
     expect(calloutFor(chimeBtn)).not.toBeNull();
 
-    // Callout persists well past the old 3.4s window until the tool is actually tried.
+    // Callout stays readable well past the old 3.4s window, then fades smoothly at 12s even if untried.
     vi.advanceTimersByTime(10000);
     expect(calloutFor(chimeBtn)).not.toBeNull();
+    expect(calloutFor(chimeBtn)?.classList.contains('is-fading')).toBe(false);
+    expect(chimeBtn.classList.contains('tool-untried')).toBe(true);
+
+    vi.advanceTimersByTime(1200);
+    expect(calloutFor(chimeBtn)?.classList.contains('is-fading')).toBe(true);
+    vi.advanceTimersByTime(600);
+    expect(calloutFor(chimeBtn)).toBeNull();
+    // Ambient untried glow remains until first real use.
     expect(chimeBtn.classList.contains('tool-untried')).toBe(true);
 
     hud.markToolTried('waterBell');
