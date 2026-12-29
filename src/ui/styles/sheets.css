@@ -1,7 +1,7 @@
 /* Diegetic Ink & Paper Water-Wash Scrim Sheets */
 .ink-sheet {
   position: fixed;
-  top: max(78px, calc(var(--hud-top-bottom, 68px) + 10px));
+  top: max(68px, calc(var(--hud-controls-bottom, var(--hud-top-bottom, 56px)) + 12px));
   inset-inline-end: max(24px, calc(12px + env(safe-area-inset-right, 0px)));
   width: min(312px, calc(100vw - 36px));
   max-height: calc(100vh - 102px);

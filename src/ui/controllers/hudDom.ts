@@ -208,6 +208,14 @@ export function syncHudTopInset(dom: HudDom): void {
   if (rect.bottom > 0) {
     document.documentElement.style.setProperty('--hud-top-bottom', `${Math.ceil(rect.bottom)}px`);
   }
+  const controls = dom.hudTop.querySelector<HTMLElement>('.top-controls');
+  const controlsBottom = controls ? controls.getBoundingClientRect().bottom : rect.bottom;
+  if (controlsBottom > 0) {
+    document.documentElement.style.setProperty(
+      '--hud-controls-bottom',
+      `${Math.ceil(controlsBottom)}px`,
+    );
+  }
 }
 
 export function prefersReducedMotion(): boolean {
