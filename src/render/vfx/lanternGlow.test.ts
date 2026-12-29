@@ -33,7 +33,7 @@ describe('LanternGlowSystem daylight gating', () => {
     system.spawnConvergenceWave(0, 0);
 
     expect(convergenceLayer.children).toHaveLength(0);
-    expect(spawnSoftWaterRing).toHaveBeenCalledTimes(5); // 5 convergence rings (bell wave is in GPU water shader)
+    expect(spawnSoftWaterRing).toHaveBeenCalledTimes(6); // 1 directional bell ring + 5 convergence
     expect(spawnConvergencePetals).toHaveBeenCalledTimes(1);
   });
 

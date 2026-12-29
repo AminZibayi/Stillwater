@@ -5,7 +5,7 @@ import {
   evaluateCosmeticUnlocks,
   evaluateQuietLaunchUnlock,
 } from '@/content/cosmetics';
-import { type TimeOfDay, type WeatherMode, getThemeSpec } from '@/content/palettes';
+import { type TimeOfDay, type WeatherMode, getThemeSpec, rgbToHex } from '@/content/palettes';
 import {
   getBoatSkinCopy,
   getBottleCopy,
@@ -239,6 +239,7 @@ export class MissionSystem {
       missionController,
       inputState,
       clickTarget,
+      palette,
       targetTime,
       weather,
       elapsed,
@@ -254,6 +255,7 @@ export class MissionSystem {
       missionController: this.services.missionController,
       inputState: this.input.inputState,
       clickTarget: this.input.clickTarget,
+      palette: this.render.palette,
       targetTime: this.services.targetTime,
       weather: this.services.weather,
       elapsed: this.sim.simElapsed,
@@ -264,8 +266,8 @@ export class MissionSystem {
     const activeBiome = getBiomeAtWorld(boat.x, boat.z);
     const lens = scenarioDirector.getLensModifiers(targetTime, weather, activeBiome.id);
     hud.pulseChimeButton();
+    vfx.spawnChimePulse(boat.x, boat.z, rgbToHex(palette.lanternGlow));
     vfx.triggerGuidanceBellNudge(boat.x, boat.z);
-    this.render.waterFilter.triggerBellWave();
     audio.playChime(boat.x, boat.z);
     if (scenarioDirector.notifyChime(targetTime, weather)) {
       this.checkUnlocks();

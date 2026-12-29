@@ -57,7 +57,8 @@ export class EddySystem {
 
   /** Emits celebratory golden ripples and slow drifting petals for rituals & blooms. */
   public spawnGoldenPetals(wx: number, wz: number, spawnRipple: SpawnRippleFn): void {
-    spawnRipple(wx, wz, 46, 1.25, 1.0, 0.36, 0xf2c27c);
+    spawnRipple(wx, wz, 195, 3.0, 1.9, 0.82, 0xf2c27c);
+    spawnRipple(wx, wz, 128, 2.3, 1.3, 0.64, 0xf5dcb0);
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
       const spd = 16 + Math.random() * 24;

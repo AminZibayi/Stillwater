@@ -4,17 +4,9 @@ import {
   getChunkPierWorldPos,
   getNearestSundialPierWorldPos,
   hasPierSundial,
-  toroidalDeltaX,
-  toroidalDeltaZ,
   toroidalDistance,
 } from '@/content/biomes';
-import {
-  ISO_SQUASH,
-  blendTheme,
-  getDaylightFactor,
-  rgbToHex,
-  worldToIso,
-} from '@/content/palettes';
+import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
 import { type AtmosphereTuningOverrides, DEFAULT_ATMOSPHERE_TUNING } from '@/core/devTypes';
 import { addUnique } from '@/core/math';
 import { m } from '@/platform/i18n';
@@ -319,29 +311,6 @@ export class RenderSystem {
       outpostPiers: collectOutpostPierCandidates(sim.world.sim),
       fallbackSundialPier: getNearestSundialPierWorldPos(boat.x, boat.z),
     });
-    const boatIsoRelCamX = pose.x - camera.camXValue;
-    const boatIsoRelCamY = (pose.z - camera.camZValue) * ISO_SQUASH;
-    let waterGuidance = {
-      boatIsoRelCamX,
-      boatIsoRelCamY,
-      dirX: 1,
-      dirZ: 0,
-      targetDist: 0,
-    };
-    if (guidanceTarget) {
-      const gdx = toroidalDeltaX(pose.x, guidanceTarget.x);
-      const gdz = toroidalDeltaZ(pose.z, guidanceTarget.z);
-      const gdist = Math.hypot(gdx, gdz);
-      if (gdist > 1) {
-        waterGuidance = {
-          boatIsoRelCamX,
-          boatIsoRelCamY,
-          dirX: gdx / gdist,
-          dirZ: gdz / gdist,
-          targetDist: gdist,
-        };
-      }
-    }
     const camIsoForShader = worldToIso(camera.unwrappedX, camera.unwrappedZ);
     waterFilter.update(
       elapsed,
@@ -357,7 +326,6 @@ export class RenderSystem {
       waterAwakening,
       services.weather,
       daylight,
-      waterGuidance,
     );
     skyFilter.update(
       dt,

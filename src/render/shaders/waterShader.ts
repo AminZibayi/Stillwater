@@ -1,16 +1,8 @@
 import type { RGB, WaterShaderParams, WeatherMode } from '@/content/palettes';
 import { Filter, GlProgram, GpuProgram, UniformGroup } from 'pixi.js';
 
-export interface WaterGuidanceInput {
-  boatIsoRelCamX: number;
-  boatIsoRelCamY: number;
-  dirX: number;
-  dirZ: number;
-  targetDist: number;
-}
-
 /**
- * Reusable minimalist ink-wash water current band, decoupled from guidance.
+ * Reusable minimalist ink-wash water current band.
  * Pass to `WaterSurfaceFilter.update(..., current)` for physical river/channel
  * currents elsewhere in the world; omit or pass `null` to keep currents off.
  */
@@ -22,18 +14,6 @@ export interface WaterCurrentInput {
   length: number;
   strength: number;
 }
-
-interface BellWaveSlot {
-  timer: number;
-  originX: number;
-  originY: number;
-  dirX: number;
-  dirZ: number;
-  targetDist: number;
-  directional: boolean;
-}
-
-const BELL_WAVE_DURATION_SEC = 2.6;
 
 const GL_VERT = `in vec2 aPosition;
 out vec2 vTextureCoord;
@@ -70,10 +50,6 @@ uniform vec4 uSheenColor;          // rgb 0..1, a = sheenIntensity
 uniform vec4 uParams;              // x = waveScale, y = causticStrength, z = horizonBandY, w = cameraZoom
 uniform vec4 uSkyColor;            // rgb = sky horizon 0..1, a = awakeningRatio 0..1
 uniform vec4 uWeatherState;        // x = mistBlend, y = rainBlend, z = breezeBlend, w = daylightAmount
-uniform highp vec4 uBellWave0;     // xy = origin iso rel screen center, z = targetDist, w = progress 0..1
-uniform vec4 uBellDir0;            // xy = world unit dir, z = directional (0 or 1), w = alpha 0..1
-uniform highp vec4 uBellWave1;     // xy = origin iso rel screen center, z = targetDist, w = progress 0..1
-uniform vec4 uBellDir1;            // xy = world unit dir, z = directional (0 or 1), w = alpha 0..1
 uniform highp vec4 uCurrentOrigin; // xy = current origin iso rel screen center, z = length, w = unused
 uniform vec4 uCurrentDir;          // xy = world unit flow dir, z = currentStrength, w = unused
 uniform sampler2D uTexture;
@@ -116,7 +92,7 @@ float flatInkGlint(highp vec2 wp, vec2 cellSize, highp float timeSec, float dens
   vec2 rnd = hash22(id);
   if (rnd.y < densityCut) return 0.0;
 
-  float breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.85 + rnd.x * 0.85) + rnd.y * 6.2831)), 2.4);
+  float breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.85 + rnd.x * 0.85) + rnd.y * 6.2831)), 1.75);
   if (breath < 0.05) return 0.0;
 
   vec2 center = 0.22 + 0.56 * rnd + vec2(sin(timeSec * 0.42 + rnd.x * 6.2831) * 0.06, 0.0);
@@ -149,60 +125,6 @@ float inkCurrentLine(float along, float across, float laneY, float segLen, float
   float w = 0.45 + 0.55 * taper;
   float line = 1.0 - smoothstep(w * 0.4, w + 0.75, abs(dy));
   return line * taper;
-}
-
-// Single delicate arched flat-ink guiding glint tick at center in boat-relative water space
-float guidingGlintAt(highp vec2 rel, vec2 center, float halfLen, float strength) {
-  if (strength <= 0.01) return 0.0;
-  vec2 d = rel - center;
-  float nx = d.x / max(halfLen, 1.0);
-  if (abs(nx) > 1.0) return 0.0;
-  float archY = (1.0 - nx * nx) * -1.45;
-  float distToCurve = abs(d.y - archY);
-  float taper = 1.0 - smoothstep(0.16, 1.0, abs(nx));
-  float stroke = 1.0 - smoothstep(0.45, 1.35, distToCurve);
-  return stroke * taper * strength;
-}
-
-// Evaluates one GPU Water Bell slot: soft circular hull ripple always, plus 5 sparse guiding glints when directional
-float evalBellWave(highp vec2 isoRelCam, highp vec4 waveOrigin, vec4 waveDir) {
-  float alpha = clamp(waveDir.w, 0.0, 1.0);
-  if (alpha <= 0.005) return 0.0;
-  highp vec2 rel = vec2(isoRelCam.x - waveOrigin.x, (isoRelCam.y - waveOrigin.y) / 0.58);
-  float dist = length(rel);
-  float progress = clamp(waveOrigin.w, 0.0, 1.0);
-  float isDirectional = step(0.5, waveDir.z);
-  float sum = 0.0;
-
-  // Soft circular hull acoustic ripple on every chime
-  if (dist > 10.0) {
-    float ease = 1.0 - pow(1.0 - progress, 2.2);
-    float r1 = mix(22.0, 68.0, ease);
-    float r2 = r1 - 20.0;
-    float hullFade = 1.0 - smoothstep(0.55, 1.0, progress);
-    float ring1 = (1.0 - smoothstep(0.5, 1.65, abs(dist - r1))) * 0.62;
-    float ring2 = (1.0 - smoothstep(0.45, 1.4, abs(dist - r2))) * 0.34;
-    sum += (ring1 + ring2) * hullFade;
-  }
-
-  // Sparse sequence of 5 guiding glints stepping outward along the active target bearing
-  if (isDirectional > 0.5) {
-    vec2 dir = waveDir.xy;
-    vec2 perp = vec2(-dir.y, dir.x);
-    float maxDist = min(max(waveOrigin.z, 140.0) - 20.0, 320.0);
-    for (int i = 0; i < 5; i++) {
-      float fi = float(i);
-      float frac = fi / 4.0;
-      float d = mix(38.0, maxDist, frac);
-      float sway = sin(fi * 1.9 + 0.4) * 14.0;
-      vec2 pos = dir * d + perp * sway;
-      float p = clamp((progress - fi * 0.11) / 0.46, 0.0, 1.0);
-      float pulse = sin(p * 3.14159) * mix(1.0, 0.72, frac);
-      float halfLen = mix(11.5, 7.5, frac);
-      sum += guidingGlintAt(rel, pos, halfLen, pulse);
-    }
-  }
-  return clamp(sum, 0.0, 1.0) * alpha;
 }
 
 void main(void) {
@@ -307,31 +229,20 @@ void main(void) {
   float depthFade = smoothstep(0.08, 1.0, uv.y);
   col = mix(col, uDeepColor.rgb, depthFade * mix(0.26, 0.20, jadeClarity));
 
-  // Post-veil GPU surface details so glints, wave strokes, and Water Bell arcs stay crisp on unawakened coves
+  // Post-veil GPU surface details so glints and wave strokes stay crisp on unawakened coves
   float ambientStroke = flatInkWaveStroke(worldPos, vec2(148.0, 92.0), timeSec);
   col = mix(col, uSheenColor.rgb, ambientStroke * (1.0 - rainBlend * 0.45));
 
   float weatherDamp = (1.0 - rainBlend * 0.68) * (1.0 - mistBlend * 0.38);
   if (weatherDamp > 0.02) {
     highp vec2 gp = worldPos + vec2(sin(worldPos.y * 0.01 + t * 0.3) * 8.0, 0.0);
-    float gA = flatInkGlint(gp, vec2(176.0, 92.0), timeSec, 0.78);
-    float gB = flatInkGlint(gp + vec2(88.0, 46.0), vec2(228.0, 118.0), timeSec * 0.85 + 1.9, 0.82);
-    float glint = clamp(gA * 0.85 + gB * 0.68, 0.0, 1.0);
+    float gA = flatInkGlint(gp, vec2(108.0, 52.0), timeSec, 0.62);
+    float gB = flatInkGlint(gp + vec2(54.0, 26.0), vec2(142.0, 66.0), timeSec * 0.85 + 1.9, 0.68);
+    float glint = clamp(gA * 0.85 + gB * 0.72, 0.0, 1.0);
 
-    float timeVis = mix(0.32, 1.0, daylight);
+    float timeVis = mix(0.36, 1.0, daylight);
     vec3 glintCol = mix(uSheenColor.rgb, vec3(0.98, 0.95, 0.84), 0.55 + daylight * 0.38);
-    col = mix(col, glintCol, clamp(glint * 0.52 * timeVis * weatherDamp, 0.0, 0.6));
-  }
-
-  // 2-slot overlapping GPU Water Bell guiding glints
-  float bellGlints = clamp(
-    evalBellWave(isoRelCam, uBellWave0, uBellDir0) + evalBellWave(isoRelCam, uBellWave1, uBellDir1),
-    0.0,
-    1.0
-  );
-  if (bellGlints > 0.004) {
-    vec3 bellCol = mix(uSheenColor.rgb, vec3(0.98, 0.92, 0.72), 0.68);
-    col = mix(col, bellCol, bellGlints * 0.82);
+    col = mix(col, glintCol, clamp(glint * 0.50 * timeVis * weatherDamp, 0.0, 0.56));
   }
 
   finalColor = vec4(col + _src.rgb * 0.0, 1.0);
@@ -355,10 +266,6 @@ struct WaterUniforms {
   uParams: vec4<f32>,
   uSkyColor: vec4<f32>,
   uWeatherState: vec4<f32>,
-  uBellWave0: vec4<f32>,
-  uBellDir0: vec4<f32>,
-  uBellWave1: vec4<f32>,
-  uBellDir1: vec4<f32>,
   uCurrentOrigin: vec4<f32>,
   uCurrentDir: vec4<f32>,
 };
@@ -426,7 +333,7 @@ fn flatInkGlint(wp: vec2<f32>, cellSize: vec2<f32>, timeSec: f32, densityCut: f3
   let rnd = hash22(id);
   if (rnd.y < densityCut) { return 0.0; }
 
-  let breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.85 + rnd.x * 0.85) + rnd.y * 6.2831)), 2.4);
+  let breath = pow(max(0.0, 0.5 + 0.5 * sin(timeSec * (0.85 + rnd.x * 0.85) + rnd.y * 6.2831)), 1.75);
   if (breath < 0.05) { return 0.0; }
 
   let center = vec2<f32>(0.22) + 0.56 * rnd + vec2<f32>(sin(timeSec * 0.42 + rnd.x * 6.2831) * 0.06, 0.0);
@@ -458,56 +365,6 @@ fn inkCurrentLine(along: f32, across: f32, laneY: f32, segLen: f32, speed: f32, 
   let w = 0.45 + 0.55 * taper;
   let line = 1.0 - smoothstep(w * 0.4, w + 0.75, abs(dy));
   return line * taper;
-}
-
-fn guidingGlintAt(rel: vec2<f32>, center: vec2<f32>, halfLen: f32, strength: f32) -> f32 {
-  if (strength <= 0.01) { return 0.0; }
-  let d = rel - center;
-  let nx = d.x / max(halfLen, 1.0);
-  if (abs(nx) > 1.0) { return 0.0; }
-  let archY = (1.0 - nx * nx) * -1.45;
-  let distToCurve = abs(d.y - archY);
-  let taper = 1.0 - smoothstep(0.16, 1.0, abs(nx));
-  let stroke = 1.0 - smoothstep(0.45, 1.35, distToCurve);
-  return stroke * taper * strength;
-}
-
-fn evalBellWave(isoRelCam: vec2<f32>, waveOrigin: vec4<f32>, waveDir: vec4<f32>) -> f32 {
-  let alpha = clamp(waveDir.w, 0.0, 1.0);
-  if (alpha <= 0.005) { return 0.0; }
-  let rel = vec2<f32>(isoRelCam.x - waveOrigin.x, (isoRelCam.y - waveOrigin.y) / 0.58);
-  let dist = length(rel);
-  let progress = clamp(waveOrigin.w, 0.0, 1.0);
-  let isDirectional = step(0.5, waveDir.z);
-  var sum = 0.0;
-
-  if (dist > 10.0) {
-    let ease = 1.0 - pow(1.0 - progress, 2.2);
-    let r1 = mix(22.0, 68.0, ease);
-    let r2 = r1 - 20.0;
-    let hullFade = 1.0 - smoothstep(0.55, 1.0, progress);
-    let ring1 = (1.0 - smoothstep(0.5, 1.65, abs(dist - r1))) * 0.62;
-    let ring2 = (1.0 - smoothstep(0.45, 1.4, abs(dist - r2))) * 0.34;
-    sum += (ring1 + ring2) * hullFade;
-  }
-
-  if (isDirectional > 0.5) {
-    let dir = waveDir.xy;
-    let perp = vec2<f32>(-dir.y, dir.x);
-    let maxDist = min(max(waveOrigin.z, 140.0) - 20.0, 320.0);
-    for (var i = 0; i < 5; i = i + 1) {
-      let fi = f32(i);
-      let frac = fi / 4.0;
-      let d = mix(38.0, maxDist, frac);
-      let sway = sin(fi * 1.9 + 0.4) * 14.0;
-      let pos = dir * d + perp * sway;
-      let p = clamp((progress - fi * 0.11) / 0.46, 0.0, 1.0);
-      let pulse = sin(p * 3.14159) * mix(1.0, 0.72, frac);
-      let halfLen = mix(11.5, 7.5, frac);
-      sum += guidingGlintAt(rel, pos, halfLen, pulse);
-    }
-  }
-  return clamp(sum, 0.0, 1.0) * alpha;
 }
 
 @fragment
@@ -621,47 +478,23 @@ fn mainFragment(@location(0) uvIn: vec2<f32>) -> @location(0) vec4<f32> {
   let weatherDamp = (1.0 - rainBlend * 0.68) * (1.0 - mistBlend * 0.38);
   if (weatherDamp > 0.02) {
     let gp = worldPos + vec2<f32>(sin(worldPos.y * 0.01 + t * 0.3) * 8.0, 0.0);
-    let gA = flatInkGlint(gp, vec2<f32>(176.0, 92.0), timeSec, 0.78);
-    let gB = flatInkGlint(gp + vec2<f32>(88.0, 46.0), vec2<f32>(228.0, 118.0), timeSec * 0.85 + 1.9, 0.82);
-    let glint = clamp(gA * 0.85 + gB * 0.68, 0.0, 1.0);
+    let gA = flatInkGlint(gp, vec2<f32>(108.0, 52.0), timeSec, 0.62);
+    let gB = flatInkGlint(gp + vec2<f32>(54.0, 26.0), vec2<f32>(142.0, 66.0), timeSec * 0.85 + 1.9, 0.68);
+    let glint = clamp(gA * 0.85 + gB * 0.72, 0.0, 1.0);
 
-    let timeVis = mix(0.32, 1.0, daylight);
+    let timeVis = mix(0.36, 1.0, daylight);
     let glintCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.98, 0.95, 0.84), 0.55 + daylight * 0.38);
-    col = mix(col, glintCol, clamp(glint * 0.52 * timeVis * weatherDamp, 0.0, 0.6));
-  }
-
-  let bellGlints = clamp(
-    evalBellWave(isoRelCam, waterUniforms.uBellWave0, waterUniforms.uBellDir0) +
-      evalBellWave(isoRelCam, waterUniforms.uBellWave1, waterUniforms.uBellDir1),
-    0.0,
-    1.0
-  );
-  if (bellGlints > 0.004) {
-    let bellCol = mix(waterUniforms.uSheenColor.rgb, vec3<f32>(0.98, 0.92, 0.72), 0.68);
-    col = mix(col, bellCol, bellGlints * 0.82);
+    col = mix(col, glintCol, clamp(glint * 0.50 * timeVis * weatherDamp, 0.0, 0.56));
   }
 
   return vec4<f32>(col + _src.rgb * 0.0, 1.0);
 }
 `;
 
-function createEmptyBellSlot(): BellWaveSlot {
-  return {
-    timer: 0,
-    originX: 0,
-    originY: 0,
-    dirX: 1,
-    dirZ: 0,
-    targetDist: 0,
-    directional: false,
-  };
-}
-
 /**
  * Lightweight dual WebGPU (WGSL) + WebGL2 (GLSL) animated water surface filter.
  * Owns Stillwater's flat watercolor pond washes, ambient arched wave strokes,
- * post-veil sunlit glints, 2-slot overlapping GPU Water Bell waves, and optional
- * decoupled water-current bands.
+ * post-veil sunlit glints, and optional decoupled water-current bands.
  */
 export class WaterSurfaceFilter extends Filter {
   private mistBlend = 0;
@@ -671,12 +504,6 @@ export class WaterSurfaceFilter extends Filter {
   private daylightBlend = 0;
   private currentStrengthBlend = 0;
   private lastTimeSec: number | null = null;
-  private lastGuidance: WaterGuidanceInput | null = null;
-  private nextBellSlot = 0;
-  private readonly bellSlots: [BellWaveSlot, BellWaveSlot] = [
-    createEmptyBellSlot(),
-    createEmptyBellSlot(),
-  ];
 
   constructor() {
     const gpuProgram = GpuProgram.from({
@@ -701,33 +528,11 @@ export class WaterSurfaceFilter extends Filter {
           uParams: { value: new Float32Array([1.0, 0.08, 0.08, 1.0]), type: 'vec4<f32>' },
           uSkyColor: { value: new Float32Array([0.11, 0.17, 0.26, 1.0]), type: 'vec4<f32>' },
           uWeatherState: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
-          uBellWave0: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
-          uBellDir0: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
-          uBellWave1: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
-          uBellDir1: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
           uCurrentOrigin: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
           uCurrentDir: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
         }),
       },
     });
-  }
-
-  /**
-   * Launches an overlapping GPU Water Bell wave. Snapshots the latest guidance
-   * bearing when a distant target exists, or emits a clean close-range GPU pulse
-   * when near a shrine or without an active target.
-   */
-  public triggerBellWave(guidanceOverride?: WaterGuidanceInput | null): void {
-    const g = guidanceOverride ?? this.lastGuidance;
-    const slot = this.bellSlots[this.nextBellSlot];
-    this.nextBellSlot = (this.nextBellSlot + 1) % 2;
-    slot.timer = BELL_WAVE_DURATION_SEC;
-    slot.originX = g ? g.boatIsoRelCamX : 0;
-    slot.originY = g ? g.boatIsoRelCamY : 0;
-    slot.dirX = g ? g.dirX : 1;
-    slot.dirZ = g ? g.dirZ : 0;
-    slot.targetDist = g ? g.targetDist : 0;
-    slot.directional = Boolean(g && g.targetDist > 36);
   }
 
   public update(
@@ -744,10 +549,8 @@ export class WaterSurfaceFilter extends Filter {
     awakeningRatio = 1,
     weather: WeatherMode = 'still',
     daylightAmount = 0,
-    guidance?: WaterGuidanceInput | null,
     current?: WaterCurrentInput | null,
   ): void {
-    this.lastGuidance = guidance ?? null;
     const clampedAwakening = Math.max(0, Math.min(1, awakeningRatio));
     const clampedDaylight = Math.max(0, Math.min(1, daylightAmount));
     const targetCurrentStrength = current ? Math.max(0, Math.min(1, current.strength)) : 0;
@@ -772,11 +575,6 @@ export class WaterSurfaceFilter extends Filter {
       this.awakeningBlend += (clampedAwakening - this.awakeningBlend) * slowRate;
       this.daylightBlend += (clampedDaylight - this.daylightBlend) * blendRate;
       this.currentStrengthBlend += (targetCurrentStrength - this.currentStrengthBlend) * blendRate;
-      for (const slot of this.bellSlots) {
-        if (slot.timer > 0) {
-          slot.timer = Math.max(0, slot.timer - dt);
-        }
-      }
     }
 
     const u = this.resources.waterUniforms.uniforms;
@@ -822,27 +620,6 @@ export class WaterSurfaceFilter extends Filter {
     ws[1] = this.rainBlend;
     ws[2] = this.breezeBlend;
     ws[3] = this.daylightBlend;
-
-    const writeBellSlot = (
-      slot: BellWaveSlot,
-      waveArr: Float32Array,
-      dirArr: Float32Array,
-    ): void => {
-      const active = slot.timer > 0;
-      const progress = active ? 1 - slot.timer / BELL_WAVE_DURATION_SEC : 0;
-      const alpha = active ? Math.sin(progress * Math.PI) * (1 - progress * 0.18) : 0;
-      waveArr[0] = guidance ? guidance.boatIsoRelCamX : slot.originX;
-      waveArr[1] = guidance ? guidance.boatIsoRelCamY : slot.originY;
-      waveArr[2] = slot.targetDist;
-      waveArr[3] = progress;
-      dirArr[0] = slot.dirX;
-      dirArr[1] = slot.dirZ;
-      dirArr[2] = slot.directional ? 1 : 0;
-      dirArr[3] = alpha;
-    };
-
-    writeBellSlot(this.bellSlots[0], u.uBellWave0 as Float32Array, u.uBellDir0 as Float32Array);
-    writeBellSlot(this.bellSlots[1], u.uBellWave1 as Float32Array, u.uBellDir1 as Float32Array);
 
     const co = u.uCurrentOrigin as Float32Array;
     co[0] = current ? current.originIsoRelCamX : 0;
