@@ -553,3 +553,32 @@
     transition: none !important;
   }
 }
+
+/* Shared 3D Canvas2D paper-tuck overlay for Bottle Letter & Journal Reveal ceremonies. */
+.paper-motion-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 48;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 90ms ease;
+}
+
+.paper-motion-canvas.is-active {
+  opacity: 1;
+}
+
+.is-paper-motion-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: none !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper-motion-canvas {
+    display: none !important;
+  }
+}

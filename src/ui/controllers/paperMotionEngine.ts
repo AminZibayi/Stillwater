@@ -38,10 +38,6 @@ function rotateZ(v: Vec3D, a: number): Vec3D {
   return { x: v.x * c - v.y * s, y: v.x * s + v.y * c, z: v.z };
 }
 
-function lerpVec3(a: Vec3D, b: Vec3D, t: number): Vec3D {
-  return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t) };
-}
-
 /** Rotates point `p` around an arbitrary axis passing through `origin` by `angle` radians. */
 function rotateAroundAxis(p: Vec3D, origin: Vec3D, axis: Vec3D, angle: number): Vec3D {
   const px = p.x - origin.x;

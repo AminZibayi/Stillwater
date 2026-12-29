@@ -42,6 +42,7 @@ export interface HudDom {
   journalRevealKicker: HTMLElement;
   journalRevealTitle: HTMLElement;
   journalRevealPreview: HTMLElement;
+  paperMotionCanvas: HTMLCanvasElement | null;
   journalNotesGrid: HTMLElement;
   journalTallyBar: HTMLElement;
   journalStampsGrid: HTMLElement;
@@ -151,6 +152,7 @@ export function createHudDom(): HudDom {
     journalRevealKicker: byId<HTMLElement>('journalRevealKicker'),
     journalRevealTitle: byId<HTMLElement>('journalRevealTitle'),
     journalRevealPreview: byId<HTMLElement>('journalRevealPreview'),
+    paperMotionCanvas: optionalById<HTMLCanvasElement>('paperMotionCanvas'),
     journalNotesGrid: byId<HTMLElement>('journalNotesGrid'),
     journalTallyBar: byId<HTMLElement>('journalTallyBar'),
     journalStampsGrid: byId<HTMLElement>('journalStampsGrid'),
