@@ -234,14 +234,14 @@ export function drawArticulatedFish(
     if (style.bellyColor !== undefined) {
       g.moveTo(spineX[0], spineY[0])
         .quadraticCurveTo(
-          (spineX[1] + leftX[1]) * 0.55,
-          (spineY[1] + leftY[1]) * 0.55,
+          (spineX[1] + leftX[1]) * 0.5,
+          (spineY[1] + leftY[1]) * 0.5,
           spineX[3],
           spineY[3],
         )
         .quadraticCurveTo(
-          (spineX[2] + rightX[2]) * 0.55,
-          (spineY[2] + rightY[2]) * 0.55,
+          (spineX[2] + rightX[2]) * 0.5,
+          (spineY[2] + rightY[2]) * 0.5,
           spineX[0],
           spineY[0],
         )
