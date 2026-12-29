@@ -86,8 +86,14 @@ export class LanternGlowSystem {
   private readonly screenMotes: ScreenJournalMote[] = [];
   private waterHeadphoneCue: WaterHeadphoneCue | null = null;
   private bellMoteCooldown = 0;
+  private isDaylight = false;
 
   constructor(private readonly deps: LanternGlowDeps) {}
+
+  /** Updates daylight gating so firefly-like world motes stay hidden in dawn/jade. */
+  public setDaylight(isDaylight: boolean): void {
+    this.isDaylight = isDaylight;
+  }
 
   public spawnChimePulse(wx: number, wz: number, colorHex: number): void {
     this.deps.ripples.spawnRipple(wx, wz, 160, 2.7, 1.7, 0.78, colorHex);
@@ -123,6 +129,8 @@ export class LanternGlowSystem {
       color: 0xf4d88c,
       width: 1.15,
     });
+
+    if (this.isDaylight) return;
 
     const bowSign = Math.random() < 0.5 ? 1 : -1;
     const tints = [0xfae29c, 0xf4cf76, 0xe8f078] as const;
@@ -211,32 +219,34 @@ export class LanternGlowSystem {
       this.deps.ripples.spawnSoftWaterRing(wx, wz, spec);
     }
 
-    // Rising golden-silver harmonic firefly burst
-    const moteCount = 28;
-    for (let i = 0; i < moteCount; i++) {
-      const sprite = new Sprite(this.deps.glowTex);
-      sprite.anchor.set(0.5);
-      sprite.blendMode = 'screen';
-      sprite.tint = i % 2 === 0 ? 0xf8df9e : 0xdcebf6;
-      sprite.alpha = 0;
-      this.deps.convergenceLayer.addChild(sprite);
+    if (!this.isDaylight) {
+      // Rising golden-silver harmonic firefly burst
+      const moteCount = 28;
+      for (let i = 0; i < moteCount; i++) {
+        const sprite = new Sprite(this.deps.glowTex);
+        sprite.anchor.set(0.5);
+        sprite.blendMode = 'screen';
+        sprite.tint = i % 2 === 0 ? 0xf8df9e : 0xdcebf6;
+        sprite.alpha = 0;
+        this.deps.convergenceLayer.addChild(sprite);
 
-      const angle = (i / moteCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
-      const radialSpeed = 24 + Math.random() * 58;
-      this.convergenceMotes.push({
-        sprite,
-        x: wx + Math.cos(angle) * (8 + Math.random() * 14),
-        z: wz + Math.sin(angle) * (6 + Math.random() * 10),
-        h: 4 + Math.random() * 12,
-        vx: Math.cos(angle) * radialSpeed,
-        vz: Math.sin(angle) * radialSpeed * 0.76,
-        vh: 26 + Math.random() * 34,
-        age: 0,
-        maxAge: 2.6 + Math.random() * 1.6,
-        baseScale: 0.42 + Math.random() * 0.36,
-        phase: Math.random() * Math.PI * 2,
-        swirl: (i % 2 === 0 ? 1 : -1) * (0.6 + Math.random() * 0.6),
-      });
+        const angle = (i / moteCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+        const radialSpeed = 24 + Math.random() * 58;
+        this.convergenceMotes.push({
+          sprite,
+          x: wx + Math.cos(angle) * (8 + Math.random() * 14),
+          z: wz + Math.sin(angle) * (6 + Math.random() * 10),
+          h: 4 + Math.random() * 12,
+          vx: Math.cos(angle) * radialSpeed,
+          vz: Math.sin(angle) * radialSpeed * 0.76,
+          vh: 26 + Math.random() * 34,
+          age: 0,
+          maxAge: 2.6 + Math.random() * 1.6,
+          baseScale: 0.42 + Math.random() * 0.36,
+          phase: Math.random() * Math.PI * 2,
+          swirl: (i % 2 === 0 ? 1 : -1) * (0.6 + Math.random() * 0.6),
+        });
+      }
     }
 
     // Lush shower of golden and pale-silver petals
@@ -519,7 +529,8 @@ export class LanternGlowSystem {
     if (this.bellMoteCooldown > 0) {
       this.bellMoteCooldown = Math.max(0, this.bellMoteCooldown - dt);
     }
-    const peakAlpha = daylightFactor > 0.45 ? 0.58 : 0.84;
+    const hideInDaylight = this.isDaylight || daylightFactor > 0.45;
+    const peakAlpha = hideInDaylight ? 0 : 0.84;
     for (let i = this.bellMotes.length - 1; i >= 0; i--) {
       const bm = this.bellMotes[i];
       if (bm.delay > 0) {
@@ -543,6 +554,7 @@ export class LanternGlowSystem {
       bm.sprite.position.set(iso.x, iso.y - height);
       bm.sprite.scale.set(sc, sc);
       bm.sprite.alpha = Math.min(fadeIn, fadeOut) * twinkle * peakAlpha;
+      bm.sprite.visible = bm.sprite.alpha > 0.005;
 
       if (t >= 1) {
         this.deps.convergenceLayer.removeChild(bm.sprite);
@@ -580,7 +592,8 @@ export class LanternGlowSystem {
       const iso = worldToIso(cm.x, cm.z);
       cm.sprite.position.set(iso.x, iso.y - cm.h);
       cm.sprite.scale.set(sc, sc);
-      cm.sprite.alpha = Math.min(fadeIn, fadeOut) * twinkle * 0.94;
+      cm.sprite.alpha = this.isDaylight ? 0 : Math.min(fadeIn, fadeOut) * twinkle * 0.94;
+      cm.sprite.visible = cm.sprite.alpha > 0.005;
     }
   }
 

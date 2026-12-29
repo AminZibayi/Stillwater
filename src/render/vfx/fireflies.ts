@@ -235,7 +235,7 @@ export class FireflySystem {
   /** Scatters nearby world-space fireflies upward and outward when oars splash or disturb the water. */
   public scatterFirefliesNear(wx: number, wz: number, radius = 120): void {
     this.drainShrinePoolsNear(wx, wz, radius, 0.26);
-    if (!this.firefliesSeeded || radius <= 0) return;
+    if (!this.firefliesSeeded || this.fireflyAmbientAlpha <= 0.005 || radius <= 0) return;
     for (const ff of this.fireflies) {
       const dx = toroidalDeltaX(wx, ff.x);
       const dz = toroidalDeltaZ(wz, ff.z);

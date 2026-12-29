@@ -423,7 +423,9 @@ export class PondVfx {
       og,
     );
 
-    // 8.3 Optional delicate golden guiding motes triggered by Water Bell Space
+    // 8.3 Optional delicate golden guiding motes triggered by Water Bell Space (dusk/midnight only)
+    const isDaylight = timeOfDay === 'dawn' || timeOfDay === 'jade';
+    this.lanternGlow.setDaylight(isDaylight);
     if (this.pendingBellMotes) {
       if (guidanceTarget) {
         this.lanternGlow.spawnDirectionalBellMotes(
