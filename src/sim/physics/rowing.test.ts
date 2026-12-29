@@ -173,17 +173,20 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
   it('executes choreographed wish lantern retrieve -> kindle -> lower -> water release and reclaim', () => {
     const boat = new BoatSimulation();
     let releasedAt: { x: number; z: number } | null = null;
+    let releasedSource: string | null = null;
     let reclaimed = false;
 
     expect(boat.startLanternRelease()).toBe(true);
     expect(boat.lanternChoreo.stage).toBe('retrieve');
+    expect(boat.lanternChoreo.source).toBe('manual');
 
     // Step through retrieve -> kindle -> lower -> idle
     for (let i = 0; i < 90; i++) {
       boat.step(0.02, i * 0.02, 0, 0, 0, {
         ...noopCallbacks,
-        onLanternTouchWater: (wx, wz) => {
+        onLanternTouchWater: (wx, wz, source) => {
           releasedAt = { x: wx, z: wz };
+          releasedSource = source;
         },
         onLanternReclaimed: () => {
           reclaimed = true;
@@ -192,14 +195,34 @@ describe('Stillwater Rowing Kinematics, Projection, Avoidance & Rituals', () => 
     }
 
     expect(releasedAt).not.toBeNull();
+    expect(releasedSource).toBe('manual');
     expect(boat.lanternChoreo.stage).toBe('idle');
+
+    // Stillness encounter release propagates 'stillness' source and resets to 'manual'
+    releasedAt = null;
+    releasedSource = null;
+    expect(boat.startLanternRelease('stillness')).toBe(true);
+    expect(boat.lanternChoreo.source).toBe('stillness');
+    for (let i = 0; i < 90; i++) {
+      boat.step(0.02, 2 + i * 0.02, 0, 0, 0, {
+        ...noopCallbacks,
+        onLanternTouchWater: (wx, wz, source) => {
+          releasedAt = { x: wx, z: wz };
+          releasedSource = source;
+        },
+      });
+    }
+    expect(releasedAt).not.toBeNull();
+    expect(releasedSource).toBe('stillness');
+    expect(boat.lanternChoreo.stage).toBe('idle');
+    expect(boat.lanternChoreo.source).toBe('manual');
 
     // Now test reclaim choreography
     expect(boat.startLanternReclaim(30, 10)).toBe(true);
     expect(boat.lanternChoreo.stage).toBe('reclaim');
 
     for (let i = 0; i < 50; i++) {
-      boat.step(0.02, 2 + i * 0.02, 0, 0, 0, {
+      boat.step(0.02, 4 + i * 0.02, 0, 0, 0, {
         ...noopCallbacks,
         onLanternReclaimed: () => {
           reclaimed = true;

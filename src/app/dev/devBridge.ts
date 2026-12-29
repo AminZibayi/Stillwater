@@ -351,8 +351,7 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
     },
     triggerStillnessEncounter(kind) {
       if (kind === 'golden_koi') sim.world.spawnGoldenKoi(sim.boat.x, sim.boat.z);
-      else if (kind === 'drifting_wish')
-        sim.world.spawnWishLantern(sim.boat.x + 70, sim.boat.z - 28);
+      else if (kind === 'drifting_wish') sim.boat.startLanternRelease('stillness');
       else if (kind === 'resting_dragonfly') {
         sim.world.triggerStillnessDragonfly(sim.boat.x, sim.boat.z, sim.boat.facingVisual);
       } else {

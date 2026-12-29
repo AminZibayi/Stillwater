@@ -6,6 +6,7 @@ import type RAPIER from '@dimforge/rapier2d-compat';
 
 export type StrokePhase = 'rest' | 'catch' | 'drive' | 'release' | 'recovery' | 'switch';
 type LanternChoreoStage = 'idle' | 'retrieve' | 'kindle' | 'lower' | 'reclaim';
+export type LanternReleaseSource = 'manual' | 'stillness';
 
 export interface Vec2 {
   x: number;
@@ -39,6 +40,7 @@ interface BoatEnvironment {
 
 interface LanternChoreoState {
   stage: LanternChoreoStage;
+  source: LanternReleaseSource;
   t: number;
   /** 0..1 flame warmth intensity */
   warmth: number;
@@ -68,7 +70,7 @@ interface BladeEventCallbacks {
   onExit: (wx: number, wz: number, side: number, dirX: number, dirZ: number) => void;
   onDriveEddy: (wx: number, wz: number, spin: number) => void;
   onPropWash?: (wx: number, wz: number, dirX: number, dirZ: number, throttle: number) => void;
-  onLanternTouchWater?: (wx: number, wz: number) => void;
+  onLanternTouchWater?: (wx: number, wz: number, source: LanternReleaseSource) => void;
   onLanternReclaimed?: () => void;
   onBottleApproachArrived?: (bottleId: string, side: 'port' | 'starboard') => void;
 }
@@ -363,6 +365,7 @@ export class BoatSimulation {
 
   public lanternChoreo: LanternChoreoState = {
     stage: 'idle',
+    source: 'manual',
     t: 0,
     warmth: 0,
     localPos: { x: 8, y: 4, z: 16 },
@@ -420,9 +423,10 @@ export class BoatSimulation {
     this.lastNoclip = this.tuning.noclip;
   }
 
-  public startLanternRelease(): boolean {
+  public startLanternRelease(source: LanternReleaseSource = 'manual'): boolean {
     if (this.lanternChoreo.stage !== 'idle') return false;
     this.lanternChoreo.stage = 'retrieve';
+    this.lanternChoreo.source = source;
     this.lanternChoreo.t = 0;
     this.lanternChoreo.warmth = 0.08;
     return true;
@@ -699,10 +703,12 @@ export class BoatSimulation {
         if (choreo.t >= 0.65) {
           const wx = this.x + choreo.localPos.x * this.facingVisual;
           const wz = this.z + choreo.localPos.y * 0.9;
+          const releaseSource = choreo.source;
           choreo.stage = 'idle';
+          choreo.source = 'manual';
           choreo.t = 0;
           choreo.warmth = 0;
-          callbacks.onLanternTouchWater?.(wx, wz);
+          callbacks.onLanternTouchWater?.(wx, wz, releaseSource);
         }
       } else if (choreo.stage === 'reclaim') {
         const p = easeInOutCubic(choreo.t / 0.65);

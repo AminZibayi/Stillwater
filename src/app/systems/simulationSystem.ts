@@ -261,15 +261,19 @@ export class SimulationSystem {
         onPropWash: (wx, wz, dirX, dirZ, throttle) => {
           vfx.spawnPropBubbles(wx, wz, dirX, dirZ, throttle);
         },
-        onLanternTouchWater: (wx, wz) => {
+        onLanternTouchWater: (wx, wz, source) => {
           world.spawnWishLantern(wx, wz);
-          save.carriedWishLanterns = Math.max(0, save.carriedWishLanterns - 1);
-          hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
           vfx.spawnRipple(wx, wz, 48, 1.8, 1.4, 0.78, rgbToHex(palette.lanternGlow));
-          audio.playChime(wx, wz, 5 + (ui.journal.wishLanterns % 4));
-          scenarioDirector.notifyWishLanternReleased(services.targetTime, services.weather);
-          ui.incrementJournal('wishLanterns');
-          persistence.persistNow();
+          if (source === 'manual') {
+            save.carriedWishLanterns = Math.max(0, save.carriedWishLanterns - 1);
+            hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
+            audio.playChime(wx, wz, 5 + (ui.journal.wishLanterns % 4));
+            scenarioDirector.notifyWishLanternReleased(services.targetTime, services.weather);
+            ui.incrementJournal('wishLanterns');
+            persistence.persistNow();
+          } else {
+            audio.playChime(wx, wz, 5);
+          }
         },
         onLanternReclaimed: () => {
           save.carriedWishLanterns = Math.min(3, save.carriedWishLanterns + 1);

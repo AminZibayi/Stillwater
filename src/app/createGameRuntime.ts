@@ -207,7 +207,7 @@ export async function createGameRuntime(): Promise<void> {
       } else if (encounter === 'resting_dragonfly') {
         world.triggerStillnessDragonfly(boat.x, boat.z, boat.facingVisual);
       } else if (encounter === 'drifting_wish') {
-        world.spawnWishLantern(boat.x + 70, boat.z - 28);
+        boat.startLanternRelease('stillness');
       }
       const res = missionController.onStillnessEncounter(save);
       mission.handleMissionResult(res, boat.x, boat.z);
