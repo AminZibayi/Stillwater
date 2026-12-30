@@ -1,7 +1,12 @@
 import { type BiomeId, type SignaturePropType, getChunkPierWorldPos } from '@/content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH } from '@/content/palettes';
 import type { ColliderHandle, StaticColliderRegistry } from '@/sim/physics/staticColliders';
-import { BOATHOUSE_LAYOUT, SIGNATURE_PROP_PHYSICS } from '@/sim/world/chunkTopology';
+import {
+  BOATHOUSE_LAYOUT,
+  FINALE_PLINTH_OFFSETS,
+  RUINED_BOARDWALK_OFFSETS,
+  SIGNATURE_PROP_PHYSICS,
+} from '@/sim/world/chunkTopology';
 import alea from 'alea';
 import { GlowFilter } from 'pixi-filters/glow';
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
@@ -339,7 +344,15 @@ export function createSignatureProp(
   };
 
   if (spec.solid) {
-    if (spec.pillarOffsetX) {
+    if (type === 'ruined_boardwalk') {
+      for (const [dx, dz] of RUINED_BOARDWALK_OFFSETS) {
+        addPropCollider(px + dx, pz + dz);
+      }
+    } else if (type === 'shrine_plinth' && canonicalCx === 0 && canonicalCz === 0) {
+      for (const [dx, dz] of FINALE_PLINTH_OFFSETS) {
+        addPropCollider(px + dx, pz + dz);
+      }
+    } else if (spec.pillarOffsetX) {
       addPropCollider(px - spec.pillarOffsetX, pz);
       addPropCollider(px + spec.pillarOffsetX, pz);
     } else if (spec.trunkOffsetX !== undefined && spec.trunkOffsetZ !== undefined) {

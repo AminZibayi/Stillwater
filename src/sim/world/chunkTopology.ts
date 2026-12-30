@@ -214,6 +214,18 @@ export const SIGNATURE_PROP_PHYSICS: Record<SignaturePropType, SignaturePropPhys
   },
 };
 
+export const FINALE_PLINTH_OFFSETS: readonly [number, number][] = [
+  [0, -48],
+  [-54, 34],
+  [54, 34],
+];
+
+export const RUINED_BOARDWALK_OFFSETS: readonly [number, number][] = [
+  [-78, -14],
+  [0, 0],
+  [78, 14],
+];
+
 export const BOATHOUSE_LAYOUT = {
   x: -195,
   z: -180,

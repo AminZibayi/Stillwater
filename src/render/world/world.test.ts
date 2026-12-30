@@ -33,6 +33,8 @@ import { CHUNK_SIZE, ISO_SQUASH, THEMES } from '@/content/palettes';
 import { NullStaticColliders } from '@/sim/physics/staticColliders';
 import {
   BOATHOUSE_LAYOUT,
+  FINALE_PLINTH_OFFSETS,
+  RUINED_BOARDWALK_OFFSETS,
   SIGNATURE_PROP_PHYSICS,
   computeChunkCoverage,
   computeChunkStreamWindow,
@@ -887,5 +889,55 @@ describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
       (p: { action: string }) => p.action,
     );
     expect(subActions).toEqual(['arc']);
+  });
+
+  it('creates solid colliders for all 3 origin finale plinths and all 3 ruined boardwalk spans', () => {
+    const world = new WorldView();
+    const colliders = new NullStaticColliders();
+    try {
+      // Origin (0,0) has 3 hexagonal shrine_plinth colliders and no phantom center collider
+      world.ensureChunks(0, 0, colliders, () => {});
+      const originProp = world.chunks.get('0,0')?.signatureProp;
+      expect(originProp?.type).toBe('shrine_plinth');
+      if (!originProp) return;
+      expect(originProp.colliders).toHaveLength(3);
+      for (let i = 0; i < 3; i++) {
+        const [dx, dz] = FINALE_PLINTH_OFFSETS[i];
+        expect(originProp.colliders[i].x).toBe(originProp.x + dx);
+        expect(originProp.colliders[i].z).toBe(originProp.z + dz);
+      }
+
+      // Find any quiet_marsh chunk and verify all 3 ruined_boardwalk spans are solid
+      let marshCx = 0;
+      let marshCz = 0;
+      let found = false;
+      for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z && !found; cz++) {
+        for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X && !found; cx++) {
+          if (getBiomeAt(cx, cz).id === 'quiet_marsh') {
+            marshCx = cx;
+            marshCz = cz;
+            found = true;
+          }
+        }
+      }
+      expect(found).toBe(true);
+      world.ensureChunks(
+        marshCx * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+        marshCz * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+        colliders,
+        () => {},
+      );
+      const marshProp = world.chunks.get(`${marshCx},${marshCz}`)?.signatureProp;
+      expect(marshProp?.type).toBe('ruined_boardwalk');
+      if (!marshProp) return;
+      expect(marshProp.colliders).toHaveLength(3);
+      for (let i = 0; i < 3; i++) {
+        const [dx, dz] = RUINED_BOARDWALK_OFFSETS[i];
+        expect(marshProp.colliders[i].x).toBe(marshProp.x + dx);
+        expect(marshProp.colliders[i].z).toBe(marshProp.z + dz);
+      }
+    } finally {
+      world.dispose(colliders);
+    }
   });
 });

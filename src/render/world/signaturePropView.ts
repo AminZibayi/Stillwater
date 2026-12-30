@@ -2,7 +2,11 @@ import { type PondPalette, type TimeOfDay, type WeatherMode, rgbToHex } from '@/
 import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import { wakeSampleStride } from '@/render/vfx/wake';
-import { SIGNATURE_PROP_PHYSICS } from '@/sim/world/chunkTopology';
+import {
+  FINALE_PLINTH_OFFSETS,
+  RUINED_BOARDWALK_OFFSETS,
+  SIGNATURE_PROP_PHYSICS,
+} from '@/sim/world/chunkTopology';
 import type { SimEvent } from '@/sim/world/worldEvents';
 import {
   drawFlyingHeron,
@@ -205,11 +209,7 @@ export function updateAndRenderSignaturePropView(
       const isOriginPlinth = prop.canonicalCx === 0 && prop.canonicalCz === 0;
       if (isOriginPlinth) {
         // Stamp 10 Finale: 3 weathered hexagonal carved stone harbor plinths around (195, 165)
-        const offsets: readonly [number, number][] = [
-          [0, -48],
-          [-54, 34],
-          [54, 34],
-        ];
+        const offsets = FINALE_PLINTH_OFFSETS;
         if (prop.surfaceGfx) {
           const sg = prop.surfaceGfx;
           sg.clear();
@@ -563,11 +563,7 @@ export function updateAndRenderSignaturePropView(
     }
     case 'ruined_boardwalk': {
       // 3 boardwalk spans + Patient Wading Heron cyclic puzzle state machine
-      const spanOffsets: readonly [number, number][] = [
-        [-78, -14],
-        [0, 0],
-        [78, 14],
-      ];
+      const spanOffsets = RUINED_BOARDWALK_OFFSETS;
       for (const [si, [sx, sz]] of spanOffsets.entries()) {
         drawProceduralRuinedBoardwalkSpan(g, sx, sz * ISO_SQUASH, si, nowSec, prop.phase, palette);
       }

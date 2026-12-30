@@ -18,7 +18,12 @@ import { CHUNK_SIZE, ISO_SQUASH } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import { SeededRng } from '@/core/prng';
 import type { IslandObstacle } from '@/sim/physics/rowingSim';
-import { type ChunkStreamView, computeChunkCoverage, resolveChunkTopology } from './chunkTopology';
+import {
+  type ChunkStreamView,
+  FINALE_PLINTH_OFFSETS,
+  computeChunkCoverage,
+  resolveChunkTopology,
+} from './chunkTopology';
 import type {
   SimChunkGameplay,
   SimFishBreachState,
@@ -494,12 +499,6 @@ export class WorldSim {
     return null;
   }
 
-  private static readonly FINALE_PLINTH_OFFSETS: readonly [number, number][] = [
-    [0, -48],
-    [-54, 34],
-    [54, 34],
-  ];
-
   public checkFinalePlinth(
     x: number,
     z: number,
@@ -510,8 +509,8 @@ export class WorldSim {
       const basePz = ch.signatureProp.z;
       for (let pi = 0; pi < 3; pi++) {
         const pIdx = pi as 0 | 1 | 2;
-        const px = basePx + WorldSim.FINALE_PLINTH_OFFSETS[pi][0];
-        const pz = basePz + WorldSim.FINALE_PLINTH_OFFSETS[pi][1];
+        const px = basePx + FINALE_PLINTH_OFFSETS[pi][0];
+        const pz = basePz + FINALE_PLINTH_OFFSETS[pi][1];
         if (Math.hypot(x - px, z - pz) < 48) {
           if (!this.finalePlinthsLit[pIdx] && !this.finalePlinthLitFired[pIdx]) {
             this.finalePlinthLitFired[pIdx] = true;
