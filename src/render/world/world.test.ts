@@ -40,8 +40,9 @@ import {
 } from '@/sim/world/chunkTopology';
 import { evaluateShrineIslandRelation } from '@/sim/world/spatialRules';
 import type { SimEvent } from '@/sim/world/worldEvents';
+import { Graphics } from 'pixi.js';
 import type { WorldFrameInput } from './frameInput';
-import { computeBottleHeave, resolveBottleVisualVariant } from './proceduralArt';
+import { computeBottleHeave, drawPerchedHeron, resolveBottleVisualVariant } from './proceduralArt';
 import { WorldView } from './worldView';
 
 function createFrameInput(
@@ -871,5 +872,20 @@ describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
     } finally {
       world.dispose(colliders);
     }
+  });
+
+  it('keeps perched heron crown-stripe arc detached from prior path points', () => {
+    const g = new Graphics();
+    drawPerchedHeron(g, 9, -7, 1.0, 0, 'idle', THEMES.dawn);
+    const arcStrokes = g.context.instructions.filter(
+      (inst): inst is Extract<(typeof g.context.instructions)[number], { action: 'stroke' }> =>
+        inst.action === 'stroke' &&
+        inst.data.path.instructions.some((p: { action: string }) => p.action === 'arc'),
+    );
+    expect(arcStrokes).toHaveLength(1);
+    const subActions = arcStrokes[0].data.path.instructions.map(
+      (p: { action: string }) => p.action,
+    );
+    expect(subActions).toEqual(['arc']);
   });
 });

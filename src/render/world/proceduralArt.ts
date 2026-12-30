@@ -539,12 +539,14 @@ export function drawPerchedHeron(
   g.ellipse(headX + 0.6, headY, 3.9, 2.8)
     .fill(0xe8ecee)
     .stroke({ width: 1.15, color: INK });
-  // Dark crown stripe
-  g.arc(headX + 0.2, headY - 0.4, 3.1, Math.PI * 1.05, Math.PI * 1.92).stroke({
-    width: 1.4,
-    color: 0x222e38,
-    cap: 'round',
-  });
+  // Dark crown stripe (beginPath() avoids PixiJS v8 chaining from the prior ellipse's last point)
+  g.beginPath()
+    .arc(headX + 0.2, headY - 0.4, 3.1, Math.PI * 1.05, Math.PI * 1.92)
+    .stroke({
+      width: 1.4,
+      color: 0x222e38,
+      cap: 'round',
+    });
 
   // Sharp golden-ochre dagger beak (angled level/alert during watch, downward when scanning)
   const beakTipX = headX + 12.6 - watchLift * 0.6;
