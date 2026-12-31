@@ -15,7 +15,6 @@ function createGuidanceInput(overrides: Partial<SmartGuidanceInput> = {}): Smart
     boatX: 0,
     boatZ: 0,
     firstShrine: { x: 120, z: -80 },
-    boathouse: { x: 40, z: 30 },
     unlitShrines: [
       { x: 120, z: -80, biomeId: 'lantern_cove' },
       { x: 900, z: 400, biomeId: 'mossy_shallows' },
@@ -62,14 +61,14 @@ describe('src/app/systems/worldQueries', () => {
       passiveStrength: 0.65,
     });
 
-    // Stage 2b: Bell unlocked, lanterns locked, 3+ shrines lit -> Origin Boathouse
+    // Stage 2b: Bell unlocked, lanterns still locked, 3 shrines lit -> continues straight to 4th cove shrine
     const stage2 = createGuidanceInput();
     stage2.save.tools.waterBell = true;
     stage2.save.litSanctuaries = ['lan:0,0', 'lan:1,0', 'lan:0,1'];
     expect(resolveSmartGuidanceTarget(stage2)).toMatchObject({
-      x: 40,
-      z: 30,
-      passiveStrength: 0.7,
+      x: 120,
+      z: -80,
+      passiveStrength: 0.65,
     });
 
     // Stage 3: Cove not awakened -> nearest unlit Lantern Cove shrine

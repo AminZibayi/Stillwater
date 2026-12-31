@@ -1,7 +1,6 @@
 import {
   type BiomeId,
   getBiomeCurrentAt,
-  getChunkPierWorldPos,
   getNearestSundialPierWorldPos,
   hasPierSundial,
   toroidalDistance,
@@ -308,7 +307,6 @@ export class RenderSystem {
       boatX: boat.x,
       boatZ: boat.z,
       firstShrine: sim.firstShrine,
-      boathouse: getChunkPierWorldPos(0, 0),
       unlitShrines: collectUnlitShrineCandidates(sim.world.sim),
       bottleTargets: sim.bottlePlacementMap,
       outpostPiers: collectOutpostPierCandidates(sim.world.sim),

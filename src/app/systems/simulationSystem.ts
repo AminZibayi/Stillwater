@@ -2,7 +2,6 @@ import {
   getBiomeAtWorld,
   getBiomeCurrentAt,
   getBiomeDragAt,
-  getChunkPierWorldPos,
   getNearestSundialPierWorldPos,
   toroidalDistance,
 } from '@/content/biomes';
@@ -230,7 +229,6 @@ export class SimulationSystem {
             boatX: boat.x,
             boatZ: boat.z,
             firstShrine: sim.firstShrine,
-            boathouse: getChunkPierWorldPos(0, 0),
             unlitShrines: collectUnlitShrineCandidates(world.sim),
             bottleTargets: sim.bottlePlacementMap,
             outpostPiers: collectOutpostPierCandidates(world.sim),

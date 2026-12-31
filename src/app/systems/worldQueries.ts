@@ -1,4 +1,4 @@
-import { type BiomeId, WISH_LANTERN_UNLOCK_SANCTUARIES } from '@/content/biomes';
+import type { BiomeId } from '@/content/biomes';
 import { CHUNK_SIZE } from '@/core/iso';
 import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import { toroidalDistance } from '@/core/torus';
@@ -19,8 +19,6 @@ export interface SmartGuidanceInput {
   boatZ: number;
   /** Lantern Cove's first Stone Shrine (canonical chunk 0,0). */
   firstShrine: { x: number; z: number };
-  /** Origin Boathouse pier position. */
-  boathouse: { x: number; z: number };
   /** Currently loaded unlit shrine candidates with their biome. */
   unlitShrines: readonly { x: number; z: number; biomeId: BiomeId }[];
   /**
@@ -65,9 +63,6 @@ export function resolveSmartGuidanceTarget(input: SmartGuidanceInput): SmartGuid
   if (!save.onboardingReleased) {
     if (!save.tools.waterBell) {
       return { ...input.firstShrine, passiveStrength: 0.75 };
-    }
-    if (!save.tools.wishLanterns && save.litSanctuaries.length >= WISH_LANTERN_UNLOCK_SANCTUARIES) {
-      return { ...input.boathouse, passiveStrength: 0.7 };
     }
     if (!save.awakenedWaters.includes('lantern_cove')) {
       const coveShrine = nearestOf(
