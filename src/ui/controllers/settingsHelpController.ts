@@ -4,7 +4,7 @@ import type { HudVolumeChannel, ToolCalloutSpec } from '@/ui/hudTypes';
 import type { HudRuntime } from './hudRuntime';
 import type { UiController } from './types';
 
-const TOOL_ENTRANCE_TTL_MS = 800;
+const TOOL_ENTRANCE_TTL_MS = 900;
 const TOOL_CALLOUT_TTL_MS = 12000;
 const TOOL_CALLOUT_FADE_MS = 600;
 const SVG_NS = 'http://www.w3.org/2000/svg';

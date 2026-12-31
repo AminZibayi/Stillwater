@@ -186,7 +186,9 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
     expect(glyph?.dataset.glyph).toBe('ring');
     expect(glyph?.querySelector('svg')).not.toBeNull();
 
-    vi.advanceTimersByTime(800);
+    vi.advanceTimersByTime(899);
+    expect(chimeBtn.classList.contains('tool-just-unlocked')).toBe(true);
+    vi.advanceTimersByTime(1);
     expect(chimeBtn.classList.contains('tool-just-unlocked')).toBe(false);
     expect(chimeBtn.classList.contains('tool-untried')).toBe(true);
     expect(calloutFor(chimeBtn)).not.toBeNull();
