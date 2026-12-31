@@ -20,8 +20,6 @@ import {
   toroidalDeltaX,
   toroidalDeltaZ,
   toroidalDistance,
-  WISH_LANTERN_BOATHOUSE_UNLOCK_RADIUS,
-  WISH_LANTERN_UNLOCK_SANCTUARIES,
   WORLD_CHUNKS_X,
   WORLD_CHUNKS_Z,
   WORLD_HALF_X,
@@ -242,8 +240,6 @@ describe('Stillwater Macro-Biome World & Hydrodynamics', () => {
     expect(getBiomeShrineAct('dragonfly_reach')).toBe('stillness');
     expect(getBiomeShrineAct('lotus_basin')).toBe('stillness');
 
-    expect(WISH_LANTERN_UNLOCK_SANCTUARIES).toBe(3);
-    expect(WISH_LANTERN_BOATHOUSE_UNLOCK_RADIUS).toBe(190);
     expect(getWaterAwakeningThreshold('lantern_cove')).toBe(4);
     for (const biome of BIOME_LIST) {
       if (biome.id !== 'lantern_cove') {

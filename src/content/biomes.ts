@@ -496,12 +496,6 @@ export function getBiomeDragAt(wx: number, wz: number): number {
 /** Canonical near-spawn Outpost Pier chunk that always hosts a Stone Sundial. */
 export const NEAR_SPAWN_SUNDIAL_CHUNK = { cx: 1, cz: 0 } as const;
 
-/** Minimum lit sanctuaries required before returning to the Boathouse unlocks Wish Lanterns. */
-export const WISH_LANTERN_UNLOCK_SANCTUARIES = 3;
-
-/** Proximity radius (world units) around the Origin Boathouse to unlock Wish Lanterns. */
-export const WISH_LANTERN_BOATHOUSE_UNLOCK_RADIUS = 190;
-
 const OUTPOST_BLOCK_SIZE = 4;
 const OUTPOST_BLOCKS_X = WORLD_CHUNKS_X / OUTPOST_BLOCK_SIZE;
 const OUTPOST_BLOCKS_Z = WORLD_CHUNKS_Z / OUTPOST_BLOCK_SIZE;

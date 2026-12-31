@@ -5,17 +5,10 @@ import {
   getBiomeShrineAct,
   getWaterAwakeningThreshold,
   type ShrineActType,
-  WISH_LANTERN_UNLOCK_SANCTUARIES,
   wrapChunkX,
   wrapChunkZ,
 } from './biomes';
 import { type BottleId, DRIFT_BOTTLE_CATALOG } from './cosmetics';
-
-/**
- * Re-exports the single Wish Lantern threshold from `biomes.ts` so UI onboarding
- * stays locked to world pacing rules.
- */
-export const WISH_LANTERN_UNLOCK_LIT_THRESHOLD = WISH_LANTERN_UNLOCK_SANCTUARIES;
 
 const SANCTUARY_KEY_RE = /^lan:(-?\d+),(-?\d+)$/;
 const KNOWN_BOTTLE_IDS = new Set<string>(DRIFT_BOTTLE_CATALOG.map((bottle) => bottle.id));
@@ -26,8 +19,6 @@ export type AmbientQuestId =
   | 'onboard_row'
   | 'onboard_first_shrine'
   | 'onboard_ring_bell'
-  | 'onboard_light_cove'
-  | 'onboard_return_boathouse'
   | 'onboard_awaken_cove'
   | 'onboard_find_first_bottle'
   | 'onboard_follow_bottle'

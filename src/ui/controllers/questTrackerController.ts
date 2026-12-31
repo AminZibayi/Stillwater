@@ -85,20 +85,6 @@ function formatQuestCopy(
         text: isTouch ? m.quest_onboard_ring_bell_touch() : m.quest_onboard_ring_bell_desktop(),
         meta: '',
       };
-    case 'onboard_light_cove':
-      return {
-        glyph,
-        text: m.quest_onboard_light_cove({
-          biomeName: getBiomeName(quest.biomeId ?? 'lantern_cove'),
-        }),
-        meta: formatProgress(quest.progress, quest.total),
-      };
-    case 'onboard_return_boathouse':
-      return {
-        glyph,
-        text: m.quest_onboard_return_boathouse(),
-        meta: '',
-      };
     case 'onboard_awaken_cove':
       return {
         glyph,

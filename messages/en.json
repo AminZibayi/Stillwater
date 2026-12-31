@@ -63,8 +63,6 @@
   "quest_onboard_first_shrine": "Row to the glowing shrine",
   "quest_onboard_ring_bell_desktop": "Ring the Water Bell [Space]",
   "quest_onboard_ring_bell_touch": "Tap the Water Bell",
-  "quest_onboard_light_cove": "Light stone shrines around {biomeName}",
-  "quest_onboard_return_boathouse": "Return to the Boathouse for Wish Lanterns",
   "quest_onboard_awaken_cove": "Awaken {biomeName}",
   "quest_onboard_find_first_bottle": "Seek the drifting bottle in {biomeName}",
   "quest_onboard_follow_bottle": "Follow the golden star · {bottleTitle}",
