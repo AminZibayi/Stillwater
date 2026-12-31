@@ -33,7 +33,7 @@ export function getPierPilingTargets(pier: Pick<MooringPier, 'id' | 'kind'>): Pi
   }));
 }
 
-export interface MooringPierRopeInput {
+interface MooringPierRopeInput {
   dt: number;
   bowIsoX: number;
   bowIsoY: number;

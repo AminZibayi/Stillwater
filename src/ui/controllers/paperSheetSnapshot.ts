@@ -1,4 +1,4 @@
-export interface PaperSheetSnapshotRequest {
+interface PaperSheetSnapshotRequest {
   sheetEl: HTMLElement | null;
   width: number;
   height: number;
@@ -11,7 +11,7 @@ export interface PaperSheetSnapshotRequest {
   maxDimension?: number;
 }
 
-export interface PaperSheetTextures {
+interface PaperSheetTextures {
   front: HTMLCanvasElement;
   back: HTMLCanvasElement;
   width: number;

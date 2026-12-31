@@ -109,7 +109,7 @@ export function resolveSmartGuidanceTarget(input: SmartGuidanceInput): SmartGuid
 }
 
 /** Loads currently-streamed unlit shrines with their biome for guidance targeting. */
-export function collectUnlitShrineCandidates(
+function collectUnlitShrineCandidates(
   worldSim: WorldSim,
 ): { x: number; z: number; biomeId: BiomeId }[] {
   const out: { x: number; z: number; biomeId: BiomeId }[] = [];
@@ -122,7 +122,7 @@ export function collectUnlitShrineCandidates(
 }
 
 /** Loads currently-streamed Outpost Pier positions that host a Stone Sundial. */
-export function collectOutpostPierCandidates(worldSim: WorldSim): { x: number; z: number }[] {
+function collectOutpostPierCandidates(worldSim: WorldSim): { x: number; z: number }[] {
   const out: { x: number; z: number }[] = [];
   for (const ch of worldSim.chunkGameplay.values()) {
     if (ch.pier?.kind === 'outpost' && ch.pier.hasSundial) {

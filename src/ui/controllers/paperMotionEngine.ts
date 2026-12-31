@@ -178,7 +178,7 @@ export function buildCrumpleGeometry(
   return tris;
 }
 
-export interface OrigamiFrameTransform {
+interface OrigamiFrameTransform {
   triangles: PaperTriangle[];
   rotX: number;
   rotY: number;

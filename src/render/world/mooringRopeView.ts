@@ -9,9 +9,9 @@ export interface PilingTarget {
   waterY: number;
 }
 
-export type MooringPhase = 'idle' | 'prepare' | 'toss' | 'wrap' | 'moored' | 'unmooring';
+type MooringPhase = 'idle' | 'prepare' | 'toss' | 'wrap' | 'moored' | 'unmooring';
 
-export interface MooringRopeConfig {
+interface MooringRopeConfig {
   prepareDuration: number;
   tossDuration: number;
   wrapDuration: number;
@@ -20,7 +20,7 @@ export interface MooringRopeConfig {
   wrapCoils: number;
 }
 
-export interface MooringRopePalette {
+interface MooringRopePalette {
   outline: number;
   body: number;
   highlight: number;
@@ -28,7 +28,7 @@ export interface MooringRopePalette {
   shadow: number;
 }
 
-export interface MooringRopeUpdateInput {
+interface MooringRopeUpdateInput {
   dt: number;
   nowSec: number;
   /** Bow attachment point in the same local space as `pilings`. */
@@ -51,13 +51,13 @@ interface Point2D {
   y: number;
 }
 
-export const ROPE_OUTLINE_COLOR = 0x10161b;
-export const ROPE_BODY_COLOR = 0xc2ab82;
-export const ROPE_HIGHLIGHT_COLOR = 0xe4d4b4;
-export const ROPE_BINDING_COLOR = 0x56412d;
-export const ROPE_SHADOW_COLOR = 0x070d12;
+const ROPE_OUTLINE_COLOR = 0x10161b;
+const ROPE_BODY_COLOR = 0xc2ab82;
+const ROPE_HIGHLIGHT_COLOR = 0xe4d4b4;
+const ROPE_BINDING_COLOR = 0x56412d;
+const ROPE_SHADOW_COLOR = 0x070d12;
 
-export const DEFAULT_MOORING_ROPE_PALETTE: MooringRopePalette = {
+const DEFAULT_MOORING_ROPE_PALETTE: MooringRopePalette = {
   outline: ROPE_OUTLINE_COLOR,
   body: ROPE_BODY_COLOR,
   highlight: ROPE_HIGHLIGHT_COLOR,

@@ -27,7 +27,7 @@ import { drawHeldLantern } from './quietLaunchRenderer';
 export const SKIFF_UPPER_ARM = 11.6;
 export const SKIFF_FOREARM = 11.2;
 
-export interface SkiffKaiPaddlePose {
+interface SkiffKaiPaddlePose {
   blade3D: Vec3;
   lowerGrip3D: Vec3;
   upperGrip3D: Vec3;

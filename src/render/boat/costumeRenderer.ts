@@ -46,7 +46,7 @@ export function drawBowMooringCleat(
 
 export type WristStyle = 'oar' | 'tiller' | 'lantern' | 'pickup';
 
-export interface TorsoSpineRig {
+interface TorsoSpineRig {
   torsoRot: number;
   waistX: number;
   waistY: number;

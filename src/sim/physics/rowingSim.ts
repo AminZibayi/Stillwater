@@ -6,7 +6,7 @@ import { toroidalDeltaX, toroidalDeltaZ } from '@/core/torus';
 
 export type StrokePhase = 'rest' | 'catch' | 'drive' | 'release' | 'recovery' | 'switch';
 type LanternChoreoStage = 'idle' | 'retrieve' | 'kindle' | 'lower' | 'reclaim';
-export type LanternReleaseSource = 'manual' | 'stillness';
+type LanternReleaseSource = 'manual' | 'stillness';
 
 export interface Vec2 {
   x: number;

@@ -6,7 +6,7 @@ import type { RGB, WaterShaderParams, WeatherMode } from '@/content/palettes';
  * Pass to `WaterSurfaceFilter.update(..., current)` for physical river/channel
  * currents elsewhere in the world; omit or pass `null` to keep currents off.
  */
-export interface WaterCurrentInput {
+interface WaterCurrentInput {
   originIsoRelCamX: number;
   originIsoRelCamY: number;
   dirX: number;
