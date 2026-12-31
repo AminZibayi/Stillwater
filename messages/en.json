@@ -57,6 +57,7 @@
   "hud_lanterns_refilled": "Wish Lanterns replenished",
   "hud_lanterns_empty": "Glide past a lit Shrine or Pier to replenish Wish Lanterns",
   "hud_torii_needs_bamboo": "The twin stones listen for the Bamboo Wind Chime",
+  "hud_offering_needs_wish_lantern": "This shrine waits for a Wish Lantern — rest still on quiet water until one drifts beside you",
   "hud_opening_pull_whisper": "Follow the drifting light toward the stone shrine.",
   "quest_onboard_row_desktop": "Row with [W][A][S][D] / click the water",
   "quest_onboard_row_touch": "Drag on the water to row",

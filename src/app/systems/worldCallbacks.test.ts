@@ -67,4 +67,52 @@ describe('src/app/systems/worldCallbacks autoDrift unlock', () => {
 
     expect(unlockTool).toHaveBeenCalledTimes(1);
   });
+
+  it('whispers a stillness hint when inspecting an offering shrine with Wish Lanterns locked', () => {
+    const save = createDefaultSave();
+    const showToolUnlockWhisper = vi.fn();
+    const pulseWishLanternRefill = vi.fn();
+    const mission = {
+      unlockTool: vi.fn(),
+      handleMissionResult: vi.fn(),
+    } as unknown as MissionSystem;
+    const services = {
+      audio: { playShrineInspection: vi.fn() },
+    } as unknown as ServicesSlice;
+    const sim = {} as SimSlice;
+    const render = {
+      vfx: { spawnShrineInspectionCue: vi.fn() },
+      palette: { lanternGlow: [255, 210, 120] },
+    } as unknown as RenderSlice;
+    const ui = {
+      hud: { showToolUnlockWhisper, pulseWishLanternRefill },
+    } as unknown as UiSlice;
+    const persistence = { save } as PersistenceSlice;
+
+    handleSimEvent(services, sim, render, ui, persistence, mission, {
+      kind: 'shrineInspected',
+      lanternId: 'lan:1,2',
+      shrineAct: 'offering',
+      x: 100,
+      z: 200,
+      reason: 'click',
+    });
+
+    expect(showToolUnlockWhisper).toHaveBeenCalledTimes(1);
+    expect(showToolUnlockWhisper).toHaveBeenCalledWith(expect.any(String), 0);
+    expect(pulseWishLanternRefill).not.toHaveBeenCalled();
+
+    save.tools.wishLanterns = true;
+    handleSimEvent(services, sim, render, ui, persistence, mission, {
+      kind: 'shrineInspected',
+      lanternId: 'lan:1,2',
+      shrineAct: 'offering',
+      x: 100,
+      z: 200,
+      reason: 'click',
+    });
+
+    expect(showToolUnlockWhisper).toHaveBeenCalledTimes(1);
+    expect(pulseWishLanternRefill).toHaveBeenCalledTimes(1);
+  });
 });

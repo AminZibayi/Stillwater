@@ -130,8 +130,12 @@ export function handleSimEvent(
       if (event.shrineAct === 'acoustic' && save.tools.waterBell) {
         hud.pulseChimeButton();
       }
-      if (event.shrineAct === 'offering' && save.tools.wishLanterns) {
-        hud.pulseWishLanternRefill();
+      if (event.shrineAct === 'offering') {
+        if (save.tools.wishLanterns) {
+          hud.pulseWishLanternRefill();
+        } else {
+          hud.showToolUnlockWhisper(m.hud_offering_needs_wish_lantern(), 0);
+        }
       }
       break;
     }
