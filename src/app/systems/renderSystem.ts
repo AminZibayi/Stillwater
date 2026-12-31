@@ -1,10 +1,4 @@
-import {
-  type BiomeId,
-  getBiomeCurrentAt,
-  getNearestSundialPierWorldPos,
-  hasPierSundial,
-  toroidalDistance,
-} from '@/content/biomes';
+import { getBiomeCurrentAt, hasPierSundial, toroidalDistance } from '@/content/biomes';
 import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
 import { type AtmosphereTuningOverrides, DEFAULT_ATMOSPHERE_TUNING } from '@/core/devTypes';
 import { addUnique } from '@/core/math';
@@ -16,7 +10,6 @@ import type {
   DebugRadiusCircle,
 } from '@/render/debug/debugOverlayLayer';
 import type { WorldFrameInput } from '@/render/world/frameInput';
-import type { WorldSim } from '@/sim/world/worldSim';
 import type { CameraSystem } from './cameraSystem';
 import type { MissionSystem } from './missionSystem';
 import type {
@@ -27,31 +20,7 @@ import type {
   SimSlice,
   UiSlice,
 } from './slices';
-import { isSlackTideNow, resolveSmartGuidanceTarget } from './worldQueries';
-
-/** Loads currently-streamed unlit shrines with their biome for guidance targeting. */
-export function collectUnlitShrineCandidates(
-  worldSim: WorldSim,
-): { x: number; z: number; biomeId: BiomeId }[] {
-  const out: { x: number; z: number; biomeId: BiomeId }[] = [];
-  for (const ch of worldSim.chunkGameplay.values()) {
-    if (!ch.lantern.lit) {
-      out.push({ x: ch.lantern.x, z: ch.lantern.z, biomeId: ch.biomeId });
-    }
-  }
-  return out;
-}
-
-/** Loads currently-streamed Outpost Pier positions that host a Stone Sundial. */
-export function collectOutpostPierCandidates(worldSim: WorldSim): { x: number; z: number }[] {
-  const out: { x: number; z: number }[] = [];
-  for (const ch of worldSim.chunkGameplay.values()) {
-    if (ch.pier?.kind === 'outpost' && ch.pier.hasSundial) {
-      out.push({ x: ch.pier.x, z: ch.pier.z });
-    }
-  }
-  return out;
-}
+import { isSlackTideNow, resolveGuidanceForWorld } from './worldQueries';
 
 const SUNDIAL_UNLOCK_RADIUS = 460;
 
@@ -302,16 +271,7 @@ export class RenderSystem {
           sheenIntensity: currentTheme.water.sheenIntensity * atmoTune.sheenMul,
         }
       : currentTheme.water;
-    const guidanceTarget = resolveSmartGuidanceTarget({
-      save,
-      boatX: boat.x,
-      boatZ: boat.z,
-      firstShrine: sim.firstShrine,
-      unlitShrines: collectUnlitShrineCandidates(sim.world.sim),
-      bottleTargets: sim.bottlePlacementMap,
-      outpostPiers: collectOutpostPierCandidates(sim.world.sim),
-      fallbackSundialPier: getNearestSundialPierWorldPos(boat.x, boat.z),
-    });
+    const guidanceTarget = resolveGuidanceForWorld(save, sim);
     const camIsoForShader = worldToIso(camera.unwrappedX, camera.unwrappedZ);
     waterFilter.update(
       elapsed,

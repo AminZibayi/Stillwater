@@ -1,9 +1,10 @@
-import type { BiomeId } from '@/content/biomes';
+import { type BiomeId, getNearestSundialPierWorldPos } from '@/content/biomes';
 import { CHUNK_SIZE } from '@/core/iso';
 import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import { toroidalDistance } from '@/core/torus';
 import type { SmartGuidanceTarget } from '@/render/vfx/fireflies';
 import type { NearbySignaturePropInfo } from '@/sim/missions/missionController';
+import type { WorldSim } from '@/sim/world/worldSim';
 
 export interface SmartGuidanceInput {
   save: Pick<
@@ -105,6 +106,52 @@ export function resolveSmartGuidanceTarget(input: SmartGuidanceInput): SmartGuid
   );
   if (nearbyShrine) return { ...nearbyShrine, passiveStrength: 0.3 };
   return null;
+}
+
+/** Loads currently-streamed unlit shrines with their biome for guidance targeting. */
+export function collectUnlitShrineCandidates(
+  worldSim: WorldSim,
+): { x: number; z: number; biomeId: BiomeId }[] {
+  const out: { x: number; z: number; biomeId: BiomeId }[] = [];
+  for (const ch of worldSim.chunkGameplay.values()) {
+    if (!ch.lantern.lit) {
+      out.push({ x: ch.lantern.x, z: ch.lantern.z, biomeId: ch.biomeId });
+    }
+  }
+  return out;
+}
+
+/** Loads currently-streamed Outpost Pier positions that host a Stone Sundial. */
+export function collectOutpostPierCandidates(worldSim: WorldSim): { x: number; z: number }[] {
+  const out: { x: number; z: number }[] = [];
+  for (const ch of worldSim.chunkGameplay.values()) {
+    if (ch.pier?.kind === 'outpost' && ch.pier.hasSundial) {
+      out.push({ x: ch.pier.x, z: ch.pier.z });
+    }
+  }
+  return out;
+}
+
+/** Resolves smart guidance directly from the live simulation state and save snapshot. */
+export function resolveGuidanceForWorld(
+  save: SmartGuidanceInput['save'],
+  sim: {
+    boat: { x: number; z: number };
+    firstShrine: { x: number; z: number };
+    bottlePlacementMap: SmartGuidanceInput['bottleTargets'];
+    world: { sim: WorldSim };
+  },
+): SmartGuidanceTarget | null {
+  return resolveSmartGuidanceTarget({
+    save,
+    boatX: sim.boat.x,
+    boatZ: sim.boat.z,
+    firstShrine: sim.firstShrine,
+    unlitShrines: collectUnlitShrineCandidates(sim.world.sim),
+    bottleTargets: sim.bottlePlacementMap,
+    outpostPiers: collectOutpostPierCandidates(sim.world.sim),
+    fallbackSundialPier: getNearestSundialPierWorldPos(sim.boat.x, sim.boat.z),
+  });
 }
 
 /** Returns true when `(wx, wz)` lies strictly inside a chunk by at least `margin` world units. */

@@ -2,7 +2,6 @@ import {
   getBiomeAtWorld,
   getBiomeCurrentAt,
   getBiomeDragAt,
-  getNearestSundialPierWorldPos,
   toroidalDistance,
 } from '@/content/biomes';
 import { CHUNK_SIZE, rgbToHex } from '@/content/palettes';
@@ -10,7 +9,6 @@ import { addUnique } from '@/core/math';
 import { getBiomeName, m } from '@/platform/i18n';
 import { unlockJournalTab } from './journalUnlocks';
 import type { MissionSystem } from './missionSystem';
-import { collectOutpostPierCandidates, collectUnlitShrineCandidates } from './renderSystem';
 import type {
   InputSlice,
   PersistenceSlice,
@@ -20,7 +18,7 @@ import type {
   UiSlice,
 } from './slices';
 import { handleSimEvent } from './worldCallbacks';
-import { isWellInsideChunk, resolveSmartGuidanceTarget } from './worldQueries';
+import { isWellInsideChunk, resolveGuidanceForWorld } from './worldQueries';
 
 const TUTORIAL_ROW_DISTANCE_M = 15;
 
@@ -224,16 +222,7 @@ export class SimulationSystem {
     // When Auto-Drift is active with no manual input, gently follow the active quest/firefly target.
     const guidanceTarget =
       boat.autoDrift && mag < 0.08 && !moored && !sim.bottlePickup
-        ? resolveSmartGuidanceTarget({
-            save,
-            boatX: boat.x,
-            boatZ: boat.z,
-            firstShrine: sim.firstShrine,
-            unlitShrines: collectUnlitShrineCandidates(world.sim),
-            bottleTargets: sim.bottlePlacementMap,
-            outpostPiers: collectOutpostPierCandidates(world.sim),
-            fallbackSundialPier: getNearestSundialPierWorldPos(boat.x, boat.z),
-          })
+        ? resolveGuidanceForWorld(save, sim)
         : null;
 
     // Step boat biomechanics + tangential island avoidance + Rapier2D physics & lantern ritual
