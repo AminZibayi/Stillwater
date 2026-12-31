@@ -304,6 +304,7 @@ export class InputSystem {
     const bottleHit = sim.world.findDriftBottleAt(w.x, w.z, BOTTLE_HIT_RADIUS * hitScale);
     if (bottleHit) {
       if (sim.boat.startBottleApproach(bottleHit, sim.world.getActiveIslands())) {
+        input.markRowed();
         this.dismissOnboardingHints();
         this.disengageAutoDrift();
         input.setClickTarget(null);
@@ -332,6 +333,7 @@ export class InputSystem {
     }
 
     if (!input.inputState.beginPointerDrag(e.pointerId)) return;
+    input.markRowed();
 
     // Smart shoreline click projection: never trap the boat aiming inside a rock/island
     const safeTarget = projectTargetOutOfIslands(w.x, w.z, sim.world.getActiveIslands());
