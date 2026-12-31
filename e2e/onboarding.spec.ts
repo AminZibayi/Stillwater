@@ -121,7 +121,10 @@ function parseBoatCoords(text: string): { x: number; z: number } | null {
 async function readSettledBoatCoords(
   page: import('@playwright/test').Page,
 ): Promise<{ x: number; z: number }> {
-  await page.locator('#autoDriftBtn').click();
+  const autoDriftBtn = page.locator('#autoDriftBtn');
+  if (await autoDriftBtn.isVisible()) {
+    await autoDriftBtn.click();
+  }
   let last = '';
   let stableReads = 0;
   let result: { x: number; z: number } | null = null;
