@@ -1,6 +1,6 @@
+import type * as Tone from 'tone';
 import type { BiomeId } from '@/content/biomes';
 import type { TimeOfDay } from '@/content/palettes';
-import type * as Tone from 'tone';
 import type { ParamRampGuard } from './paramRampGuard';
 import type { VoicePool } from './voicePool';
 

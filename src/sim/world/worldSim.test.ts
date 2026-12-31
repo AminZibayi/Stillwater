@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest';
+import type { SimChunkGameplay, SimLanternState } from './simChunkGameplay';
+import type { SimEvent } from './worldEvents';
 import { type SimDragonfly, type SimFish, type SimLeaf, type SimPad, WorldSim } from './worldSim';
+
+function createSimChunk(key: string, lantern: Partial<SimLanternState>): SimChunkGameplay {
+  const chunk = {
+    key,
+    lantern: {
+      id: `lan:${key}`,
+      x: 0,
+      z: 0,
+      r: 26,
+      lit: false,
+      glowBoost: 0,
+      pitchIdx: 0,
+      shrineAct: 'acoustic',
+      stillnessT: 0,
+      hasWeatherVane: false,
+      ...lantern,
+    },
+  };
+  return chunk as unknown as SimChunkGameplay;
+}
 
 function createDragonfly(overrides: Partial<SimDragonfly> = {}): SimDragonfly {
   return {
@@ -210,6 +232,47 @@ function runReplay(frames: number, seed: string): ReplaySnapshot {
     splashCount,
   };
 }
+
+describe('src/sim/world/WorldSim shrine inspection (D-07 shrine click fix)', () => {
+  function collectEvents(sim: WorldSim): SimEvent[] {
+    const seen: SimEvent[] = [];
+    sim.events.drain((event) => seen.push(event));
+    return seen;
+  }
+
+  it('emits shrineInspected without lighting the shrine and enforces the 1.2s cooldown', () => {
+    const sim = new WorldSim('shrine-inspect');
+    sim.registerChunkGameplay(createSimChunk('0,0', { shrineAct: 'offering' }));
+    const lanternId = 'lan:0,0';
+
+    expect(sim.inspectShrine(lanternId, 'click')).toBe(true);
+    const events = collectEvents(sim);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'shrineInspected',
+      lanternId,
+      shrineAct: 'offering',
+      reason: 'click',
+    });
+    const chunk = sim.chunkGameplay.get('0,0');
+    expect(chunk?.lantern.lit).toBe(false);
+    expect(sim.litSanctuaries.size).toBe(0);
+
+    // Second inspection within 1.2s is suppressed
+    expect(sim.inspectShrine(lanternId, 'click')).toBe(false);
+    sim.timeSec += 1.2;
+    expect(sim.inspectShrine(lanternId, 'click')).toBe(true);
+  });
+
+  it('ignores unknown ids and already-lit shrines', () => {
+    const sim = new WorldSim('shrine-inspect-lit');
+    sim.registerChunkGameplay(createSimChunk('0,0', { lit: true, shrineAct: 'stillness' }));
+
+    expect(sim.inspectShrine('lan:missing', 'click')).toBe(false);
+    expect(sim.inspectShrine('lan:0,0', 'wrong_chime')).toBe(false);
+    expect(sim.events.size).toBe(0);
+  });
+});
 
 describe('src/sim/world/WorldSim 600-frame deterministic replay', () => {
   it('reproduces identical chunk membership, wildlife positions, and timer drains across repeated seeded runs', () => {

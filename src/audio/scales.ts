@@ -1,5 +1,5 @@
-import type { BiomeId } from '@/content/biomes';
 import * as Tone from 'tone';
+import type { BiomeId } from '@/content/biomes';
 import type { WaterScaleConfig } from './types';
 
 const MASTER_BPM = 66;

@@ -2,12 +2,12 @@ import {
   getBiomeAtWorld,
   getBiomeCurrentAt,
   getBiomeDragAt,
-  getChunkPierWorldPos,
   toroidalDistance,
 } from '@/content/biomes';
 import { CHUNK_SIZE, rgbToHex } from '@/content/palettes';
 import { addUnique } from '@/core/math';
 import { getBiomeName, m } from '@/platform/i18n';
+import { unlockJournalTab } from './journalUnlocks';
 import type { MissionSystem } from './missionSystem';
 import type {
   InputSlice,
@@ -18,7 +18,9 @@ import type {
   UiSlice,
 } from './slices';
 import { handleSimEvent } from './worldCallbacks';
-import { isWellInsideChunk } from './worldQueries';
+import { isWellInsideChunk, resolveGuidanceForWorld } from './worldQueries';
+
+const TUTORIAL_ROW_DISTANCE_M = 15;
 
 /**
  * Fixed-step gameplay simulation: boating physics, bottle collection beat,
@@ -27,6 +29,9 @@ import { isWellInsideChunk } from './worldQueries';
 export class SimulationSystem {
   private prevHeading: number;
   private prevHeronFlushed = false;
+  private tutorialRowed: boolean;
+  private lastReedPostStage = 0;
+  private lanternUnlockPos: { x: number; z: number } | null = null;
   private readonly passedBoardwalkSpans = new Set<number>();
   private readonly wishLanternScratch: Array<{
     id: string;
@@ -47,6 +52,14 @@ export class SimulationSystem {
     private readonly mission: MissionSystem,
   ) {
     this.prevHeading = sim.boat.heading;
+    const save = persistence.save;
+    this.tutorialRowed =
+      save.stats.totalDistanceM >= TUTORIAL_ROW_DISTANCE_M ||
+      save.tools.autoDrift ||
+      save.tools.waterBell ||
+      save.litSanctuaries.length > 0 ||
+      save.onboardingReleased ||
+      save.discoveredBiomes.length > 1;
   }
 
   /** Runs one deterministic `1/60 s` simulation step. */
@@ -145,27 +158,13 @@ export class SimulationSystem {
       boatRenderer.clearPreviewCosmetics();
     }
 
-    // Stage 3: Unlock Wish Lanterns when gliding back near Origin Boathouse after lighting a Shrine
-    if (!save.tools.wishLanterns && save.litSanctuaries.length > 0) {
-      const originPier = getChunkPierWorldPos(0, 0);
-      if (toroidalDistance(boat.x, boat.z, originPier.x, originPier.z) <= 210) {
-        mission.unlockTool('wishLanterns', m.unlock_wish_lanterns());
-        if (save.bottlesFound.length === 0) {
-          let targetBottle = sim.bottlePlacementMap.get('bottle_01_flute');
-          if (!targetBottle) {
-            let bestDist = Number.POSITIVE_INFINITY;
-            for (const candidate of sim.bottlePlacementMap.values()) {
-              const d = toroidalDistance(originPier.x, originPier.z, candidate.x, candidate.z);
-              if (d < bestDist) {
-                bestDist = d;
-                targetBottle = candidate;
-              }
-            }
-          }
-          if (targetBottle) {
-            vfx.spawnAwakeningThread(originPier.x, originPier.z, targetBottle.x, targetBottle.z);
-          }
-        }
+    // Prevent instant 1 -> 3 refill when the first stillness lantern is collected beside a shrine/pier
+    if (this.lanternUnlockPos) {
+      if (
+        save.carriedWishLanterns === 0 ||
+        toroidalDistance(boat.x, boat.z, this.lanternUnlockPos.x, this.lanternUnlockPos.z) >= 160
+      ) {
+        this.lanternUnlockPos = null;
       }
     }
 
@@ -173,6 +172,7 @@ export class SimulationSystem {
     if (
       save.tools.wishLanterns &&
       save.carriedWishLanterns < 3 &&
+      !this.lanternUnlockPos &&
       world.isNearLanternRefillPoint(boat.x, boat.z)
     ) {
       save.carriedWishLanterns = 3;
@@ -200,16 +200,30 @@ export class SimulationSystem {
       sim.setActiveBiome(biome.id);
       hud.showDiscovery(getBiomeName(biome.id));
       addUnique(save.discoveredBiomes, biome.id);
-      if (biome.id !== 'lantern_cove' && !save.tools.journalCompass) {
-        mission.unlockTool('journalCompass', m.unlock_journal_compass());
+      // Crossing out of Lantern Cove for the first time earns the Sanctuary Chart
+      // (fold-in ceremony), unless awakening the cove already granted it.
+      let chartUnlocked = false;
+      if (biome.id !== 'lantern_cove') {
+        chartUnlocked = unlockJournalTab(save, 'chart');
+        if (chartUnlocked) hud.markJournalTabUnlocked('chart');
       }
       mission.checkUnlocks();
       persistence.persistNow();
+      if (chartUnlocked) {
+        hud.syncSaveView(save);
+        hud.openJournalReveal('chart', save);
+      }
     }
 
     const windAngle = simElapsed * 0.11 + 0.35;
     const windVx = services.weather === 'breeze' ? Math.cos(windAngle) * 28 : 0;
     const windVz = services.weather === 'breeze' ? Math.sin(windAngle) * 18 : 0;
+
+    // When Auto-Drift is active with no manual input, gently follow the active quest/firefly target.
+    const guidanceTarget =
+      boat.autoDrift && mag < 0.08 && !moored && !sim.bottlePickup
+        ? resolveGuidanceForWorld(save, sim)
+        : null;
 
     // Step boat biomechanics + tangential island avoidance + Rapier2D physics & lantern ritual
     boat.step(
@@ -233,18 +247,29 @@ export class SimulationSystem {
         onPropWash: (wx, wz, dirX, dirZ, throttle) => {
           vfx.spawnPropBubbles(wx, wz, dirX, dirZ, throttle);
         },
-        onLanternTouchWater: (wx, wz) => {
+        onLanternTouchWater: (wx, wz, source) => {
           world.spawnWishLantern(wx, wz);
-          save.carriedWishLanterns = Math.max(0, save.carriedWishLanterns - 1);
-          hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
           vfx.spawnRipple(wx, wz, 48, 1.8, 1.4, 0.78, rgbToHex(palette.lanternGlow));
-          audio.playChime(wx, wz, 5 + (ui.journal.wishLanterns % 4));
-          scenarioDirector.notifyWishLanternReleased(services.targetTime, services.weather);
-          ui.incrementJournal('wishLanterns');
-          persistence.persistNow();
+          if (source === 'manual') {
+            save.carriedWishLanterns = Math.max(0, save.carriedWishLanterns - 1);
+            hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
+            audio.playChime(wx, wz, 5 + (ui.journal.wishLanterns % 4));
+            scenarioDirector.notifyWishLanternReleased(services.targetTime, services.weather);
+            ui.incrementJournal('wishLanterns');
+            persistence.persistNow();
+          } else {
+            audio.playChime(wx, wz, 5);
+          }
         },
         onLanternReclaimed: () => {
-          save.carriedWishLanterns = Math.min(3, save.carriedWishLanterns + 1);
+          if (!save.tools.wishLanterns) {
+            save.tools.wishLanterns = true;
+            save.carriedWishLanterns = 1;
+            this.lanternUnlockPos = { x: boat.x, z: boat.z };
+            hud.showToolUnlockWhisper(m.unlock_wish_lanterns());
+          } else {
+            save.carriedWishLanterns = Math.min(3, save.carriedWishLanterns + 1);
+          }
           hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
           audio.playChime(boat.x, boat.z, 7);
           persistence.persistNow();
@@ -286,6 +311,7 @@ export class SimulationSystem {
         windVz,
         dragMul: biomeDrag,
         moored: moored || sim.bottlePickup !== null,
+        guidanceTarget,
       },
     );
     physicsWorld.timestep = dt;
@@ -376,10 +402,27 @@ export class SimulationSystem {
       dt,
     );
     world.setLotusTriangleLit(missionController.getLotusTriangleLit());
+    const reedStage = missionController.getReedPostStage();
+    if (reedStage !== this.lastReedPostStage) {
+      this.lastReedPostStage = reedStage;
+      hud.setReedPostStage(reedStage);
+    }
     mission.handleMissionResult(stepRes, boat.x, boat.z);
 
     const stepDistM = (speed * dt) / 10;
     save.stats.totalDistanceM += stepDistM;
+    if (
+      !this.tutorialRowed &&
+      (save.stats.totalDistanceM >= TUTORIAL_ROW_DISTANCE_M ||
+        save.tools.autoDrift ||
+        save.tools.waterBell ||
+        save.litSanctuaries.length > 0 ||
+        save.onboardingReleased)
+    ) {
+      this.tutorialRowed = true;
+      hud.setTutorialRowed(true);
+      hud.dismissFirstHint();
+    }
     if (biome.id === 'silver_bend') {
       save.stats.silverBendDistanceM += stepDistM;
     }

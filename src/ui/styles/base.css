@@ -98,7 +98,9 @@ body,
   gap: 12px;
   pointer-events: none;
   z-index: 12;
-  transition: opacity 0.45s ease, transform 0.45s ease;
+  transition:
+    opacity 0.45s ease,
+    transform 0.45s ease;
 }
 
 .hud-hidden .hud-top,
@@ -212,7 +214,10 @@ body,
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  transition: opacity 0.24s ease, background 0.24s ease, transform 0.24s ease;
+  transition:
+    opacity 0.24s ease,
+    background 0.24s ease,
+    transform 0.24s ease;
 }
 
 .lantern-count-badge.is-empty {
@@ -302,7 +307,9 @@ body,
   background: var(--lantern);
   transform: translateX(-50%) scaleX(0);
   opacity: 0;
-  transition: transform 0.25s ease, opacity 0.25s ease;
+  transition:
+    transform 0.25s ease,
+    opacity 0.25s ease;
 }
 
 .motif-btn.active {

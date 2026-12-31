@@ -13,33 +13,38 @@ vi.mock('pixi-filters/glow', () => ({
   },
 }));
 
+import { Graphics } from 'pixi.js';
 import {
-  WORLD_MAX_CHUNK_X,
-  WORLD_MAX_CHUNK_Z,
-  WORLD_MIN_CHUNK_X,
-  WORLD_MIN_CHUNK_Z,
-  WORLD_SIZE_X,
-  WORLD_SIZE_Z,
   getBiomeAt,
   getBiomeShrineAct,
   getChunkSignaturePropWorldPos,
   hasFixedWeatherVane,
   hasOutpostPier,
   hasPierSundial,
+  WORLD_CHUNKS_X,
+  WORLD_CHUNKS_Z,
+  WORLD_MAX_CHUNK_X,
+  WORLD_MAX_CHUNK_Z,
+  WORLD_MIN_CHUNK_X,
+  WORLD_MIN_CHUNK_Z,
+  WORLD_SIZE_X,
+  WORLD_SIZE_Z,
 } from '@/content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH, THEMES } from '@/content/palettes';
 import { NullStaticColliders } from '@/sim/physics/staticColliders';
 import {
   BOATHOUSE_LAYOUT,
-  SIGNATURE_PROP_PHYSICS,
   computeChunkCoverage,
   computeChunkStreamWindow,
+  FINALE_PLINTH_OFFSETS,
+  RUINED_BOARDWALK_OFFSETS,
   resolveChunkTopology,
+  SIGNATURE_PROP_PHYSICS,
 } from '@/sim/world/chunkTopology';
 import { evaluateShrineIslandRelation } from '@/sim/world/spatialRules';
 import type { SimEvent } from '@/sim/world/worldEvents';
 import type { WorldFrameInput } from './frameInput';
-import { computeBottleHeave, resolveBottleVisualVariant } from './proceduralArt';
+import { computeBottleHeave, drawPerchedHeron, resolveBottleVisualVariant } from './proceduralArt';
 import { WorldView } from './worldView';
 
 function createFrameInput(
@@ -119,11 +124,11 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
   });
 
   it('wraps chunk topology periodically across +/-WORLD_HALF_X/Z with identical canonical IDs', () => {
-    const eastEdge = resolveChunkTopology(8, 0);
-    const westEdge = resolveChunkTopology(-8, 0);
+    const eastEdge = resolveChunkTopology(12, 0);
+    const westEdge = resolveChunkTopology(-12, 0);
 
-    expect(eastEdge.canonKey).toBe('-8,0');
-    expect(westEdge.canonKey).toBe('-8,0');
+    expect(eastEdge.canonKey).toBe('-12,0');
+    expect(westEdge.canonKey).toBe('-12,0');
     expect(eastEdge.biome.id).toBe(westEdge.biome.id);
     expect(eastEdge.lanternId).toBe(westEdge.lanternId);
     expect(eastEdge.pitchIdx).toBe(westEdge.pitchIdx);
@@ -132,11 +137,11 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
     expect(eastEdge.lanternPos.x - WORLD_SIZE_X).toBeCloseTo(westEdge.lanternPos.x, 4);
     expect(eastEdge.lanternPos.z).toBeCloseTo(westEdge.lanternPos.z, 4);
 
-    // Opposite vertical seam (-5 -> 3) wraps identically too on the 16x8 torus
-    const northEdge = resolveChunkTopology(-1, -5);
-    const southEdge = resolveChunkTopology(-1, 3);
-    expect(northEdge.canonKey).toBe('-1,3');
-    expect(southEdge.canonKey).toBe('-1,3');
+    // Opposite vertical seam (-7 -> 5) wraps identically too on the 24x12 torus
+    const northEdge = resolveChunkTopology(-1, -7);
+    const southEdge = resolveChunkTopology(-1, 5);
+    expect(northEdge.canonKey).toBe('-1,5');
+    expect(southEdge.canonKey).toBe('-1,5');
     expect(northEdge.biome.id).toBe(southEdge.biome.id);
     expect(northEdge.lanternPos.z + WORLD_SIZE_Z).toBeCloseTo(southEdge.lanternPos.z, 4);
   });
@@ -145,8 +150,8 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
     const originSig = getChunkSignaturePropWorldPos(0, 0);
     expect(originSig).toEqual({ x: 195, z: 165 });
 
-    const eastSig = getChunkSignaturePropWorldPos(8, 0);
-    const westSig = getChunkSignaturePropWorldPos(-8, 0);
+    const eastSig = getChunkSignaturePropWorldPos(12, 0);
+    const westSig = getChunkSignaturePropWorldPos(-12, 0);
     expect(eastSig.x - WORLD_SIZE_X).toBeCloseTo(westSig.x, 4);
     expect(eastSig.z).toBeCloseTo(westSig.z, 4);
 
@@ -157,12 +162,12 @@ describe('World Pier Layout & Signature Prop Physics Contracts', () => {
 
   it('computes Water awakening ratio and earned Shrine acts cleanly', () => {
     const world = new WorldView();
-    // Run-1 starts with 0 lit Shrines; lantern_cove threshold is 2
+    // Run-1 starts with 0 lit Shrines; lantern_cove threshold is 4
     expect(world.getWaterAwakeningRatio('lantern_cove')).toBe(0);
     expect(world.getWaterAwakeningRatio('whispering_reeds')).toBe(0);
 
     world.hydrateSavedState(['lan:0,0'], ['0,0'], false);
-    expect(world.getWaterAwakeningRatio('lantern_cove')).toBeCloseTo(0.5, 4);
+    expect(world.getWaterAwakeningRatio('lantern_cove')).toBeCloseTo(0.25, 4);
 
     expect(getBiomeShrineAct('lantern_cove')).toBe('acoustic');
     expect(getBiomeShrineAct('mossy_shallows')).toBe('offering');
@@ -358,6 +363,88 @@ describe('WorldView Simulation-Clock Chime Echoes', () => {
   });
 });
 
+describe('Shrine click-to-light bypass fix (onboarding guidance spec)', () => {
+  function findChunkWithAct(act: string): { cx: number; cz: number } | null {
+    for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+      for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+        if (getBiomeShrineAct(getBiomeAt(cx, cz).id) === act) return { cx, cz };
+      }
+    }
+    return null;
+  }
+
+  it('clicking an unlit shrine never lights it and emits shrineInspected instead', () => {
+    const world = new WorldView();
+    world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
+    const chunk = world.chunks.get('0,0');
+    expect(chunk).toBeDefined();
+    if (!chunk) return;
+
+    const hit = world.tryInteractAt(chunk.lantern.x, chunk.lantern.z, 0, 0);
+    expect(hit).toBe(true);
+    expect(chunk.lantern.lit).toBe(false);
+
+    const events: SimEvent[] = [];
+    world.sim.events.drain((event) => events.push(event));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'shrineInspected',
+      lanternId: chunk.lantern.id,
+      reason: 'click',
+    });
+
+    // Rapid re-click inside the 1.2s cooldown is suppressed
+    expect(world.tryInteractAt(chunk.lantern.x, chunk.lantern.z, 0, 0)).toBe(true);
+    const suppressed: SimEvent[] = [];
+    world.sim.events.drain((event) => suppressed.push(event));
+    expect(suppressed).toHaveLength(0);
+  });
+
+  it('clicking an already-lit shrine emits no events', () => {
+    const world = new WorldView();
+    world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
+    world.hydrateSavedState(['lan:0,0'], ['0,0'], false);
+    world.advanceSimClock(1);
+    const chunk = world.chunks.get('0,0');
+    expect(chunk?.lantern.lit).toBe(true);
+    if (!chunk) return;
+
+    expect(world.tryInteractAt(chunk.lantern.x, chunk.lantern.z, 0, 0)).toBe(true);
+    const events: SimEvent[] = [];
+    world.sim.events.drain((event) => events.push(event));
+    expect(events.some((e) => e.kind === 'shrineInspected' || e.kind === 'lanternLit')).toBe(false);
+  });
+
+  it('chime waves near unlit offering or stillness shrines emit wrong_chime inspection cues', () => {
+    for (const act of ['offering', 'stillness'] as const) {
+      const loc = findChunkWithAct(act);
+      expect(loc).not.toBeNull();
+      if (!loc) continue;
+
+      const world = new WorldView();
+      const wx = (loc.cx + 0.5) * CHUNK_SIZE;
+      const wz = (loc.cz + 0.5) * CHUNK_SIZE;
+      world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
+      const chunk = world.chunks.get(`${loc.cx},${loc.cz}`);
+      expect(chunk?.lantern.shrineAct).toBe(act);
+      if (!chunk) continue;
+
+      world.triggerChimeWave(chunk.lantern.x, chunk.lantern.z);
+      expect(chunk.lantern.lit).toBe(false);
+
+      const events: SimEvent[] = [];
+      world.sim.events.drain((event) => events.push(event));
+      const inspected = events.filter((event) => event.kind === 'shrineInspected');
+      expect(inspected).toHaveLength(1);
+      expect(inspected[0]).toMatchObject({
+        kind: 'shrineInspected',
+        lanternId: chunk.lantern.id,
+        reason: 'wrong_chime',
+      });
+    }
+  });
+});
+
 describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon', () => {
   const noopCallbacks = {};
 
@@ -399,7 +486,7 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
     }
   });
 
-  it('enforces curated scarcity for Stone Sundials (3 piers) and Shrine Weather-Vanes (3 landmark shrines)', () => {
+  it('enforces curated scarcity for Stone Sundials (6 piers) and Shrine Weather-Vanes (3 landmark shrines)', () => {
     let sundialChunk: { cx: number; cz: number } | null = null;
     let plainPierChunk: { cx: number; cz: number } | null = null;
     let vaneChunk: { cx: number; cz: number } | null = null;
@@ -531,6 +618,125 @@ describe('World Overhaul: Firefly Anchors, Curated Scarcity & Reactive Horizon',
       expect(originCh.lantern.lightPool.alpha).toBeGreaterThan(0.15);
     }
   });
+
+  it('calms opening shrine visuals and renders offering basin & stillness calm ring signifiers', () => {
+    const findChunkWithAct = (act: string): { cx: number; cz: number } | null => {
+      for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
+        for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
+          if (getBiomeShrineAct(getBiomeAt(cx, cz).id) === act) return { cx, cz };
+        }
+      }
+      return null;
+    };
+
+    // 1. Opening shrine (0, 0) unlit never mixes pale-teal acoustic ring (0xaad8d8)
+    const world = new WorldView();
+    world.ensureChunks(0, 0, new NullStaticColliders(), () => {});
+    const originCh = world.chunks.get('0,0');
+    expect(originCh).toBeDefined();
+    if (originCh) {
+      const strokeColors: number[] = [];
+      const origStroke = originCh.lantern.gfx.stroke.bind(originCh.lantern.gfx);
+      vi.spyOn(originCh.lantern.gfx, 'stroke').mockImplementation((style) => {
+        if (
+          style &&
+          typeof style === 'object' &&
+          'color' in style &&
+          typeof style.color === 'number'
+        ) {
+          strokeColors.push(style.color);
+        }
+        return origStroke(style);
+      });
+      world.updateAndRender(
+        createFrameInput(1.0, 0, 0, { weather: 'mist', timeOfDay: 'dusk' }, THEMES.dusk),
+        noopCallbacks,
+      );
+      expect(strokeColors).not.toContain(0xaad8d8);
+      expect(strokeColors).toContain(0xd9b87a);
+      vi.restoreAllMocks();
+    }
+
+    // 2. Offering shrine unlit draws stone basin strictly on gfx (not GlowFilter bulbGfx)
+    const offeringLoc = findChunkWithAct('offering');
+    expect(offeringLoc).not.toBeNull();
+    if (offeringLoc) {
+      const wx = (offeringLoc.cx + 0.5) * CHUNK_SIZE;
+      const wz = (offeringLoc.cz + 0.5) * CHUNK_SIZE;
+      world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
+      const offCh = world.chunks.get(`${offeringLoc.cx},${offeringLoc.cz}`);
+      expect(offCh?.lantern.shrineAct).toBe('offering');
+      if (offCh) {
+        const basinEllipses: number[] = [];
+        const origEllipse = offCh.lantern.gfx.ellipse.bind(offCh.lantern.gfx);
+        vi.spyOn(offCh.lantern.gfx, 'ellipse').mockImplementation((x, y, rx, ry) => {
+          if (Math.abs(x - 19.5) < 0.01) basinEllipses.push(rx);
+          return origEllipse(x, y, rx, ry);
+        });
+        world.updateAndRender(
+          createFrameInput(
+            1.0,
+            offCh.lantern.x,
+            offCh.lantern.z,
+            {
+              weather: 'mist',
+              timeOfDay: 'dusk',
+            },
+            THEMES.dusk,
+          ),
+          noopCallbacks,
+        );
+        expect(basinEllipses.length).toBeGreaterThanOrEqual(5);
+        vi.restoreAllMocks();
+      }
+    }
+
+    // 3. Stillness shrine unlit draws 3 calm concentric mirror rings that brighten as speed drops below 30
+    const stillLoc = findChunkWithAct('stillness');
+    expect(stillLoc).not.toBeNull();
+    if (stillLoc) {
+      const wx = (stillLoc.cx + 0.5) * CHUNK_SIZE;
+      const wz = (stillLoc.cz + 0.5) * CHUNK_SIZE;
+      world.ensureChunks(wx, wz, new NullStaticColliders(), () => {});
+      const stillCh = world.chunks.get(`${stillLoc.cx},${stillLoc.cz}`);
+      expect(stillCh?.lantern.shrineAct).toBe('stillness');
+      if (stillCh) {
+        const measureRingAlphas = (boatSpeed: number): number[] => {
+          const alphas: number[] = [];
+          const origStroke = stillCh.lantern.gfx.stroke.bind(stillCh.lantern.gfx);
+          const spy = vi.spyOn(stillCh.lantern.gfx, 'stroke').mockImplementation((style) => {
+            if (
+              style &&
+              typeof style === 'object' &&
+              'color' in style &&
+              (style.color === 0xd9ece8 || style.color === 0xc0dad6) &&
+              typeof style.alpha === 'number'
+            ) {
+              alphas.push(style.alpha);
+            }
+            return origStroke(style);
+          });
+          const frame = createFrameInput(
+            1.0,
+            stillCh.lantern.x,
+            stillCh.lantern.z,
+            { weather: 'mist', timeOfDay: 'dusk' },
+            THEMES.dusk,
+          );
+          frame.boat.vx = boatSpeed;
+          world.updateAndRender(frame, noopCallbacks);
+          spy.mockRestore();
+          return alphas;
+        };
+
+        const fastAlphas = measureRingAlphas(45);
+        const calmAlphas = measureRingAlphas(0);
+        expect(fastAlphas).toHaveLength(3);
+        expect(calmAlphas).toHaveLength(3);
+        expect(calmAlphas[1]).toBeGreaterThan(fastAlphas[1]);
+      }
+    }
+  });
 });
 
 describe('Negative-Z Lily Pad Surface Sorting', () => {
@@ -647,8 +853,8 @@ describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
     const world = new WorldView();
     const colliders = new NullStaticColliders();
     try {
-      const wrappedCx = 16;
-      const wrappedCz = 8;
+      const wrappedCx = WORLD_CHUNKS_X;
+      const wrappedCz = WORLD_CHUNKS_Z;
       const ox = wrappedCx * CHUNK_SIZE;
       const oz = wrappedCz * CHUNK_SIZE;
       world.ensureChunks(ox + CHUNK_SIZE * 0.5, oz + CHUNK_SIZE * 0.5, colliders, () => {});
@@ -665,6 +871,71 @@ describe('128-Chunk Torus Spatial Placement & Render Layer Invariants', () => {
         expect(col.x).toBe(BOATHOUSE_LAYOUT.colliders[i].x + ox);
         expect(col.z).toBe(BOATHOUSE_LAYOUT.colliders[i].z + oz);
       });
+    } finally {
+      world.dispose(colliders);
+    }
+  });
+
+  it('keeps perched heron crown-stripe arc detached from prior path points', () => {
+    const g = new Graphics();
+    drawPerchedHeron(g, 9, -7, 1.0, 0, 'idle', THEMES.dawn);
+    const arcStrokes = g.context.instructions.filter(
+      (inst): inst is Extract<(typeof g.context.instructions)[number], { action: 'stroke' }> =>
+        inst.action === 'stroke' &&
+        inst.data.path.instructions.some((p: { action: string }) => p.action === 'arc'),
+    );
+    expect(arcStrokes).toHaveLength(1);
+    const subActions = arcStrokes[0].data.path.instructions.map(
+      (p: { action: string }) => p.action,
+    );
+    expect(subActions).toEqual(['arc']);
+  });
+
+  it('creates solid colliders for all 3 origin finale plinths and all 3 ruined boardwalk spans', () => {
+    const world = new WorldView();
+    const colliders = new NullStaticColliders();
+    try {
+      // Origin (0,0) has 3 hexagonal shrine_plinth colliders and no phantom center collider
+      world.ensureChunks(0, 0, colliders, () => {});
+      const originProp = world.chunks.get('0,0')?.signatureProp;
+      expect(originProp?.type).toBe('shrine_plinth');
+      if (!originProp) return;
+      expect(originProp.colliders).toHaveLength(3);
+      for (let i = 0; i < 3; i++) {
+        const [dx, dz] = FINALE_PLINTH_OFFSETS[i];
+        expect(originProp.colliders[i].x).toBe(originProp.x + dx);
+        expect(originProp.colliders[i].z).toBe(originProp.z + dz);
+      }
+
+      // Find any quiet_marsh chunk and verify all 3 ruined_boardwalk spans are solid
+      let marshCx = 0;
+      let marshCz = 0;
+      let found = false;
+      for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z && !found; cz++) {
+        for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X && !found; cx++) {
+          if (getBiomeAt(cx, cz).id === 'quiet_marsh') {
+            marshCx = cx;
+            marshCz = cz;
+            found = true;
+          }
+        }
+      }
+      expect(found).toBe(true);
+      world.ensureChunks(
+        marshCx * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+        marshCz * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+        colliders,
+        () => {},
+      );
+      const marshProp = world.chunks.get(`${marshCx},${marshCz}`)?.signatureProp;
+      expect(marshProp?.type).toBe('ruined_boardwalk');
+      if (!marshProp) return;
+      expect(marshProp.colliders).toHaveLength(3);
+      for (let i = 0; i < 3; i++) {
+        const [dx, dz] = RUINED_BOARDWALK_OFFSETS[i];
+        expect(marshProp.colliders[i].x).toBe(marshProp.x + dx);
+        expect(marshProp.colliders[i].z).toBe(marshProp.z + dz);
+      }
     } finally {
       world.dispose(colliders);
     }

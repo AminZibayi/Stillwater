@@ -67,14 +67,22 @@
 
   .ink-sheet,
   .wardrobe-sheet {
-    top: max(calc(env(safe-area-inset-top, 0px) + 88px), calc(var(--hud-top-bottom, 88px) + 8px));
+    top: max(
+      calc(env(safe-area-inset-top, 0px) + 68px),
+      calc(var(--hud-controls-bottom, var(--hud-top-bottom, 68px)) + 10px)
+    );
     left: max(12px, env(safe-area-inset-left, 0px));
     right: max(12px, env(safe-area-inset-right, 0px));
     width: auto;
     max-width: 440px;
     margin-left: auto;
-    max-height: calc(100vh - var(--hud-top-bottom, 88px) - 22px);
-    max-height: calc(100dvh - var(--hud-top-bottom, 88px) - 22px - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100vh - var(--hud-controls-bottom, var(--hud-top-bottom, 68px)) - 22px);
+    max-height: calc(
+      100dvh -
+      var(--hud-controls-bottom, var(--hud-top-bottom, 68px)) -
+      22px -
+      env(safe-area-inset-bottom, 0px)
+    );
     padding: 15px 16px;
   }
 
@@ -167,6 +175,21 @@
     gap: 4px 7px;
   }
 
+  .quest-tracker {
+    max-width: 100%;
+    font-size: 0.76rem;
+    margin-block-start: 4px;
+    padding-inline-start: 8px;
+  }
+
+  .quest-tracker[data-quest-kind="onboarding"] {
+    font-size: 0.84rem;
+  }
+
+  .quest-tracker-meta {
+    font-size: 0.7rem;
+  }
+
   .top-controls {
     width: 100%;
     flex-wrap: wrap;
@@ -238,21 +261,35 @@
     font-size: 1.15rem;
   }
 
+  .quest-tracker {
+    font-size: 0.74rem;
+    margin-block-start: 2px;
+  }
+
+  .quest-tracker[data-quest-kind="onboarding"] {
+    font-size: 0.8rem;
+  }
+
   .top-controls {
     width: auto;
   }
 
   .ink-sheet,
   .wardrobe-sheet {
-    top: calc(var(--hud-top-bottom, 58px) + 6px);
+    top: calc(var(--hud-controls-bottom, var(--hud-top-bottom, 58px)) + 8px);
     left: auto;
     right: max(14px, env(safe-area-inset-right, 0px));
     width: min(
       330px,
       calc(100vw - 28px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
     );
-    max-height: calc(100vh - var(--hud-top-bottom, 58px) - 62px);
-    max-height: calc(100dvh - var(--hud-top-bottom, 58px) - 62px - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100vh - var(--hud-controls-bottom, var(--hud-top-bottom, 58px)) - 62px);
+    max-height: calc(
+      100dvh -
+      var(--hud-controls-bottom, var(--hud-top-bottom, 58px)) -
+      62px -
+      env(safe-area-inset-bottom, 0px)
+    );
     padding: 12px 14px;
     gap: 12px;
   }

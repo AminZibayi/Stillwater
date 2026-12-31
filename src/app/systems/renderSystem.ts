@@ -1,5 +1,4 @@
-import { getBiomeCurrentAt, hasOutpostPier } from '@/content/biomes';
-
+import { getBiomeCurrentAt, hasPierSundial, toroidalDistance } from '@/content/biomes';
 import { blendTheme, getDaylightFactor, rgbToHex, worldToIso } from '@/content/palettes';
 import { type AtmosphereTuningOverrides, DEFAULT_ATMOSPHERE_TUNING } from '@/core/devTypes';
 import { addUnique } from '@/core/math';
@@ -21,7 +20,9 @@ import type {
   SimSlice,
   UiSlice,
 } from './slices';
-import { isSlackTideNow } from './worldQueries';
+import { isSlackTideNow, resolveGuidanceForWorld } from './worldQueries';
+
+const SUNDIAL_UNLOCK_RADIUS = 460;
 
 /**
  * Per-frame world/boat/VFX rendering stage: streams viewport chunks, blends themes,
@@ -30,9 +31,6 @@ import { isSlackTideNow } from './worldQueries';
 export class RenderSystem {
   private openingWhisperShown: boolean;
   private openingElapsedSec = 0;
-  private openingPullCharge = 3;
-  private openingPullCooldown = 3.2;
-  private openingPullRefillTimer = 0;
   private debugOverlay?: DebugOverlayLayer;
   private atmosphereTuning?: AtmosphereTuningOverrides;
 
@@ -50,7 +48,7 @@ export class RenderSystem {
       persistence.save.tools.waterBell || persistence.save.litSanctuaries.length > 0;
   }
 
-  /** Streams viewport-covered chunks and records discovered chunks/biomes/pier tools. */
+  /** Streams viewport-covered chunks and records discovered chunks. */
   public streamChunks(): void {
     const { world, boat, save, app, colliders } = {
       world: this.sim.world,
@@ -60,7 +58,6 @@ export class RenderSystem {
       colliders: this.sim.colliders,
     };
     const camera = this.camera;
-    const mission = this.mission;
     world.ensureChunks(
       boat.x,
       boat.z,
@@ -68,14 +65,6 @@ export class RenderSystem {
       () => {
         for (const k of world.discovered) {
           addUnique(save.discoveredChunks, k);
-          if (!save.tools.fixedSundials) {
-            const [cxStr, czStr] = k.split(',');
-            const cx = Number(cxStr);
-            const cz = Number(czStr);
-            if (Number.isFinite(cx) && Number.isFinite(cz) && hasOutpostPier(cx, cz)) {
-              mission.unlockTool('fixedSundials', m.unlock_sundial());
-            }
-          }
         }
         this.persistence.persistNow();
       },
@@ -87,6 +76,24 @@ export class RenderSystem {
         zoom: Math.min(camera.zoom, camera.targetZoom),
       },
     );
+  }
+
+  /** Unlocks `tools.fixedSundials` only when the player approaches an actual Sundial pier. */
+  private checkSundialPierDiscovery(): void {
+    const save = this.persistence.save;
+    if (save.tools.fixedSundials) return;
+    const { boat, world } = this.sim;
+    for (const ch of world.sim.chunkGameplay.values()) {
+      if (
+        ch.pier?.kind === 'outpost' &&
+        ch.pier.hasSundial &&
+        hasPierSundial(ch.cx, ch.cz) &&
+        toroidalDistance(boat.x, boat.z, ch.pier.x, ch.pier.z) <= SUNDIAL_UNLOCK_RADIUS
+      ) {
+        this.mission.unlockTool('fixedSundials', m.unlock_sundial());
+        return;
+      }
+    }
   }
 
   /** DEV-only hook: enables world-space debug overlay drawing and live atmosphere multipliers. */
@@ -170,6 +177,7 @@ export class RenderSystem {
 
     // Stream viewport-aware toroidal pond chunks & update per-entity Z-sorted world + horizon line
     this.streamChunks();
+    this.checkSundialPierDiscovery();
 
     const isSlackTide = isSlackTideNow(sim.simElapsed);
     const pulseBeatPhase = audio.getPulseBeatPhase();
@@ -180,6 +188,7 @@ export class RenderSystem {
       palette,
       services.weather,
     );
+    const bowIso = boatRenderer.getBowAttachmentIsoPos(boat, pose);
     const worldFrameInput: WorldFrameInput = {
       time: { dt, nowSec: elapsed },
       boat: {
@@ -188,6 +197,8 @@ export class RenderSystem {
         vx: boat.vx,
         vz: boat.vz,
         facing: boat.facingVisual,
+        bowIsoX: bowIso.x,
+        bowIsoY: bowIso.y,
       },
       camera: {
         x: camera.camXValue,
@@ -229,7 +240,7 @@ export class RenderSystem {
         : 0;
     const lanternWarmth = Math.max(world.getNearestLanternWarmth(pose.x, pose.z), skinWarmth);
     boatRenderer.setBowDragonfly(missionController.isBowDragonflyPerched());
-    boatRenderer.render(boat, palette, elapsed, lanternWarmth, pose);
+    boatRenderer.render(boat, palette, elapsed, lanternWarmth, pose, sim.moored);
 
     // Update theme-specific atmospheric details & GPU water shader (using continuous unwrapped camera)
     // Dev tuning multipliers clone the live theme so base theme blending stays untouched.
@@ -260,6 +271,7 @@ export class RenderSystem {
           sheenIntensity: currentTheme.water.sheenIntensity * atmoTune.sheenMul,
         }
       : currentTheme.water;
+    const guidanceTarget = resolveGuidanceForWorld(save, sim);
     const camIsoForShader = worldToIso(camera.unwrappedX, camera.unwrappedZ);
     waterFilter.update(
       elapsed,
@@ -288,41 +300,6 @@ export class RenderSystem {
       atmoTune.starAlphaMul,
     );
 
-    // Diegetic opening pull motes toward Lantern Cove's first Stone Shrine before Water Bell unlocks
-    if (!save.tools.waterBell && save.litSanctuaries.length === 0 && !ui.splashActive) {
-      const firstShrine = sim.firstShrine;
-      const toShrineX = firstShrine.x - pose.x;
-      const toShrineZ = firstShrine.z - pose.z;
-      const distToShrine = Math.hypot(toShrineX, toShrineZ);
-      const boatSpeed = Math.hypot(boat.vx, boat.vz);
-      const dotToward =
-        distToShrine > 1 && boatSpeed > 8
-          ? (boat.vx * toShrineX + boat.vz * toShrineZ) / (distToShrine * boatSpeed)
-          : 0;
-      const rowingTowardShrine = dotToward > 0.55;
-
-      // Slowly refill 1 charge every 14s when below max
-      if (this.openingPullCharge < 3) {
-        this.openingPullRefillTimer += dt;
-        if (this.openingPullRefillTimer >= 14) {
-          this.openingPullRefillTimer = 0;
-          this.openingPullCharge += 1;
-        }
-      }
-
-      // Pause emission if player is already close or rowing steadily toward the shrine
-      if (!rowingTowardShrine && distToShrine > 130 && this.openingPullCharge > 0) {
-        this.openingPullCooldown -= dt;
-        if (this.openingPullCooldown <= 0) {
-          vfx.spawnOpeningPullMote(pose.x, pose.z, firstShrine.x, firstShrine.z);
-          this.openingPullCharge -= 1;
-          // Progressive breathing interval as charges deplete: 3.4s -> 5.2s -> 7.5s
-          this.openingPullCooldown =
-            this.openingPullCharge === 2 ? 3.4 : this.openingPullCharge === 1 ? 5.2 : 7.5;
-        }
-      }
-    }
-
     // Calm Beat 1: Wait until the player has taken a stroke (+2.4s settle) or drifted 7.5s
     if (
       !this.openingWhisperShown &&
@@ -340,9 +317,7 @@ export class RenderSystem {
       }
     }
 
-    const fireflyTarget = lens.fireflyAmbientActive
-      ? world.getNearestUnlitLantern(boat.x, boat.z)
-      : null;
+    // guidanceTarget resolved above so the Water Bell arc, fireflies, and petals share one bearing.
     const fireflyAnchors = world.getFireflyAnchors(boat.x, boat.z);
     const speed = Math.hypot(boat.vx, boat.vz);
     const mag = input.steering.mag;
@@ -366,7 +341,7 @@ export class RenderSystem {
       services.weather,
       palette,
       (rx, rz) => audio.playRaindropPlink(rx, rz),
-      fireflyTarget,
+      guidanceTarget,
       camera.zoom,
       services.targetTime,
       silentGlideAlpha,
@@ -376,6 +351,7 @@ export class RenderSystem {
         phase: scenarioDirector.getPhase(),
         phaseElapsed: scenarioDirector.getPhaseElapsed(),
       },
+      world.getActiveIslands(),
     );
 
     // Smooth camera follow + continuous unwrapped delta tracking + smooth zoom (75%-200%)

@@ -1,5 +1,5 @@
-import { formatNumber, m } from '@/platform/i18n';
 import gsap from 'gsap';
+import { formatNumber, m } from '@/platform/i18n';
 import type { HudRuntime } from './hudRuntime';
 import type { UiController } from './types';
 
@@ -80,7 +80,7 @@ export class WhisperController implements UiController {
     };
 
     if (delayMs > 0) {
-      window.setTimeout(enqueue, delayMs);
+      this.scheduleTransient(enqueue, delayMs);
     } else {
       enqueue();
     }
@@ -110,9 +110,23 @@ export class WhisperController implements UiController {
     this.showGentleWhisper(text, 4200, delayMs);
   }
 
-  public dismissFirstHint(): void {
-    if (this.runtime.state.hintDismissed) return;
-    this.runtime.state.hintDismissed = true;
+  public dismissFirstHint(force = false): void {
+    const state = this.runtime.state;
+    if (state.hintDismissed) return;
+    const save = state.latestSave;
+    // Keep the opening rowing hint visible until the player has rowed manually during Stage 0.
+    if (
+      !force &&
+      !state.tutorialRowed &&
+      save &&
+      !save.onboardingReleased &&
+      !save.tools.waterBell &&
+      save.litSanctuaries.length === 0 &&
+      !save.tools.autoDrift
+    ) {
+      return;
+    }
+    state.hintDismissed = true;
     const firstHint = this.runtime.dom.firstHint;
     gsap.to(firstHint, {
       opacity: 0,

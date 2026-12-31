@@ -1,12 +1,21 @@
-import { solveTwoBoneIK } from '@/sim/physics/rowingSim';
+import { Graphics } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
+import { getCostume } from '@/content/cosmetics';
+import { BoatSimulation, projBoat3D, solveTwoBoneIK } from '@/sim/physics/rowingSim';
+import { computeTorsoSpine, drawBowMooringCleat } from './boat/costumeRenderer';
 import {
+  computeQuietLaunchArmRig,
+  getPickupKinematics,
   QUIET_LAUNCH_FOREARM,
   QUIET_LAUNCH_UPPER_ARM,
   type QuietLaunchArmInput,
-  computeQuietLaunchArmRig,
-  getPickupKinematics,
 } from './boat/quietLaunchIk';
+import {
+  computeSkiffKaiPaddlePose,
+  SKIFF_FOREARM,
+  SKIFF_UPPER_ARM,
+  solveSkiffElbow,
+} from './boat/skiffRenderer';
 
 const UPPER_ARM = 14.2;
 const FOREARM = 13.8;
@@ -162,8 +171,10 @@ describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
                 rig.pNearSh,
                 rig.pFarSh,
                 rig.pLantern,
-                rig.pTillerBase,
-                rig.pTillerGrip,
+                rig.pWheelBase,
+                rig.pWheelCenter,
+                rig.pWheelNearGrip,
+                rig.pWheelFarGrip,
                 rig.nearHand,
                 rig.farHand,
                 rig.nearElbow,
@@ -223,9 +234,9 @@ describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
           }),
         );
 
-        // Not holding the lantern => bendDir -1, so the near elbow stays on the negative cross side.
+        // Helm steering, pickup, and lantern poses share bendDir +1 (positive cross side).
         const cross = crossFromShoulder(rig.pNearSh, rig.nearHand, rig.nearElbow);
-        expect(cross).toBeLessThan(0);
+        expect(cross).toBeGreaterThan(0);
 
         const elbowAngle = Math.atan2(
           rig.nearElbow.y - rig.pNearSh.y,
@@ -245,15 +256,20 @@ describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
     }
   });
 
-  it('switches the near-arm bend branch cleanly for steering and held-lantern poses', () => {
+  it('keeps both hands locked onto the brass helm wheel with natural downward elbows', () => {
     let prevSteerAngle: number | null = null;
     for (let rudder = -0.75; rudder <= 0.7501; rudder += 0.05) {
       const rig = computeQuietLaunchArmRig(makeArmInput({ rudderAngle: rudder }));
       finitePoint(rig.nearElbow);
+      finitePoint(rig.farElbow);
       expect(Math.abs(dist(rig.pNearSh, rig.nearElbow) - QUIET_LAUNCH_UPPER_ARM)).toBeLessThan(
         1e-6,
       );
-      expect(crossFromShoulder(rig.pNearSh, rig.nearHand, rig.nearElbow)).toBeLessThan(0);
+      expect(Math.abs(dist(rig.pFarSh, rig.farElbow) - QUIET_LAUNCH_UPPER_ARM)).toBeLessThan(1e-6);
+      expect(rig.nearHand).toEqual(rig.pWheelNearGrip);
+      expect(rig.farHand).toEqual(rig.pWheelFarGrip);
+      expect(crossFromShoulder(rig.pNearSh, rig.nearHand, rig.nearElbow)).toBeGreaterThan(0);
+      expect(crossFromShoulder(rig.pFarSh, rig.farHand, rig.farElbow)).toBeGreaterThan(0);
       const angle = Math.atan2(rig.nearElbow.y - rig.pNearSh.y, rig.nearElbow.x - rig.pNearSh.x);
       if (prevSteerAngle !== null) {
         let delta = angle - prevSteerAngle;
@@ -269,9 +285,108 @@ describe('Quiet Launch arm rig pickup, steering & lantern sweeps', () => {
     expect(
       Math.abs(dist(holding.pNearSh, holding.nearElbow) - QUIET_LAUNCH_UPPER_ARM),
     ).toBeLessThan(1e-6);
-    // Holding the lantern switches the near elbow to bendDir +1 (positive cross side).
     expect(crossFromShoulder(holding.pNearSh, holding.nearHand, holding.nearElbow)).toBeGreaterThan(
       0,
     );
+  });
+});
+
+describe('Skiff Concept B + Rig 2 Kai paddle & skeleton anatomy bounds', () => {
+  it('keeps both hands forward of the torso, elbows downward, and shaft collinear across all stroke phases', () => {
+    const costume = getCostume('classic_rower');
+    const boat = new BoatSimulation();
+    const hip = { x: -4, y: 0, z: 4.5 };
+
+    for (const side of [1, -1] as const) {
+      for (const strokeWeight of [0, 0.5, 1]) {
+        for (let t = 0; t <= 0.99; t += 0.05) {
+          boat.strokeSide = side;
+          boat.strokeWeight = strokeWeight;
+          boat.strokeT = t;
+          const rig = boat.computePaddleRig3D();
+          const roll = side * 0.03 * strokeWeight;
+          const lean = strokeWeight === 0 ? 0.08 : t < 0.2 ? 0.34 : t < 0.55 ? -0.2 : 0.15;
+          const pHip = projBoat3D(hip, roll);
+          const spine = computeTorsoSpine(pHip, costume, lean, side * 0.35, 1.0, 2.0);
+          const pose = computeSkiffKaiPaddlePose(rig, t, strokeWeight, roll);
+
+          // Both hands stay cleanly in front of the rower (never behind her back)
+          expect(pose.nearHand.x).toBeGreaterThan(pHip.x + 4);
+          expect(pose.farHand.x).toBeGreaterThan(pHip.x + 4);
+
+          // Upper grip, lower grip, and pommel lie collinearly on the rigid paddle shaft
+          const v1x = pose.pUpper.x - pose.pBlade.x;
+          const v1y = pose.pUpper.y - pose.pBlade.y;
+          const v2x = pose.pLower.x - pose.pBlade.x;
+          const v2y = pose.pLower.y - pose.pBlade.y;
+          const cross = Math.abs(v1x * v2y - v1y * v2x);
+          expect(cross).toBeLessThan(1e-3);
+
+          // Both elbows stay finite, preserve bone lengths, and hang cleanly below shoulders
+          const nearElbow = solveSkiffElbow(
+            spine.pNearSh,
+            pose.nearHand,
+            SKIFF_UPPER_ARM,
+            SKIFF_FOREARM,
+          );
+          const farElbow = solveSkiffElbow(
+            spine.pFarSh,
+            pose.farHand,
+            SKIFF_UPPER_ARM,
+            SKIFF_FOREARM,
+          );
+          for (const pt of [nearElbow, farElbow]) finitePoint(pt);
+          expect(Math.abs(dist(spine.pNearSh, nearElbow) - SKIFF_UPPER_ARM)).toBeLessThan(1e-3);
+          expect(Math.abs(dist(spine.pFarSh, farElbow) - SKIFF_UPPER_ARM)).toBeLessThan(1e-3);
+          expect(nearElbow.y).toBeGreaterThan(spine.pNearSh.y);
+          expect(farElbow.y).toBeGreaterThan(spine.pFarSh.y);
+          // Upper grip never locks the arm out horizontally far from the body
+          expect(pose.upperGrip3D.x).toBeLessThanOrEqual(12.85);
+        }
+      }
+    }
+  });
+
+  it('keeps moored resting hands comfortably reachable with natural downward elbows on both craft', () => {
+    const costume = getCostume('classic_rower');
+    const hip = { x: -4, y: 0, z: 4.5 };
+    const pHip = projBoat3D(hip, 0);
+    const spine = computeTorsoSpine(pHip, costume, -0.07, 0.08, 1.35, 1.0, 0.08, 0);
+
+    for (const [nearHand, farHand, upper, fore] of [
+      [
+        { x: pHip.x + 8.8, y: pHip.y - 3.6 },
+        { x: pHip.x + 12.6, y: pHip.y - 4.4 },
+        SKIFF_UPPER_ARM,
+        SKIFF_FOREARM,
+      ],
+      [
+        { x: pHip.x + 8.6, y: pHip.y - 3.2 },
+        { x: pHip.x + 12.2, y: pHip.y - 4.5 },
+        QUIET_LAUNCH_UPPER_ARM,
+        QUIET_LAUNCH_FOREARM,
+      ],
+    ] as const) {
+      const nearEl = solveSkiffElbow(spine.pNearSh, nearHand, upper, fore);
+      const farEl = solveSkiffElbow(spine.pFarSh, farHand, upper, fore);
+      finitePoint(nearEl);
+      finitePoint(farEl);
+      expect(dist(spine.pNearSh, nearHand)).toBeLessThan(upper + fore);
+      expect(dist(spine.pFarSh, farHand)).toBeLessThan(upper + fore);
+      expect(nearEl.y).toBeGreaterThan(spine.pNearSh.y);
+      expect(farEl.y).toBeGreaterThan(spine.pFarSh.y);
+    }
+  });
+
+  it('keeps bow mooring cleat resting-loop arcs detached from prior path points', () => {
+    const g = new Graphics();
+    drawBowMooringCleat(g, 33.5, -1.3, 0xd6bd8d, 0x3b302a, true);
+    const strokeInstructions = g.context.instructions.filter((inst) => inst.action === 'stroke');
+    // 1 plate + 2 ring strokes + 2 resting-loop arc strokes
+    expect(strokeInstructions).toHaveLength(5);
+    for (const inst of strokeInstructions.slice(3)) {
+      const subActions = inst.data.path.instructions.map((p: { action: string }) => p.action);
+      expect(subActions).toEqual(['arc']);
+    }
   });
 });

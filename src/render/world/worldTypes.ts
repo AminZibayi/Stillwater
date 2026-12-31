@@ -1,10 +1,11 @@
+import type { Container, Graphics, Sprite } from 'pixi.js';
+import type { GlowFilter } from 'pixi-filters/glow';
 import type { BiomeDefinition, BiomeId, ShrineActType } from '@/content/biomes';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import type { BottleVisualVariant } from '@/render/textures';
 import type { ColliderHandle } from '@/sim/physics/staticColliders';
 import type { SignaturePropType } from '@/sim/world/chunkTopology';
-import type { GlowFilter } from 'pixi-filters/glow';
-import type { Container, Graphics, Sprite } from 'pixi.js';
+import type { MooringRopeView } from './mooringRopeView';
 
 export type { WakeSample } from '@/render/vfx/wake';
 
@@ -217,6 +218,8 @@ export interface MooringPier {
   colliders: ColliderEntry[];
   container: Container;
   gfx: Graphics;
+  bollardGfx: Graphics;
+  mooringRope: MooringRopeView;
   bulbGfx: Graphics;
   glow: GlowFilter;
   lightPool: Sprite;
@@ -306,6 +309,7 @@ export interface WorldCallbacks {
   onBuoyToll?: (wx: number, wz: number, beatIdx: number) => void;
   onHeronCall?: (wx: number, wz: number) => void;
   onBottleTroughRipple?: (wx: number, wz: number) => void;
+  onMooringRipple?: (wx: number, wz: number) => void;
 }
 
 export interface WorldFrameOptions {

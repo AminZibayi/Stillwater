@@ -1,12 +1,11 @@
+import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { toroidalDeltaX, toroidalDeltaZ } from '@/content/biomes';
 import { ISO_SQUASH, worldToIso } from '@/content/palettes';
 import { clamp } from '@/core/math';
-import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import type { EddySystem } from './eddies';
-import { FIREFLY_PEAK_CHARTREUSE } from './fireflies';
 import type { RippleSystem, SoftWaterRingOptions } from './ripples';
 
-interface AwakeningMote {
+interface DirectionalBellMote {
   sprite: Sprite;
   startX: number;
   startZ: number;
@@ -21,7 +20,6 @@ interface AwakeningMote {
   swayAmp: number;
   swayPhase: number;
   peakHeight: number;
-  tint: number;
 }
 
 interface ConvergenceMote {
@@ -74,7 +72,6 @@ interface ScreenJournalMote {
 
 interface LanternGlowDeps {
   glowTex: Texture;
-  awakeningLayer: Container;
   convergenceLayer: Container;
   screenMoteLayer: Container;
   waterStampLayer: Container;
@@ -82,14 +79,21 @@ interface LanternGlowDeps {
   eddies: EddySystem;
 }
 
-/** Luminous ritual ribbons, chime pulses, convergence bursts, journal motes and the water headphone cue. */
+/** Luminous ritual ribbons, chime pulses, convergence bursts, journal motes, bell motes and the water headphone cue. */
 export class LanternGlowSystem {
-  private readonly awakeningMotes: AwakeningMote[] = [];
+  private readonly bellMotes: DirectionalBellMote[] = [];
   private readonly convergenceMotes: ConvergenceMote[] = [];
   private readonly screenMotes: ScreenJournalMote[] = [];
   private waterHeadphoneCue: WaterHeadphoneCue | null = null;
+  private bellMoteCooldown = 0;
+  private isDaylight = false;
 
   constructor(private readonly deps: LanternGlowDeps) {}
+
+  /** Updates daylight gating so firefly-like world motes stay hidden in dawn/jade. */
+  public setDaylight(isDaylight: boolean): void {
+    this.isDaylight = isDaylight;
+  }
 
   public spawnChimePulse(wx: number, wz: number, colorHex: number): void {
     this.deps.ripples.spawnRipple(wx, wz, 160, 2.7, 1.7, 0.78, colorHex);
@@ -97,122 +101,64 @@ export class LanternGlowSystem {
   }
 
   /**
-   * Spawns 1–2 gentle golden drifting motes + a soft guiding water ripple
-   * drifting from the boat toward Lantern Cove's first unlit Shrine.
+   * Subtle non-spammy Water Bell response: releases 3 delicate golden radial motes
+   * (reusing `glowTex`) and 1 soft water ripple drifting partway from the boat along
+   * the current guidance bearing.
    */
-  public spawnOpeningPullMote(fromX: number, fromZ: number, toX: number, toZ: number): void {
+  public spawnDirectionalBellMotes(fromX: number, fromZ: number, toX: number, toZ: number): void {
+    if (this.bellMoteCooldown > 0) return;
     const dx = toroidalDeltaX(fromX, toX);
     const dz = toroidalDeltaZ(fromZ, toZ);
     const dist = Math.hypot(dx, dz);
-    const dirX = dist > 0.001 ? dx / dist : 1;
-    const dirZ = dist > 0.001 ? dz / dist : 0;
+    if (dist <= 70) return;
+
+    this.bellMoteCooldown = 1.2;
+    const dirX = dx / dist;
+    const dirZ = dz / dist;
     const perpX = -dirZ;
     const perpZ = dirX;
-    const travelDist = clamp(dist * 0.58, 120, 360);
+    const travelDist = clamp(dist * 0.42, 130, 320);
     const endX = fromX + dirX * travelDist;
     const endZ = fromZ + dirZ * travelDist;
 
-    this.deps.ripples.spawnSoftWaterRing(fromX + dirX * 26, fromZ + dirZ * 26, {
+    this.deps.ripples.spawnSoftWaterRing(fromX + dirX * 28, fromZ + dirZ * 28, {
       startRadius: 10,
-      endRadius: 58,
-      duration: 2.3,
-      maxAlpha: 0.36,
+      endRadius: 56,
+      duration: 2.0,
+      maxAlpha: 0.34,
       color: 0xf4d88c,
       width: 1.15,
     });
 
+    if (this.isDaylight) return;
+
     const bowSign = Math.random() < 0.5 ? 1 : -1;
-    const moteCount = 2;
-    for (let i = 0; i < moteCount; i++) {
+    const tints = [0xfae29c, 0xf4cf76, 0xe8f078] as const;
+    for (let i = 0; i < 3; i++) {
       const sprite = new Sprite(this.deps.glowTex);
       sprite.anchor.set(0.5);
       sprite.blendMode = 'screen';
-      const tint = i === 0 ? 0xf8e29c : FIREFLY_PEAK_CHARTREUSE;
-      sprite.tint = tint;
+      sprite.tint = tints[i % tints.length];
       sprite.alpha = 0;
-      this.deps.awakeningLayer.addChild(sprite);
+      this.deps.convergenceLayer.addChild(sprite);
 
-      const bow = (24 + i * 16) * (i === 0 ? bowSign : -bowSign * 0.65);
-      this.awakeningMotes.push({
+      const spread = (i - 1) * 14;
+      const bow = (18 + i * 9) * (i % 2 === 0 ? bowSign : -bowSign * 0.65);
+      this.bellMotes.push({
         sprite,
-        startX: fromX + dirX * (10 + i * 8) + perpX * (i === 0 ? -5 : 7),
-        startZ: fromZ + dirZ * (10 + i * 8) + perpZ * (i === 0 ? -4 : 6),
+        startX: fromX + dirX * (16 + i * 10) + perpX * spread * 0.5,
+        startZ: fromZ + dirZ * (16 + i * 10) + perpZ * spread * 0.5,
         ctrlX: fromX + dirX * travelDist * 0.52 + perpX * bow,
         ctrlZ: fromZ + dirZ * travelDist * 0.52 + perpZ * bow,
-        targetX: endX + perpX * (i === 0 ? 0 : bow * 0.35),
-        targetZ: endZ + perpZ * (i === 0 ? 0 : bow * 0.35),
-        delay: i * 0.24,
+        targetX: endX + perpX * spread * 0.8,
+        targetZ: endZ + perpZ * spread * 0.6,
+        delay: i * 0.18,
         age: 0,
-        duration: 3.4 + i * 0.45,
-        baseScale: i === 0 ? 0.56 : 0.4,
-        swayAmp: 9 + i * 5,
-        swayPhase: i * 1.45,
-        peakHeight: 24 - i * 4,
-        tint,
-      });
-    }
-  }
-
-  /**
-   * Spawns a luminous curved ribbon of 20 golden fireflies & water motes flowing
-   * gracefully toward the nearest darkened neighboring Water over ~5.0 seconds.
-   */
-  public spawnAwakeningThread(
-    fromX: number,
-    fromZ: number,
-    targetX: number,
-    targetZ: number,
-  ): void {
-    const dx = toroidalDeltaX(fromX, targetX);
-    const dz = toroidalDeltaZ(fromZ, targetZ);
-    const dist = Math.hypot(dx, dz);
-    const cappedDist = Math.min(Math.max(dist, 160), 1180);
-    const dirX = dist > 0.001 ? dx / dist : 1;
-    const dirZ = dist > 0.001 ? dz / dist : 0;
-    const perpX = -dirZ;
-    const perpZ = dirX;
-    const endX = fromX + dirX * cappedDist;
-    const endZ = fromZ + dirZ * cappedDist;
-    const bow = Math.min(220, cappedDist * 0.24) * (Math.random() < 0.5 ? 1 : -1);
-    const ctrlX = fromX + dirX * cappedDist * 0.48 + perpX * bow;
-    const ctrlZ = fromZ + dirZ * cappedDist * 0.48 + perpZ * bow;
-
-    this.deps.ripples.spawnSoftWaterRing(fromX, fromZ, {
-      startRadius: 16,
-      endRadius: 118,
-      duration: 2.2,
-      maxAlpha: 0.46,
-      color: 0xf6d992,
-      width: 1.5,
-    });
-
-    const moteCount = 20;
-    for (let i = 0; i < moteCount; i++) {
-      const sprite = new Sprite(this.deps.glowTex);
-      sprite.anchor.set(0.5);
-      sprite.blendMode = 'screen';
-      const tint = i === 0 ? 0xfff5d4 : i % 3 === 0 ? 0xf6d992 : i % 3 === 1 ? 0xeec46c : 0xe4eef4;
-      sprite.tint = tint;
-      sprite.alpha = 0;
-      this.deps.awakeningLayer.addChild(sprite);
-
-      const jitter = (Math.random() - 0.5) * 18;
-      this.awakeningMotes.push({
-        sprite,
-        startX: fromX + (Math.random() - 0.5) * 20,
-        startZ: fromZ + (Math.random() - 0.5) * 14,
-        ctrlX: ctrlX + perpX * jitter * 2.2,
-        ctrlZ: ctrlZ + perpZ * jitter * 1.6,
-        targetX: endX + perpX * jitter * 1.4,
-        targetZ: endZ + perpZ * jitter,
-        delay: i * 0.082,
-        age: 0,
-        duration: 3.35 + (i % 5) * 0.08,
-        baseScale: i === 0 ? 0.85 : 0.42 + (i % 4) * 0.08,
-        swayAmp: 12 + (i % 3) * 8,
-        swayPhase: i * 0.92,
-        peakHeight: 28 + (i % 5) * 8,
-        tint,
+        duration: 2.4 + i * 0.25,
+        baseScale: i === 0 ? 0.56 : 0.44,
+        swayAmp: 7 + i * 3,
+        swayPhase: i * 1.4,
+        peakHeight: 22 - i * 3,
       });
     }
   }
@@ -273,32 +219,34 @@ export class LanternGlowSystem {
       this.deps.ripples.spawnSoftWaterRing(wx, wz, spec);
     }
 
-    // Rising golden-silver harmonic firefly burst
-    const moteCount = 28;
-    for (let i = 0; i < moteCount; i++) {
-      const sprite = new Sprite(this.deps.glowTex);
-      sprite.anchor.set(0.5);
-      sprite.blendMode = 'screen';
-      sprite.tint = i % 2 === 0 ? 0xf8df9e : 0xdcebf6;
-      sprite.alpha = 0;
-      this.deps.convergenceLayer.addChild(sprite);
+    if (!this.isDaylight) {
+      // Rising golden-silver harmonic firefly burst
+      const moteCount = 28;
+      for (let i = 0; i < moteCount; i++) {
+        const sprite = new Sprite(this.deps.glowTex);
+        sprite.anchor.set(0.5);
+        sprite.blendMode = 'screen';
+        sprite.tint = i % 2 === 0 ? 0xf8df9e : 0xdcebf6;
+        sprite.alpha = 0;
+        this.deps.convergenceLayer.addChild(sprite);
 
-      const angle = (i / moteCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
-      const radialSpeed = 24 + Math.random() * 58;
-      this.convergenceMotes.push({
-        sprite,
-        x: wx + Math.cos(angle) * (8 + Math.random() * 14),
-        z: wz + Math.sin(angle) * (6 + Math.random() * 10),
-        h: 4 + Math.random() * 12,
-        vx: Math.cos(angle) * radialSpeed,
-        vz: Math.sin(angle) * radialSpeed * 0.76,
-        vh: 26 + Math.random() * 34,
-        age: 0,
-        maxAge: 2.6 + Math.random() * 1.6,
-        baseScale: 0.42 + Math.random() * 0.36,
-        phase: Math.random() * Math.PI * 2,
-        swirl: (i % 2 === 0 ? 1 : -1) * (0.6 + Math.random() * 0.6),
-      });
+        const angle = (i / moteCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+        const radialSpeed = 24 + Math.random() * 58;
+        this.convergenceMotes.push({
+          sprite,
+          x: wx + Math.cos(angle) * (8 + Math.random() * 14),
+          z: wz + Math.sin(angle) * (6 + Math.random() * 10),
+          h: 4 + Math.random() * 12,
+          vx: Math.cos(angle) * radialSpeed,
+          vz: Math.sin(angle) * radialSpeed * 0.76,
+          vh: 26 + Math.random() * 34,
+          age: 0,
+          maxAge: 2.6 + Math.random() * 1.6,
+          baseScale: 0.42 + Math.random() * 0.36,
+          phase: Math.random() * Math.PI * 2,
+          swirl: (i % 2 === 0 ? 1 : -1) * (0.6 + Math.random() * 0.6),
+        });
+      }
     }
 
     // Lush shower of golden and pale-silver petals
@@ -577,35 +525,41 @@ export class LanternGlowSystem {
     cue.labelText.alpha = 0.78 * envelope * shimmer;
   }
 
-  public updateAwakeningMotes(dt: number, nowSec: number): void {
-    for (let i = this.awakeningMotes.length - 1; i >= 0; i--) {
-      const am = this.awakeningMotes[i];
-      if (am.delay > 0) {
-        am.delay -= dt;
+  public updateBellMotes(dt: number, nowSec: number, daylightFactor: number): void {
+    if (this.bellMoteCooldown > 0) {
+      this.bellMoteCooldown = Math.max(0, this.bellMoteCooldown - dt);
+    }
+    const hideInDaylight = this.isDaylight || daylightFactor > 0.45;
+    const peakAlpha = hideInDaylight ? 0 : 0.84;
+    for (let i = this.bellMotes.length - 1; i >= 0; i--) {
+      const bm = this.bellMotes[i];
+      if (bm.delay > 0) {
+        bm.delay -= dt;
         continue;
       }
-      am.age += dt;
-      const t = clamp(am.age / am.duration, 0, 1);
+      bm.age += dt;
+      const t = clamp(bm.age / bm.duration, 0, 1);
       const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       const u = 1 - eased;
-      const sway = Math.sin(t * Math.PI * 2.5 + am.swayPhase) * am.swayAmp * Math.sin(t * Math.PI);
-      const wx = u * u * am.startX + 2 * u * eased * am.ctrlX + eased * eased * am.targetX + sway;
-      const wz = u * u * am.startZ + 2 * u * eased * am.ctrlZ + eased * eased * am.targetZ;
+      const sway = Math.sin(t * Math.PI * 2.2 + bm.swayPhase) * bm.swayAmp * Math.sin(t * Math.PI);
+      const wx = u * u * bm.startX + 2 * u * eased * bm.ctrlX + eased * eased * bm.targetX + sway;
+      const wz = u * u * bm.startZ + 2 * u * eased * bm.ctrlZ + eased * eased * bm.targetZ;
       const height =
-        8 + Math.sin(t * Math.PI) * am.peakHeight + Math.sin(nowSec * 3.1 + am.swayPhase) * 4;
-      const fadeIn = clamp(t * 5.0, 0, 1);
-      const fadeOut = clamp((1 - t) * 3.0, 0, 1);
-      const twinkle = 0.78 + 0.22 * Math.sin(nowSec * 6.0 + am.swayPhase);
-      const sc = am.baseScale * (0.85 + Math.sin(t * Math.PI) * 0.35);
+        10 + Math.sin(t * Math.PI) * bm.peakHeight + Math.sin(nowSec * 3.0 + bm.swayPhase) * 3;
+      const fadeIn = clamp(t * 4.5, 0, 1);
+      const fadeOut = clamp((1 - t) * 2.8, 0, 1);
+      const twinkle = 0.8 + 0.2 * Math.sin(nowSec * 5.6 + bm.swayPhase);
+      const sc = bm.baseScale * (0.85 + Math.sin(t * Math.PI) * 0.3);
       const iso = worldToIso(wx, wz);
-      am.sprite.position.set(iso.x, iso.y - height);
-      am.sprite.scale.set(sc, sc);
-      am.sprite.alpha = Math.min(fadeIn, fadeOut) * twinkle * 0.92;
+      bm.sprite.position.set(iso.x, iso.y - height);
+      bm.sprite.scale.set(sc, sc);
+      bm.sprite.alpha = Math.min(fadeIn, fadeOut) * twinkle * peakAlpha;
+      bm.sprite.visible = bm.sprite.alpha > 0.005;
 
       if (t >= 1) {
-        this.deps.awakeningLayer.removeChild(am.sprite);
-        am.sprite.destroy();
-        this.awakeningMotes.splice(i, 1);
+        this.deps.convergenceLayer.removeChild(bm.sprite);
+        bm.sprite.destroy();
+        this.bellMotes.splice(i, 1);
       }
     }
   }
@@ -638,7 +592,8 @@ export class LanternGlowSystem {
       const iso = worldToIso(cm.x, cm.z);
       cm.sprite.position.set(iso.x, iso.y - cm.h);
       cm.sprite.scale.set(sc, sc);
-      cm.sprite.alpha = Math.min(fadeIn, fadeOut) * twinkle * 0.94;
+      cm.sprite.alpha = this.isDaylight ? 0 : Math.min(fadeIn, fadeOut) * twinkle * 0.94;
+      cm.sprite.visible = cm.sprite.alpha > 0.005;
     }
   }
 
@@ -678,13 +633,13 @@ export class LanternGlowSystem {
       this.waterHeadphoneCue.wx += shiftX;
       this.waterHeadphoneCue.wz += shiftZ;
     }
-    for (const am of this.awakeningMotes) {
-      am.startX += shiftX;
-      am.startZ += shiftZ;
-      am.ctrlX += shiftX;
-      am.ctrlZ += shiftZ;
-      am.targetX += shiftX;
-      am.targetZ += shiftZ;
+    for (const bm of this.bellMotes) {
+      bm.startX += shiftX;
+      bm.startZ += shiftZ;
+      bm.ctrlX += shiftX;
+      bm.ctrlZ += shiftZ;
+      bm.targetX += shiftX;
+      bm.targetZ += shiftZ;
     }
     for (const cm of this.convergenceMotes) {
       cm.x += shiftX;

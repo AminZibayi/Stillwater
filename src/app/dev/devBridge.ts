@@ -1,3 +1,4 @@
+import { RendererType } from 'pixi.js';
 import type { CameraSystem } from '@/app/systems/cameraSystem';
 import type { FramePipeline } from '@/app/systems/framePipeline';
 import type { MissionSystem } from '@/app/systems/missionSystem';
@@ -12,10 +13,6 @@ import type {
 import {
   BIOMES,
   type BiomeId,
-  WORLD_MAX_CHUNK_X,
-  WORLD_MAX_CHUNK_Z,
-  WORLD_MIN_CHUNK_X,
-  WORLD_MIN_CHUNK_Z,
   getBiomeAt,
   getBiomeAtWorld,
   getChunkLanternWorldPos,
@@ -26,15 +23,19 @@ import {
   hasOutpostPier,
   hasPierSundial,
   toroidalDistance,
+  WORLD_MAX_CHUNK_X,
+  WORLD_MAX_CHUNK_Z,
+  WORLD_MIN_CHUNK_X,
+  WORLD_MIN_CHUNK_Z,
   wrapWorldX,
   wrapWorldZ,
 } from '@/content/biomes';
 import {
+  cloneThemeSpec,
+  getThemeSpec,
   TIME_ORDER,
   type TimeOfDay,
   type WeatherMode,
-  cloneThemeSpec,
-  getThemeSpec,
 } from '@/content/palettes';
 import {
   type BiomeMomentId,
@@ -55,7 +56,6 @@ import { parseSaveJson, resetSave, saveState } from '@/platform/persistence';
 import type { DebugOverlayLayer } from '@/render/debug/debugOverlayLayer';
 import { getDriftBottleSpawnPlan } from '@/sim/missions/missionController';
 import { projectTargetOutOfIslands } from '@/sim/physics/rowingSim';
-import { RendererType } from 'pixi.js';
 import { createDevVarRegistry } from './devVarRegistry';
 
 interface DevBridgeDeps {
@@ -351,8 +351,7 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
     },
     triggerStillnessEncounter(kind) {
       if (kind === 'golden_koi') sim.world.spawnGoldenKoi(sim.boat.x, sim.boat.z);
-      else if (kind === 'drifting_wish')
-        sim.world.spawnWishLantern(sim.boat.x + 70, sim.boat.z - 28);
+      else if (kind === 'drifting_wish') sim.boat.startLanternRelease('stillness');
       else if (kind === 'resting_dragonfly') {
         sim.world.triggerStillnessDragonfly(sim.boat.x, sim.boat.z, sim.boat.facingVisual);
       } else {
@@ -446,7 +445,7 @@ export function createDevBridge(deps: DevBridgeDeps): DevBridge {
     getToolFlags: () => ({ ...persistence.save.tools }),
     setToolUnlocked(toolKey, unlocked) {
       const tools = persistence.save.tools as unknown as Record<string, boolean>;
-      if (Object.prototype.hasOwnProperty.call(tools, toolKey)) {
+      if (Object.hasOwn(tools, toolKey)) {
         tools[toolKey] = unlocked;
         ui.hud.syncUnlockedTools(persistence.save.tools, persistence.save.carriedWishLanterns);
         ui.hud.syncSaveView(persistence.save);

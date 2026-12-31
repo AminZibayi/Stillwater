@@ -1,14 +1,14 @@
-import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import alea from 'alea';
+import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import {
   type BiomeDefinition,
   type BiomeId,
-  WORLD_HALF_X,
-  WORLD_HALF_Z,
   getBiomeAt,
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
   hasOutpostPier,
+  WORLD_HALF_X,
+  WORLD_HALF_Z,
   wrapChunkX,
   wrapChunkZ,
 } from './biomes';
@@ -135,7 +135,7 @@ function parseLitSanctuaries(rawSanctuaries: readonly string[]): ParsedSanctuary
   return result;
 }
 
-/** Fixed cartographic scale filling the 16:9 parchment frame with the 16x8 rectangular pond. */
+/** Fixed cartographic scale filling the 16:9 parchment frame with the 24x12 rectangular pond. */
 const FIXED_CHART_SCALE = Math.min(
   (CHART_W * 0.5 - CHART_PAD_X) / WORLD_HALF_X,
   (CHART_H * 0.5 - CHART_PAD_Y) / WORLD_HALF_Z,

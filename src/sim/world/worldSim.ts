@@ -18,7 +18,12 @@ import { CHUNK_SIZE, ISO_SQUASH } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import { SeededRng } from '@/core/prng';
 import type { IslandObstacle } from '@/sim/physics/rowingSim';
-import { type ChunkStreamView, computeChunkCoverage, resolveChunkTopology } from './chunkTopology';
+import {
+  type ChunkStreamView,
+  computeChunkCoverage,
+  FINALE_PLINTH_OFFSETS,
+  resolveChunkTopology,
+} from './chunkTopology';
 import type {
   SimChunkGameplay,
   SimFishBreachState,
@@ -199,6 +204,7 @@ export class WorldSim {
   public showWeatherVanes = false;
   public readonly awakenedWaters = new Set<BiomeId>();
   public firstShrineApproached = false;
+  private readonly shrineInspectCooldowns = new Map<string, number>();
 
   constructor(seed: string | number = 'stillwater-world-sim-v1') {
     this.rng = new SeededRng(seed);
@@ -493,12 +499,6 @@ export class WorldSim {
     return null;
   }
 
-  private static readonly FINALE_PLINTH_OFFSETS: readonly [number, number][] = [
-    [0, -48],
-    [-54, 34],
-    [54, 34],
-  ];
-
   public checkFinalePlinth(
     x: number,
     z: number,
@@ -509,8 +509,8 @@ export class WorldSim {
       const basePz = ch.signatureProp.z;
       for (let pi = 0; pi < 3; pi++) {
         const pIdx = pi as 0 | 1 | 2;
-        const px = basePx + WorldSim.FINALE_PLINTH_OFFSETS[pi][0];
-        const pz = basePz + WorldSim.FINALE_PLINTH_OFFSETS[pi][1];
+        const px = basePx + FINALE_PLINTH_OFFSETS[pi][0];
+        const pz = basePz + FINALE_PLINTH_OFFSETS[pi][1];
         if (Math.hypot(x - px, z - pz) < 48) {
           if (!this.finalePlinthsLit[pIdx] && !this.finalePlinthLitFired[pIdx]) {
             this.finalePlinthLitFired[pIdx] = true;
@@ -533,6 +533,29 @@ export class WorldSim {
       }
     }
     return null;
+  }
+
+  public inspectShrine(lanternId: string, reason: 'click' | 'wrong_chime'): boolean {
+    for (const chunk of this.chunkGameplay.values()) {
+      const lantern = chunk.lantern;
+      if (lantern.id !== lanternId) continue;
+      if (lantern.lit) return false;
+      const lastInspect = this.shrineInspectCooldowns.get(lanternId) ?? Number.NEGATIVE_INFINITY;
+      if (this.timeSec - lastInspect < 1.2) {
+        return false;
+      }
+      this.shrineInspectCooldowns.set(lanternId, this.timeSec);
+      this.events.push({
+        kind: 'shrineInspected',
+        lanternId,
+        shrineAct: lantern.shrineAct,
+        x: lantern.x,
+        z: lantern.z,
+        reason,
+      });
+      return true;
+    }
+    return false;
   }
 
   public reclaimWishLantern(id: number): boolean {

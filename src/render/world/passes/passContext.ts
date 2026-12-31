@@ -1,6 +1,7 @@
+import type { Graphics } from 'pixi.js';
 import type { PondPalette, RGB, TimeOfDay, WeatherMode } from '@/content/palettes';
 import { rgbToHex } from '@/content/palettes';
-import { ISO_SQUASH } from '@/core/iso';
+import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp } from '@/core/math';
 import type { WorldFrameInput } from '@/render/world/frameInput';
 import { mixColor } from '@/render/world/proceduralArt';
@@ -8,7 +9,6 @@ import type { PondChunk, WakeSample, WorldCallbacks } from '@/render/world/world
 import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import type { SimPadLeapState } from '@/sim/world/simChunkGameplay';
 import type { WorldSim } from '@/sim/world/worldSim';
-import type { Graphics } from 'pixi.js';
 
 /** Cool desaturated tint blended into flora of dormant (un-awakened) Waters. */
 const DORMANT_MIST_RGB: RGB = [104, 122, 134];
@@ -114,6 +114,8 @@ export interface WorldPassContext {
   boatVz: number;
   boatFacing: number;
   boatSpeed: number;
+  bowIsoX: number;
+  bowIsoY: number;
   alertMul: number;
   camX: number;
   camZ: number;
@@ -174,6 +176,9 @@ export function buildWorldPassContext(
   const isDaylight = timeOfDay === 'dawn' || timeOfDay === 'jade';
 
   const boatSpeed = Math.hypot(boat.vx, boat.vz);
+  const boatIsoFallback = worldToIso(boat.x, boat.z);
+  const bowIsoX = boat.bowIsoX ?? boatIsoFallback.x + boat.facing * 38.5;
+  const bowIsoY = boat.bowIsoY ?? boatIsoFallback.y - 8.2;
   const safeZoom = Math.max(0.25, camera.zoom);
   const worldViewW = camera.width / safeZoom;
   const worldViewH = camera.height / safeZoom;
@@ -194,6 +199,8 @@ export function buildWorldPassContext(
     boatVz: boat.vz,
     boatFacing: boat.facing,
     boatSpeed,
+    bowIsoX,
+    bowIsoY,
     alertMul,
     camX,
     camZ,

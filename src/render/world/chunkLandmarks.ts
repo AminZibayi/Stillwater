@@ -1,16 +1,22 @@
-import { type BiomeId, type SignaturePropType, getChunkPierWorldPos } from '@/content/biomes';
+import alea from 'alea';
+import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
+import { GlowFilter } from 'pixi-filters/glow';
+import { type BiomeId, getChunkPierWorldPos, type SignaturePropType } from '@/content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH } from '@/content/palettes';
 import type { ColliderHandle, StaticColliderRegistry } from '@/sim/physics/staticColliders';
-import { BOATHOUSE_LAYOUT, SIGNATURE_PROP_PHYSICS } from '@/sim/world/chunkTopology';
-import alea from 'alea';
-import { GlowFilter } from 'pixi-filters/glow';
-import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import {
-  OUTPOST_PIER_DECK_HULL,
+  BOATHOUSE_LAYOUT,
+  FINALE_PLINTH_OFFSETS,
+  RUINED_BOARDWALK_OFFSETS,
+  SIGNATURE_PROP_PHYSICS,
+} from '@/sim/world/chunkTopology';
+import {
   addEllipticalCollider,
   buildHexHull,
   isoPtsToWorldHull,
+  OUTPOST_PIER_DECK_HULL,
 } from './chunkPlacement';
+import { MooringRopeView } from './mooringRopeView';
 import type { BiomeSignatureProp, ColliderEntry, MooringPier } from './worldTypes';
 
 /** Shared render layers and texture inputs required to build streamed chunk landmarks. */
@@ -63,13 +69,19 @@ export function createOriginBoathouse(
 
   const container = new Container();
   const gfx = new Graphics();
+  const bollardGfx = new Graphics();
+  const mooringRope = new MooringRopeView();
   const bulbGfx = new Graphics();
   const glow = new GlowFilter({ distance: 12, outerStrength: 1.9, color: 0xf2c27c });
   bulbGfx.filters = [glow];
   container.addChild(gfx);
+  container.addChild(mooringRope.backContainer);
+  container.addChild(bollardGfx);
   container.addChild(bulbGfx);
   container.zIndex = Math.round(BOATHOUSE_LAYOUT.pierZ + oz + 12);
   deps.entityLayer.addChild(container);
+  mooringRope.frontContainer.zIndex = container.zIndex + 1;
+  deps.entityLayer.addChild(mooringRope.frontContainer);
 
   const slipGfx = new Graphics();
   deps.surfaceLayer.addChild(slipGfx);
@@ -112,6 +124,8 @@ export function createOriginBoathouse(
     colliders: colliderEntries,
     container,
     gfx,
+    bollardGfx,
+    mooringRope,
     bulbGfx,
     glow,
     lightPool,
@@ -154,13 +168,19 @@ export function createOutpostPier(
 
   const container = new Container();
   const gfx = new Graphics();
+  const bollardGfx = new Graphics();
+  const mooringRope = new MooringRopeView();
   const bulbGfx = new Graphics();
   const glow = new GlowFilter({ distance: 10, outerStrength: 1.6, color: 0xf2c27c });
   bulbGfx.filters = [glow];
   container.addChild(gfx);
+  container.addChild(mooringRope.backContainer);
+  container.addChild(bollardGfx);
   container.addChild(bulbGfx);
   container.zIndex = Math.round(pz + 4);
   deps.entityLayer.addChild(container);
+  mooringRope.frontContainer.zIndex = container.zIndex + 1;
+  deps.entityLayer.addChild(mooringRope.frontContainer);
 
   const slipGfx = new Graphics();
   deps.surfaceLayer.addChild(slipGfx);
@@ -207,6 +227,8 @@ export function createOutpostPier(
     ],
     container,
     gfx,
+    bollardGfx,
+    mooringRope,
     bulbGfx,
     glow,
     lightPool,
@@ -322,7 +344,15 @@ export function createSignatureProp(
   };
 
   if (spec.solid) {
-    if (spec.pillarOffsetX) {
+    if (type === 'ruined_boardwalk') {
+      for (const [dx, dz] of RUINED_BOARDWALK_OFFSETS) {
+        addPropCollider(px + dx, pz + dz);
+      }
+    } else if (type === 'shrine_plinth' && canonicalCx === 0 && canonicalCz === 0) {
+      for (const [dx, dz] of FINALE_PLINTH_OFFSETS) {
+        addPropCollider(px + dx, pz + dz);
+      }
+    } else if (spec.pillarOffsetX) {
       addPropCollider(px - spec.pillarOffsetX, pz);
       addPropCollider(px + spec.pillarOffsetX, pz);
     } else if (spec.trunkOffsetX !== undefined && spec.trunkOffsetZ !== undefined) {

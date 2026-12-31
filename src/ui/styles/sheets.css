@@ -1,7 +1,7 @@
 /* Diegetic Ink & Paper Water-Wash Scrim Sheets */
 .ink-sheet {
   position: fixed;
-  top: max(78px, calc(var(--hud-top-bottom, 68px) + 10px));
+  top: max(68px, calc(var(--hud-controls-bottom, var(--hud-top-bottom, 56px)) + 12px));
   inset-inline-end: max(24px, calc(12px + env(safe-area-inset-right, 0px)));
   width: min(312px, calc(100vw - 36px));
   max-height: calc(100vh - 102px);
@@ -101,7 +101,10 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
-  margin-top: 2px;
+  border: 0;
+  padding: 0;
+  margin: 2px 0 0;
+  min-inline-size: 0;
 }
 
 .pace-btn {
@@ -113,7 +116,10 @@
   font-size: 0.7rem;
   color: var(--text-muted);
   cursor: pointer;
-  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+  transition:
+    border-color 0.18s ease,
+    color 0.18s ease,
+    background 0.18s ease;
 }
 
 .pace-btn:hover {
@@ -131,6 +137,10 @@
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 5px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
 }
 
 .chime-btn {
@@ -146,7 +156,10 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+  transition:
+    border-color 0.18s ease,
+    color 0.18s ease,
+    background 0.18s ease;
 }
 
 .chime-btn:hover:not(:disabled) {
@@ -225,7 +238,9 @@
   border: 1.5px solid var(--bg-ink);
   transform: translateX(-50%);
   pointer-events: none;
-  transition: transform 0.12s ease, box-shadow 0.2s ease;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.2s ease;
 }
 
 .ink-track:focus-visible {

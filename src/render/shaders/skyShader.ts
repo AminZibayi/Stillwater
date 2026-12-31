@@ -1,7 +1,7 @@
+import { Filter, GlProgram, GpuProgram, UniformGroup } from 'pixi.js';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import { HORIZON_CREST } from '@/render/shaders/horizonCurve';
-import { Filter, GlProgram, GpuProgram, UniformGroup } from 'pixi.js';
-import { type SkyMoodState, resolveSkyState, stepSkyMoodState } from './skyMood';
+import { resolveSkyState, type SkyMoodState, stepSkyMoodState } from './skyMood';
 
 const GL_VERT = `in vec2 aPosition;
 out vec2 vTextureCoord;

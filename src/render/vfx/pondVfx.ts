@@ -1,16 +1,24 @@
+import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
+import type { ShrineActType } from '@/content/biomes';
 import {
+  getDaylightFactor,
   ISO_SQUASH,
   type PondPalette,
+  rgbToHex,
   type TimeOfDay,
   type WeatherMode,
-  rgbToHex,
   worldToIso,
 } from '@/content/palettes';
 import { clamp } from '@/core/math';
 import { createRadialGlowTexture } from '@/render/textures';
-import { SILENT_OAR_SILVER, lerpHexColor } from '@/render/vfx/color';
+import { lerpHexColor, SILENT_OAR_SILVER } from '@/render/vfx/color';
+import { DaytimePetalsLayer } from '@/render/vfx/daytimePetals';
 import { EddySystem } from '@/render/vfx/eddies';
-import { type FireflyAnchor, FireflySystem } from '@/render/vfx/fireflies';
+import {
+  type FireflyAnchor,
+  FireflySystem,
+  type SmartGuidanceTarget,
+} from '@/render/vfx/fireflies';
 import { LanternGlowSystem } from '@/render/vfx/lanternGlow';
 import { RippleSystem, type SoftWaterRingOptions } from '@/render/vfx/ripples';
 import {
@@ -20,7 +28,18 @@ import {
 import { StampReflectionSystem } from '@/render/vfx/stampReflection';
 import { type WakeSample, WakeSystem } from '@/render/vfx/wake';
 import { WeatherSystem } from '@/render/vfx/weather';
-import { Container, Graphics, type Texture } from 'pixi.js';
+import type { IslandObstacle } from '@/sim/physics/rowingSim';
+
+interface WaterBloom {
+  sprite: Sprite;
+  x: number;
+  z: number;
+  age: number;
+  maxAge: number;
+  startScale: number;
+  endScale: number;
+  maxAlpha: number;
+}
 
 /**
  * Quiet, editorial fluid VFX engine orchestrating the modular render/vfx systems:
@@ -46,7 +65,6 @@ export class PondVfx {
   private readonly waterStampLayer = new Container();
   private readonly overGfx = new Graphics();
   private readonly overMistLayer = new Container();
-  private readonly awakeningLayer = new Container();
   private readonly convergenceLayer = new Container();
   private readonly fireflyHaloLayer = new Container();
   private readonly fireflyBodyGfx = new Graphics();
@@ -54,13 +72,16 @@ export class PondVfx {
 
   private readonly ripples = new RippleSystem();
   private readonly eddies = new EddySystem();
+  private readonly daytimePetals = new DaytimePetalsLayer();
   private readonly wakeSystem = new WakeSystem();
   private readonly stamps: StampReflectionSystem;
   private readonly fireflies: FireflySystem;
   private readonly lanternGlow: LanternGlowSystem;
   private readonly weather: WeatherSystem;
   private readonly spotlight: ScenarioSpotlightSystem;
+  private readonly blooms: WaterBloom[] = [];
   private currentSilentGlideAlpha = 0;
+  private pendingBellMotes: { x: number; z: number } | null = null;
 
   constructor() {
     this.shimmerLayer.addChild(this.shimmerGfx);
@@ -69,7 +90,6 @@ export class PondVfx {
     this.overLayer.addChild(
       this.overMistLayer,
       this.overGfx,
-      this.awakeningLayer,
       this.convergenceLayer,
       this.fireflyHaloLayer,
       this.fireflyBodyGfx,
@@ -98,7 +118,6 @@ export class PondVfx {
     });
     this.lanternGlow = new LanternGlowSystem({
       glowTex: this.glowTex,
-      awakeningLayer: this.awakeningLayer,
       convergenceLayer: this.convergenceLayer,
       screenMoteLayer: this.screenMoteLayer,
       waterStampLayer: this.waterStampLayer,
@@ -117,6 +136,57 @@ export class PondVfx {
     colorOverride?: number,
   ): void {
     this.ripples.spawnRipple(x, z, maxR, maxAge, width, alpha, colorOverride);
+  }
+
+  /**
+   * Purely non-verbal shrine inspection feedback (zero text): a crisp hollow
+   * silver-gold ripple pair for `acoustic`, a warm amber ember flicker for
+   * `offering`, and a slow glass-calm settling mirror ring for `stillness`.
+   */
+  public spawnShrineInspectionCue(
+    shrineAct: ShrineActType,
+    x: number,
+    z: number,
+    _glowHex: number,
+  ): void {
+    if (shrineAct === 'acoustic') {
+      this.ripples.spawnSoftWaterRing(x, z, {
+        startRadius: 14,
+        endRadius: 64,
+        duration: 1.1,
+        maxAlpha: 0.4,
+        color: 0xd8cdb2,
+        width: 1.1,
+      });
+      this.ripples.spawnSoftWaterRing(x, z, {
+        startRadius: 14,
+        endRadius: 48,
+        duration: 0.9,
+        maxAlpha: 0.28,
+        color: 0xd8cdb2,
+        width: 0.9,
+        delay: 0.18,
+      });
+    } else if (shrineAct === 'offering') {
+      this.ripples.spawnRipple(x, z, 30, 1.05, 1.0, 0.5, 0xe8b070);
+      this.ripples.spawnSoftWaterRing(x, z, {
+        startRadius: 10,
+        endRadius: 34,
+        duration: 1.0,
+        maxAlpha: 0.34,
+        color: 0xe8b070,
+        width: 0.9,
+      });
+    } else {
+      this.ripples.spawnSoftWaterRing(x, z, {
+        startRadius: 16,
+        endRadius: 52,
+        duration: 1.6,
+        maxAlpha: 0.42,
+        color: 0xcfe0dc,
+        width: 1.2,
+      });
+    }
   }
 
   /** Adds a stamp-shaped golden reflection beneath the boat, then hands it to the HUD. */
@@ -178,10 +248,6 @@ export class PondVfx {
     this.fireflies.scatterFirefliesNear(wx, wz, radius);
   }
 
-  public spawnOpeningPullMote(fromX: number, fromZ: number, toX: number, toZ: number): void {
-    this.lanternGlow.spawnOpeningPullMote(fromX, fromZ, toX, toZ);
-  }
-
   /** Five soft gravity-arc droplets and one widening ring for the bottle's water lift. */
   public spawnBottlePickupSplash(wx: number, wz: number): void {
     this.ripples.spawnBottlePickupSplash(wx, wz);
@@ -195,24 +261,42 @@ export class PondVfx {
     this.lanternGlow.spawnChimePulse(wx, wz, colorHex);
   }
 
-  public spawnAwakeningThread(
-    fromX: number,
-    fromZ: number,
-    targetX: number,
-    targetZ: number,
-  ): void {
-    this.lanternGlow.spawnAwakeningThread(fromX, fromZ, targetX, targetZ);
+  /** Water Bell call-and-response: nearby sparse guides brighten and drift toward the guidance target. */
+  public triggerGuidanceBellNudge(boatX: number, boatZ: number): void {
+    this.fireflies.triggerBellNudge(boatX, boatZ);
+    this.daytimePetals.triggerBellNudge(boatX, boatZ);
+    this.pendingBellMotes = { x: boatX, z: boatZ };
   }
 
   public spawnConvergenceWave(wx: number, wz: number): void {
     this.lanternGlow.spawnConvergenceWave(wx, wz);
   }
 
-  /** Emits celebratory golden ripples and slow drifting petals for rituals & blooms. */
+  /** Emits a soft radial golden watercolor wash, rising pollen motes, and curved petals (no giant rings). */
   public spawnGoldenPetals(wx: number, wz: number): void {
-    this.eddies.spawnGoldenPetals(wx, wz, (x, z, maxR, maxAge, width, alpha, colorOverride) => {
-      this.ripples.spawnRipple(x, z, maxR, maxAge, width, alpha, colorOverride);
+    this.eddies.spawnGoldenPetals(wx, wz);
+    const sprite = new Sprite(this.glowTex);
+    sprite.anchor.set(0.5);
+    sprite.blendMode = 'screen';
+    sprite.tint = 0xf4cf84;
+    sprite.alpha = 0;
+    const iso = worldToIso(wx, wz);
+    sprite.position.set(iso.x, iso.y);
+    this.underMistLayer.addChild(sprite);
+    this.blooms.push({
+      sprite,
+      x: wx,
+      z: wz,
+      age: 0,
+      maxAge: 2.35,
+      startScale: 0.75,
+      endScale: 3.15,
+      maxAlpha: 0.34,
     });
+    while (this.blooms.length > 6) {
+      const oldest = this.blooms.shift();
+      oldest?.sprite.destroy();
+    }
   }
 
   /** Emits fine cream cavitation bubbles behind the Quiet Launch brass prop (zero exhaust smoke). */
@@ -235,6 +319,15 @@ export class PondVfx {
     this.eddies.shiftOrigin(shiftX, shiftZ);
     this.weather.shiftOrigin(shiftX, shiftZ);
     this.fireflies.shiftOrigin(shiftX, shiftZ);
+    this.daytimePetals.shiftOrigin(shiftX, shiftZ);
+    for (const b of this.blooms) {
+      b.x += shiftX;
+      b.z += shiftZ;
+    }
+    if (this.pendingBellMotes) {
+      this.pendingBellMotes.x += shiftX;
+      this.pendingBellMotes.z += shiftZ;
+    }
     this.spotlight.shiftOrigin(shiftX, shiftZ);
   }
 
@@ -255,12 +348,13 @@ export class PondVfx {
     weather: WeatherMode,
     palette: PondPalette,
     onRaindropPlink?: (wx: number, wz: number) => void,
-    fireflyTarget?: { x: number; z: number } | null,
+    guidanceTarget?: SmartGuidanceTarget | null,
     cameraZoom = 1.0,
     timeOfDay: TimeOfDay = 'dusk',
     silentGlideAlpha = 0,
     fireflyAnchors?: readonly FireflyAnchor[],
     spotlight?: SpotlightRenderInput,
+    solids: readonly IslandObstacle[] = [],
   ): void {
     this.currentSilentGlideAlpha = clamp(silentGlideAlpha, 0, 1);
     const safeZoom = Math.max(0.25, cameraZoom);
@@ -292,6 +386,24 @@ export class PondVfx {
 
     // 3. Concentric water ripples & soft single-stroke rings
     this.ripples.updateRipplesAndRings(dt, ug, rippleHex);
+
+    // 3.2 Soft radial watercolor blooms (ritual / Pond Art rewards, replacing giant gold rings)
+    for (let i = this.blooms.length - 1; i >= 0; i--) {
+      const b = this.blooms[i];
+      b.age += dt;
+      if (b.age >= b.maxAge) {
+        b.sprite.destroy();
+        this.blooms.splice(i, 1);
+        continue;
+      }
+      const p = b.age / b.maxAge;
+      const eased = 1 - (1 - p) * (1 - p);
+      const scale = b.startScale + (b.endScale - b.startScale) * eased;
+      const iso = worldToIso(b.x, b.z);
+      b.sprite.position.set(iso.x, iso.y);
+      b.sprite.scale.set(scale, scale * ISO_SQUASH);
+      b.sprite.alpha = Math.sin(p * Math.PI) * (1 - p * 0.25) * b.maxAlpha;
+    }
 
     // 4. Oar-entry spiral eddies & Quiet Launch stern prop bubbles
     this.eddies.updateUnder(dt, ug, wakeStrokeHex, wakeHex);
@@ -346,13 +458,47 @@ export class PondVfx {
       worldViewH,
       timeOfDay,
       weather,
-      fireflyTarget,
+      guidanceTarget,
       fireflyAnchors,
       fireflyHex,
     );
 
-    // 8.5 Awakening ribbons, Stamp 10 convergence burst & screen-space journal mote ribbon
-    this.lanternGlow.updateAwakeningMotes(dt, nowSec);
+    // 8.2 Daytime petals: drawn on underGfx (below islands & boat) with solid/hull deflection
+    const daylightFactor = getDaylightFactor(timeOfDay);
+    this.daytimePetals.updateAndRender(
+      dt,
+      nowSec,
+      boatX,
+      boatZ,
+      camX,
+      camZ,
+      worldViewW,
+      worldViewH,
+      daylightFactor,
+      guidanceTarget,
+      ug,
+      solids,
+      boatVx,
+      boatVz,
+    );
+
+    // 8.3 Optional delicate golden guiding motes triggered by Water Bell Space (dusk/midnight only)
+    const isDaylight = timeOfDay === 'dawn' || timeOfDay === 'jade';
+    this.lanternGlow.setDaylight(isDaylight);
+    if (this.pendingBellMotes) {
+      if (guidanceTarget) {
+        this.lanternGlow.spawnDirectionalBellMotes(
+          this.pendingBellMotes.x,
+          this.pendingBellMotes.z,
+          guidanceTarget.x,
+          guidanceTarget.z,
+        );
+      }
+      this.pendingBellMotes = null;
+    }
+    this.lanternGlow.updateBellMotes(dt, nowSec, daylightFactor);
+
+    // 8.5 Stamp 10 convergence burst & screen-space journal mote ribbon
     this.lanternGlow.updateConvergenceMotes(dt, nowSec);
     this.lanternGlow.updateScreenMotes(dt);
 

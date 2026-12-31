@@ -1,6 +1,6 @@
+import { Container, type Filter } from 'pixi.js';
 import { DisposableBag } from '@/render/disposable';
 import type { ColliderHandle, StaticColliderRegistry } from '@/sim/physics/staticColliders';
-import { Container, type Filter } from 'pixi.js';
 import type { DriftBottleActor, PondChunk } from './worldTypes';
 
 /** Recursively detaches and destroys all Pixi filters attached to a container subtree. */
@@ -90,6 +90,7 @@ export function unloadChunkView(
     const pier = ch.pier;
     bag.add({
       destroy: () => {
+        pier.mooringRope.destroy();
         pier.container.destroy({ children: true });
         pier.isletContainer?.destroy({ children: true });
         pier.cabinContainer?.destroy({ children: true });

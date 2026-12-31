@@ -1,15 +1,16 @@
+import alea from 'alea';
 import {
   type BiomeId,
+  getBiomeAt,
+  getChunkSignaturePropWorldPos,
   type SignaturePropType,
+  toroidalDeltaX,
+  toroidalDeltaZ,
+  toroidalDistance,
   WORLD_MAX_CHUNK_X,
   WORLD_MAX_CHUNK_Z,
   WORLD_MIN_CHUNK_X,
   WORLD_MIN_CHUNK_Z,
-  getBiomeAt,
-  getChunkSignaturePropWorldPos,
-  toroidalDeltaX,
-  toroidalDeltaZ,
-  toroidalDistance,
   wrapChunkX,
   wrapChunkZ,
 } from '@/content/biomes';
@@ -18,7 +19,6 @@ import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
 import { CHUNK_SIZE, type TimeOfDay, type WeatherMode } from '@/content/palettes';
 import { addUnique } from '@/core/math';
 import type { CraftType, StillwaterSaveV1, UnlockedTools } from '@/core/saveTypes';
-import alea from 'alea';
 
 export type RitualId =
   | 'harmonic_lantern_chain'
@@ -61,8 +61,12 @@ export function isFinaleBottleAvailable(save: StillwaterSaveV1): boolean {
 export interface DriftBottlePlacement {
   bottleId: string;
   biomeId: BiomeId;
+  /** Canonical chunk holding the Signature Prop puzzle target `(targetX, targetZ)`. */
   cx: number;
   cz: number;
+  /** Chunk where the floating drift bottle spawns for pickup (separated from puzzle prop). */
+  pickupCx: number;
+  pickupCz: number;
   x: number;
   z: number;
   targetX: number;
@@ -76,6 +80,7 @@ const ORIGIN_CLEARANCE_POINTS: readonly { x: number; z: number; minDist: number 
 ];
 
 const BOTTLE_MARGIN = 220;
+const MIN_BOTTLE_PROP_DIST = 750;
 
 function countMatchingNeighbors(cx: number, cz: number, biomeId: BiomeId): number {
   let count = 0;
@@ -161,11 +166,35 @@ export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
     const canonical = selectCanonicalChunk(candidates, bottle.biomeId);
     const { cx, cz, biomeId } = canonical;
     const focal = getChunkSignaturePropWorldPos(cx, cz);
-    const ox = cx * CHUNK_SIZE;
-    const oz = cz * CHUNK_SIZE;
     const span = CHUNK_SIZE - BOTTLE_MARGIN * 2;
     const rng = alea(`drift-bottle:${bottle.id}:${cx},${cz}`);
     const isLanternCove = biomeId === 'lantern_cove';
+
+    // Pick a neighboring chunk of the same biome for the bottle pickup so the puzzle prop
+    // (e.g., the 3 bamboo reed flutes) isn't sitting right next to the bottle on the same screen.
+    // Finale bottle #10 stays on Origin (0,0) where it is gated beside the Boathouse slip.
+    let pickupChunk = canonical;
+    if (bottle.id !== 'bottle_02_bells' && candidates.length > 1) {
+      const others = candidates
+        .filter((c) => !(c.cx === cx && c.cz === cz))
+        .map((c) => ({
+          chunk: c,
+          chunkDist: toroidalDistance(
+            c.cx * CHUNK_SIZE,
+            c.cz * CHUNK_SIZE,
+            cx * CHUNK_SIZE,
+            cz * CHUNK_SIZE,
+          ),
+        }))
+        .sort((a, b) => a.chunkDist - b.chunkDist);
+      if (others.length > 0) {
+        pickupChunk = others[0].chunk;
+      }
+    }
+
+    const ox = pickupChunk.cx * CHUNK_SIZE;
+    const oz = pickupChunk.cz * CHUNK_SIZE;
+    const minDist = pickupChunk.cx === cx && pickupChunk.cz === cz ? 140 : MIN_BOTTLE_PROP_DIST;
 
     let bx = ox + BOTTLE_MARGIN + span * 0.5;
     let bz = oz + BOTTLE_MARGIN + span * 0.5;
@@ -173,7 +202,10 @@ export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
     for (let attempt = 0; attempt < 24; attempt++) {
       const candX = ox + BOTTLE_MARGIN + rng() * span;
       const candZ = oz + BOTTLE_MARGIN + rng() * span;
-      if (isBottleClear(candX, candZ, focal.x, focal.z, isLanternCove)) {
+      if (
+        isBottleClear(candX, candZ, focal.x, focal.z, isLanternCove) &&
+        toroidalDistance(candX, candZ, focal.x, focal.z) >= minDist
+      ) {
         bx = candX;
         bz = candZ;
         break;
@@ -190,6 +222,8 @@ export function getDriftBottleSpawnPlan(): DriftBottlePlacement[] {
       biomeId,
       cx,
       cz,
+      pickupCx: pickupChunk.cx,
+      pickupCz: pickupChunk.cz,
       x: bx,
       z: bz,
       targetX: focal.x,
@@ -384,7 +418,7 @@ interface LanternEscortOptions {
 const VALID_BOTTLE_IDS = new Set<string>(DRIFT_BOTTLE_CATALOG.map((b) => b.id));
 
 // Multi-step Stamp constants
-const REED_HARMONIC_WINDOW_SEC = 6.0;
+const REED_HARMONIC_WINDOW_SEC = 10.0;
 const BELL_BUOY_RANGE = 160;
 const BELL_BUOY_TARGET = 2;
 const MIRROR_TORII_RADIUS = 140;

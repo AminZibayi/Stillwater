@@ -1,3 +1,5 @@
+import alea from 'alea';
+import { describe, expect, it, vi } from 'vitest';
 import { THEMES } from '@/content/palettes';
 import type { WorldFrameInput } from '@/render/world/frameInput';
 import type { WorldCallbacks } from '@/render/world/worldTypes';
@@ -5,8 +7,6 @@ import { WorldView } from '@/render/world/worldView';
 import { NullStaticColliders } from '@/sim/physics/staticColliders';
 import type { SimEvent } from '@/sim/world/worldEvents';
 import { WorldSim } from '@/sim/world/worldSim';
-import alea from 'alea';
-import { describe, expect, it, vi } from 'vitest';
 import { WISH_LANTERN_ORACLE } from './fixtures/wishLanternOracle';
 
 vi.mock('pixi-filters/glow', () => ({

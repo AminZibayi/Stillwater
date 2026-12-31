@@ -1,7 +1,7 @@
+import type { Graphics } from 'pixi.js';
 import { type PondPalette, rgbToHex } from '@/content/palettes';
 import { ISO_SQUASH } from '@/core/iso';
 import { clamp } from '@/core/math';
-import type { Graphics } from 'pixi.js';
 import { mixColor } from './proceduralArt';
 
 const INK = 0x10161b;
@@ -1343,7 +1343,8 @@ export function drawProceduralWindChimePost(
   const bambooMid = mixColor(0x8fa36c, palette.reedHi, 0.32);
   const bambooHi = mixColor(0xc5cb94, palette.bankRim, 0.25);
 
-  const h = 38 + (postIdx === 1 ? 8 : 0);
+  // Clearly ascending heights left -> right (deepest -> highest pitch)
+  const h = 30 + postIdx * 9;
   const lean = bend + sway;
   const midX = rx + lean * 0.42;
   const midY = ry - h * 0.5;

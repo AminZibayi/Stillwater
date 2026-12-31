@@ -1,13 +1,44 @@
-import { type PondPalette, type TimeOfDay, rgbToHex } from '@/content/palettes';
-import { worldToIso } from '@/core/iso';
+import { type PondPalette, rgbToHex, type TimeOfDay } from '@/content/palettes';
+import { isoToWorld, worldToIso } from '@/core/iso';
 import { clamp } from '@/core/math';
 import { BOATHOUSE_LAYOUT } from '@/sim/world/chunkTopology';
 import { traceSmoothClosedLoop } from './geometryHelpers';
+import type { PilingTarget } from './mooringRopeView';
 import { drawProceduralSundial, mixColor } from './proceduralArt';
 import { drawPierHangingLantern } from './propArt';
 import type { MooringPier } from './worldTypes';
 
 const INK = 0x10161b;
+
+export const BOATHOUSE_BOLLARDS: readonly [number, number][] = [
+  [-14, 5],
+  [14, 6],
+  [41, 6],
+];
+
+export const OUTPOST_BOLLARDS: readonly [number, number][] = [
+  [-39, 5],
+  [39, 5],
+];
+
+export function getPierPilingTargets(pier: Pick<MooringPier, 'id' | 'kind'>): PilingTarget[] {
+  const coords = pier.kind === 'boathouse' ? BOATHOUSE_BOLLARDS : OUTPOST_BOLLARDS;
+  const waterY = 19.5;
+  return coords.map(([bx, by], idx) => ({
+    id: `${pier.id}:piling:${idx}`,
+    x: bx,
+    y: by,
+    radius: 3.1,
+    waterY,
+  }));
+}
+
+interface MooringPierRopeInput {
+  dt: number;
+  bowIsoX: number;
+  bowIsoY: number;
+  onMooringRipple?: (wx: number, wz: number) => void;
+}
 
 export function renderMooringPierView(
   boathouseRestored: boolean,
@@ -21,10 +52,12 @@ export function renderMooringPierView(
   mooredPierActive = false,
   playerHull: 'skiff' | 'launch' = 'skiff',
   timeOfDay: TimeOfDay = 'dusk',
+  ropeInput?: MooringPierRopeInput,
 ): void {
   pier.container.visible = vis;
   pier.lightPool.visible = vis;
   pier.slipGfx.visible = vis;
+  pier.mooringRope.setVisible(vis);
   if (pier.isletContainer) pier.isletContainer.visible = vis;
   if (pier.cabinContainer) pier.cabinContainer.visible = vis;
   if (!vis) return;
@@ -69,30 +102,25 @@ export function renderMooringPierView(
   pier.lightPool.alpha =
     (pier.kind === 'boathouse' ? 0.34 : 0.28) * breath * lanternGlowMul * haloBoost;
 
-  // Docking slip indicator stays flat on surfaceLayer underneath the boat hull
+  // Docking slip indicator stays flat on surfaceLayer underneath the boat hull;
+  // hide it completely once moored so the water stays calm around the tied boat.
   const sg = pier.slipGfx;
   sg.clear();
-  if (slipDist < 260) {
+  if (!mooredHere && slipDist < 260) {
     const pulse = 1 + Math.sin(nowSec * 2.2) * 0.06;
-    const slipAlpha = mooredHere ? 0.68 : clamp(1 - slipDist / 260, 0.18, 0.56);
+    const slipAlpha = clamp(1 - slipDist / 260, 0.18, 0.56);
     sg.ellipse(slipIso.x, slipIso.y, 24 * pulse, 13.5 * pulse).stroke({
-      width: mooredHere ? 1.6 : 1.15,
-      color: slipDist <= pier.slipRadius || mooredHere ? lanHex : rippleHex,
+      width: 1.15,
+      color: slipDist <= pier.slipRadius ? lanHex : rippleHex,
       alpha: slipAlpha,
     });
-    if (mooredHere) {
-      const outerP = 1 + Math.sin(nowSec * 1.4) * 0.09;
-      sg.ellipse(slipIso.x, slipIso.y, 34 * outerP, 19 * outerP).stroke({
-        width: 1.0,
-        color: lanHex,
-        alpha: 0.36,
-      });
-    }
   }
 
   const g = pier.gfx;
+  const bollardG = pier.bollardGfx;
   const bg = pier.bulbGfx;
   g.clear();
+  bollardG.clear();
   bg.clear();
 
   if (pier.kind === 'boathouse') {
@@ -392,36 +420,36 @@ export function renderMooringPierView(
       .lineTo(deckRight - 2, deckTop + 1.2)
       .stroke({ width: 1.0, color: rimHex, alpha: 0.28, cap: 'round' });
 
-    // Coiled hemp mooring rope resting neatly on the pier corner
-    g.ellipse(-6, 1.5, 4.8, 2.5).fill(ropeColor).stroke({ width: 0.95, color: INK });
-    g.ellipse(-6, 1.5, 2.6, 1.3).stroke({ width: 0.8, color: cedarDark, alpha: 0.72 });
+    // Coiled braided hemp mooring rope resting neatly on the pier corner
+    g.ellipse(-6, 2.2, 5.2, 2.7).fill({ color: 0x070d12, alpha: 0.22 });
+    g.ellipse(-6, 1.5, 4.9, 2.55).fill(ropeColor).stroke({ width: 1.0, color: INK });
+    g.ellipse(-6, 1.5, 3.2, 1.65).stroke({ width: 0.85, color: cedarDark, alpha: 0.68 });
+    g.ellipse(-6, 1.5, 1.6, 0.82).stroke({ width: 0.75, color: cedarDark, alpha: 0.58 });
 
-    // 3 Carved chamfered cedar bollards wrapped with hemp rope
-    for (const [bx, by] of [
-      [-14, 5],
-      [14, 6],
-      [41, 6],
-    ] as const) {
-      g.roundRect(bx - 3.0, by - 9.5, 6.0, 10.0, 1.5)
+    // 3 Carved chamfered cedar bollards wrapped with hemp rope (rendered on bollardGfx for rope depth split)
+    for (const [bx, by] of BOATHOUSE_BOLLARDS) {
+      bollardG.ellipse(bx, by + 0.9, 4.1, 1.8).fill({ color: 0x070d12, alpha: 0.24 });
+      bollardG
+        .roundRect(bx - 3.0, by - 9.5, 6.0, 10.0, 1.5)
         .fill(cedarDark)
         .stroke({ width: 1.15, color: INK });
-      g.ellipse(bx, by - 9.2, 2.8, 1.3)
+      bollardG
+        .ellipse(bx, by - 9.2, 2.8, 1.3)
         .fill(cedarLight)
         .stroke({ width: 0.9, color: INK });
-      // Hemp rope wrap band
-      g.moveTo(bx - 2.8, by - 4.2)
+      // Subtle top grain notch + permanent hemp lashing bands
+      bollardG
+        .moveTo(bx - 2.9, by - 4.2)
+        .lineTo(bx + 2.9, by - 3.6)
+        .moveTo(bx - 2.9, by - 2.3)
+        .lineTo(bx + 2.9, by - 1.7)
+        .stroke({ width: 2.0, color: INK, cap: 'round' });
+      bollardG
+        .moveTo(bx - 2.8, by - 4.2)
         .lineTo(bx + 2.8, by - 3.6)
-        .moveTo(bx - 2.8, by - 2.4)
-        .lineTo(bx + 2.8, by - 1.8)
-        .stroke({ width: 1.1, color: ropeColor, cap: 'round' });
-      if (mooredHere) {
-        const ringP = 7.2 + Math.sin(nowSec * 2.1) * 1.2;
-        g.ellipse(bx, by + 2, ringP, ringP * 0.5).stroke({
-          width: 1.0,
-          color: lanHex,
-          alpha: 0.52,
-        });
-      }
+        .moveTo(bx - 2.8, by - 2.3)
+        .lineTo(bx + 2.8, by - 1.7)
+        .stroke({ width: 1.15, color: ropeColor, cap: 'round' });
     }
 
     // Moored Quiet Launch silhouette in the side slip when boathouse is restored & player is in skiff
@@ -546,34 +574,35 @@ export function renderMooringPierView(
       .stroke({ width: 0.8, color: INK, alpha: 0.65 });
     g.ellipse(-37, top + 1.4, 3.0, 1.1).fill(mossHiHex);
 
-    // Coiled hemp mooring rope resting neatly on the sunlit deck
-    g.ellipse(-28, 1.8, 4.8, 2.5).fill(ropeColor).stroke({ width: 0.95, color: INK });
-    g.ellipse(-28, 1.8, 2.5, 1.2).stroke({ width: 0.8, color: cedarDark, alpha: 0.7 });
+    // Coiled braided hemp mooring rope resting neatly on the sunlit deck
+    g.ellipse(-28, 2.5, 5.2, 2.7).fill({ color: 0x070d12, alpha: 0.22 });
+    g.ellipse(-28, 1.8, 4.9, 2.55).fill(ropeColor).stroke({ width: 1.0, color: INK });
+    g.ellipse(-28, 1.8, 3.2, 1.65).stroke({ width: 0.85, color: cedarDark, alpha: 0.68 });
+    g.ellipse(-28, 1.8, 1.6, 0.82).stroke({ width: 0.75, color: cedarDark, alpha: 0.58 });
 
-    // 2 Chunky chamfered cedar bollards wrapped with hemp rope
-    for (const [bx, by] of [
-      [-39, 5],
-      [39, 5],
-    ] as const) {
-      g.roundRect(bx - 3.0, by - 9.8, 6.0, 10.2, 1.5)
+    // 2 Chunky chamfered cedar bollards wrapped with hemp rope (rendered on bollardGfx for rope depth split)
+    for (const [bx, by] of OUTPOST_BOLLARDS) {
+      bollardG.ellipse(bx, by + 1.0, 4.1, 1.8).fill({ color: 0x070d12, alpha: 0.24 });
+      bollardG
+        .roundRect(bx - 3.0, by - 9.8, 6.0, 10.2, 1.5)
         .fill(cedarDark)
         .stroke({ width: 1.15, color: INK });
-      g.ellipse(bx, by - 9.4, 2.8, 1.3)
+      bollardG
+        .ellipse(bx, by - 9.4, 2.8, 1.3)
         .fill(cedarLight)
         .stroke({ width: 0.9, color: INK });
-      g.moveTo(bx - 2.8, by - 4.4)
+      bollardG
+        .moveTo(bx - 2.9, by - 4.4)
+        .lineTo(bx + 2.9, by - 3.8)
+        .moveTo(bx - 2.9, by - 2.5)
+        .lineTo(bx + 2.9, by - 1.9)
+        .stroke({ width: 2.0, color: INK, cap: 'round' });
+      bollardG
+        .moveTo(bx - 2.8, by - 4.4)
         .lineTo(bx + 2.8, by - 3.8)
         .moveTo(bx - 2.8, by - 2.5)
         .lineTo(bx + 2.8, by - 1.9)
-        .stroke({ width: 1.1, color: ropeColor, cap: 'round' });
-      if (mooredHere) {
-        const ringP = 7.2 + Math.sin(nowSec * 2.1) * 1.2;
-        g.ellipse(bx, by + 2, ringP, ringP * 0.5).stroke({
-          width: 1.0,
-          color: lanHex,
-          alpha: 0.52,
-        });
-      }
+        .stroke({ width: 1.15, color: ropeColor, cap: 'round' });
     }
 
     // Fixed World Instrument: mossy carved Stone Sundial anchored on a neat deck pad
@@ -600,5 +629,34 @@ export function renderMooringPierView(
       slateTrim,
       1,
     );
+  }
+
+  pier.mooringRope.frontContainer.position.set(iso.x, iso.y);
+  pier.mooringRope.frontContainer.zIndex = Math.max(
+    pier.container.zIndex + 1,
+    Math.round(boatZ) + 2,
+  );
+  if (ropeInput) {
+    const pilings = getPierPilingTargets(pier);
+    const ropePalette = {
+      outline: INK,
+      body: ropeColor,
+      highlight: mixColor(ropeColor, [246, 235, 210], 0.45),
+      binding: mixColor(0x523c28, palette.bank, 0.3),
+      shadow: 0x070d12,
+    };
+    pier.mooringRope.update({
+      dt: ropeInput.dt,
+      nowSec,
+      bowX: ropeInput.bowIsoX - iso.x,
+      bowY: ropeInput.bowIsoY - iso.y,
+      moored: mooredHere,
+      pilings,
+      palette: ropePalette,
+      onWrapLand: (piling) => {
+        const w = isoToWorld(iso.x + piling.x, iso.y + piling.waterY);
+        ropeInput.onMooringRipple?.(w.x, w.z);
+      },
+    });
   }
 }

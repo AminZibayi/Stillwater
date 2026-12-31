@@ -266,6 +266,32 @@ interface WorldInteractionHooks {
   triggerFrogLeap: (pad: SimPadLeapState, dx: number, dz: number, cb?: WorldCallbacks) => void;
 }
 
+const WISH_LANTERN_HIT_RADIUS = 34;
+const WISH_LANTERN_RECLAIM_RANGE = 135;
+
+/** Finds a collectible drifting wish lantern under the pointer within reclaim range of the boat. */
+export function findWishLanternAt(
+  sim: WorldSim,
+  wx: number,
+  wz: number,
+  boatX: number,
+  boatZ: number,
+  hitScale = 1,
+): { id: number; x: number; z: number } | null {
+  const scale = Number.isFinite(hitScale) && hitScale > 0 ? hitScale : 1;
+  const lanterns = sim.wishLanterns.lanterns;
+  for (let i = lanterns.length - 1; i >= 0; i--) {
+    const wl = lanterns[i];
+    if (
+      Math.hypot(wx - wl.x, wz - wl.z) < WISH_LANTERN_HIT_RADIUS * scale &&
+      Math.hypot(boatX - wl.x, boatZ - wl.z) < WISH_LANTERN_RECLAIM_RANGE
+    ) {
+      return wl;
+    }
+  }
+  return null;
+}
+
 /** Direct click hit-testing against nearby wish lanterns (reclaim), stone lanterns, frogs, and fish. */
 export function tryWorldInteraction(
   sim: WorldSim,
@@ -280,24 +306,20 @@ export function tryWorldInteraction(
   const scale = Number.isFinite(hitScale) && hitScale > 0 ? hitScale : 1;
 
   // 0. Nearby drifting wish lantern click -> reclaim back into boat!
-  const lanterns = sim.wishLanterns.lanterns;
-  for (let i = lanterns.length - 1; i >= 0; i--) {
-    const wl = lanterns[i];
-    if (
-      Math.hypot(wx - wl.x, wz - wl.z) < 34 * scale &&
-      Math.hypot(boatX - wl.x, boatZ - wl.z) < 135
-    ) {
-      hooks.disposeWishLanternView(wl.id);
-      sim.reclaimWishLantern(wl.id);
-      return true;
-    }
+  const hitLantern = findWishLanternAt(sim, wx, wz, boatX, boatZ, scale);
+  if (hitLantern) {
+    hooks.disposeWishLanternView(hitLantern.id);
+    sim.reclaimWishLantern(hitLantern.id);
+    return true;
   }
 
   for (const ch of sim.chunkGameplay.values()) {
     // 1. Stone lantern click
     const lan = ch.lantern;
     if (Math.hypot(wx - lan.x, wz - lan.z) < 52 * scale) {
-      sim.lightLanternById(lan.id, 1.2);
+      if (!lan.lit) {
+        sim.inspectShrine(lan.id, 'click');
+      }
       return true;
     }
 
@@ -339,6 +361,8 @@ export function triggerChimeWave(
     if (lan.shrineAct === 'acoustic' && dist < echoRadius) {
       const delaySec = clamp(dist * 1.4, 140, 720) / 1000;
       sim.timers.schedule(sim.timeSec + delaySec, ch.key, lan.id);
+    } else if (!lan.lit && dist < echoRadius) {
+      sim.inspectShrine(lan.id, 'wrong_chime');
     }
 
     for (const f of ch.fish) {

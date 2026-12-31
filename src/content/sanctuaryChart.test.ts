@@ -1,17 +1,17 @@
-import { type StillwaterSaveV1, createDefaultSave } from '@/platform/persistence';
 import { describe, expect, it } from 'vitest';
+import { createDefaultSave, type StillwaterSaveV1 } from '@/platform/persistence';
 import {
-  WORLD_MAX_CHUNK_X,
-  WORLD_MAX_CHUNK_Z,
-  WORLD_MIN_CHUNK_X,
-  WORLD_MIN_CHUNK_Z,
   getBiomeAt,
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
   hasOutpostPier,
+  WORLD_MAX_CHUNK_X,
+  WORLD_MAX_CHUNK_Z,
+  WORLD_MIN_CHUNK_X,
+  WORLD_MIN_CHUNK_Z,
 } from './biomes';
 import { CHUNK_SIZE } from './palettes';
-import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
+import { buildSanctuaryChartData, CHART_H, CHART_W } from './sanctuaryChart';
 
 function makeSave(overrides: Partial<StillwaterSaveV1>): StillwaterSaveV1 {
   return {
@@ -132,26 +132,26 @@ describe('Sanctuary Cartography Chart Projection', () => {
     }
   });
 
-  it('fills the rectangular chart cleanly when all 128 chunks are discovered and wraps legacy keys', () => {
+  it('fills the rectangular chart cleanly when all 288 chunks are discovered and wraps legacy keys', () => {
     const legacySave = makeSave({
-      discoveredChunks: ['0,0', '16,-7', '-15,5'],
-      litSanctuaries: ['lan:0,0', 'lan:16,-7', 'lan:-15,5'],
+      discoveredChunks: ['0,0', '24,-11', '-23,7'],
+      litSanctuaries: ['lan:0,0', 'lan:24,-11', 'lan:-23,7'],
     });
     const chart = buildSanctuaryChartData(legacySave);
     const baseChart = buildSanctuaryChartData(createDefaultSave());
 
     expect(chart.boathousePos).toEqual(baseChart.boathousePos);
     expect(chart.cells.some((c) => c.key === '0,1')).toBe(true);
-    expect(chart.cells.some((c) => c.key === '1,-3')).toBe(true);
+    expect(chart.cells.some((c) => c.key === '1,-5')).toBe(true);
 
-    const all128: string[] = [];
+    const all288: string[] = [];
     for (let cz = WORLD_MIN_CHUNK_Z; cz <= WORLD_MAX_CHUNK_Z; cz++) {
       for (let cx = WORLD_MIN_CHUNK_X; cx <= WORLD_MAX_CHUNK_X; cx++) {
-        all128.push(`${cx},${cz}`);
+        all288.push(`${cx},${cz}`);
       }
     }
-    const fullChart = buildSanctuaryChartData(makeSave({ discoveredChunks: all128 }));
-    expect(fullChart.cells).toHaveLength(128);
+    const fullChart = buildSanctuaryChartData(makeSave({ discoveredChunks: all288 }));
+    expect(fullChart.cells).toHaveLength(288);
 
     const minX = Math.min(...fullChart.cells.map((c) => c.x));
     const maxX = Math.max(...fullChart.cells.map((c) => c.x + c.width));

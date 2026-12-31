@@ -1,6 +1,6 @@
-import type { BiomeId } from '@/content/biomes';
-import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import * as Tone from 'tone';
+import type { BiomeId, ShrineActType } from '@/content/biomes';
+import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import {
   applyChimeTimbre,
   playBuoyToll,
@@ -9,6 +9,7 @@ import {
   playConvergenceChord,
   playLanternRefill,
   playReedPostNote,
+  playShrineInspection,
   playSpatialBeacon,
   playWaterStampShimmer,
   setRegionAwakeningRatio,
@@ -18,6 +19,8 @@ import { playFrogCroak, playHeronCall } from './cues/fauna';
 import {
   playBottlePickupSequence,
   playJournalTuck,
+  playOrigamiBoatSequence,
+  playPaperCrumpleSequence,
   playPaperFold,
   playPaperUnfold,
   playReedRustle,
@@ -267,6 +270,20 @@ export class PondAudioEngine {
     playPaperFold(this.graph, this.state, wx, wz);
   }
 
+  public playPaperMotionCue(
+    mode: 'crumple' | 'origami',
+    direction: 'close' | 'open',
+    wx?: number,
+    wz?: number,
+  ): void {
+    if (!this.initialized || !this.enabled) return;
+    if (mode === 'crumple') {
+      playPaperCrumpleSequence(this.graph, this.state, direction, wx, wz);
+    } else {
+      playOrigamiBoatSequence(this.graph, this.state, direction, wx, wz);
+    }
+  }
+
   public playWoodBump(wx: number, wz: number, intensity = 0.7): void {
     if (!this.initialized || !this.enabled) return;
     playWoodBump(this.graph, this.state, wx, wz, intensity);
@@ -290,6 +307,11 @@ export class PondAudioEngine {
   public playChime(wx: number, wz: number, pitchIdx?: number): void {
     if (!this.initialized || !this.enabled) return;
     playChime(this.graph, this.state, wx, wz, pitchIdx);
+  }
+
+  public playShrineInspection(wx: number, wz: number, shrineAct: ShrineActType): void {
+    if (!this.initialized || !this.enabled) return;
+    playShrineInspection(this.graph, this.state, wx, wz, shrineAct);
   }
 
   public playSpatialBeacon(wx: number, wz: number, pitchIdx?: number): void {

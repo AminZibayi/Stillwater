@@ -1,16 +1,10 @@
 type MovementKey =
-  | 'KeyW'
-  | 'KeyA'
-  | 'KeyS'
-  | 'KeyD'
-  | 'ArrowUp'
-  | 'ArrowDown'
-  | 'ArrowLeft'
-  | 'ArrowRight';
+  'KeyW' | 'KeyA' | 'KeyS' | 'KeyD' | 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
 type ShortcutAction =
   | 'chime'
   | 'release_lantern'
+  | 'toggle_auto_drift'
   | 'toggle_audio'
   | 'toggle_zen'
   | 'toggle_journal'
@@ -143,6 +137,7 @@ const CODE_TO_SHORTCUT: Record<string, ShortcutAction> = {
   Space: 'chime',
   Escape: 'close_overlays',
   KeyL: 'release_lantern',
+  KeyG: 'toggle_auto_drift',
   KeyM: 'toggle_audio',
   KeyH: 'toggle_zen',
   KeyJ: 'toggle_journal',
@@ -160,6 +155,7 @@ const KEY_TO_SHORTCUT: Record<string, ShortcutAction> = {
   spacebar: 'chime',
   escape: 'close_overlays',
   l: 'release_lantern',
+  g: 'toggle_auto_drift',
   m: 'toggle_audio',
   h: 'toggle_zen',
   j: 'toggle_journal',

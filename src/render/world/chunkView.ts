@@ -1,3 +1,6 @@
+import alea from 'alea';
+import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
+import { GlowFilter } from 'pixi-filters/glow';
 import {
   type BiomeId,
   getBiomeShrineAct,
@@ -13,18 +16,15 @@ import type { DriftBottlePlacement } from '@/sim/missions/missionController';
 import type { ColliderHandle, StaticColliderRegistry } from '@/sim/physics/staticColliders';
 import { BOATHOUSE_LAYOUT, type ChunkTopology } from '@/sim/world/chunkTopology';
 import {
-  type SpatialFootprint,
   computeIslandExtents,
   computeNeighborLandmarkFootprints,
   evaluateShrineIslandRelation,
   isPointClearOfFootprints,
   nudgePointToOpenWater,
+  type SpatialFootprint,
   shouldMountShrineOnIsland,
 } from '@/sim/world/spatialRules';
 import type { WorldSim } from '@/sim/world/worldSim';
-import alea from 'alea';
-import { GlowFilter } from 'pixi-filters/glow';
-import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { createOriginBoathouse, createOutpostPier, createSignatureProp } from './chunkLandmarks';
 import { addEllipticalCollider, isoPtsToWorldHull } from './chunkPlacement';
 import { traceSmoothClosedLoop } from './geometryHelpers';

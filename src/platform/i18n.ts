@@ -1,11 +1,11 @@
+import { m } from '@generated/paraglide/messages.js';
+import { getLocale } from '@generated/paraglide/runtime.js';
 import type { BiomeId } from '@/content/biomes';
 import type { ChimeTimbreId } from '@/content/chimeTimbres';
 import type { BoatSkinId, BottleId, CostumeId, JournalNoteId } from '@/content/cosmetics';
 import type { ScenarioId } from '@/content/scenarios';
 import type { SplashStrings, SplashVariant } from '@/core/splashTypes';
 import type { RitualId } from '@/sim/missions/missionController';
-import { m } from '@generated/paraglide/messages.js';
-import { getLocale } from '@generated/paraglide/runtime.js';
 
 export { m };
 
@@ -397,10 +397,14 @@ export const STATIC_MESSAGES = {
   hud_sources_badge_title: m.hud_sources_badge_title,
   hud_toolbar_aria: m.hud_toolbar_aria,
   hud_auto_drift: m.hud_auto_drift,
+  hud_auto_drift_tip: m.hud_auto_drift_tip,
   hud_audio_aria: m.hud_audio_aria,
   hud_audio_on_key: m.hud_audio_on_key,
   hud_journal_aria: m.hud_journal_aria,
   hud_journal_tip: m.hud_journal_tip,
+  journal_reveal_dialog_aria: m.journal_reveal_dialog_aria,
+  journal_reveal_kicker: m.journal_reveal_kicker,
+  journal_reveal_whisper: m.journal_reveal_whisper,
   atmosphere_aria: m.atmosphere_aria,
   atmosphere_title: m.atmosphere_title,
   guide_title: m.guide_title,

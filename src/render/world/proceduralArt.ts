@@ -1,16 +1,16 @@
+import type { Graphics, GraphicsContext } from 'pixi.js';
 import type { BiomeId } from '@/content/biomes';
 import {
+  lerpRgb,
   type PondPalette,
   type RGB,
+  rgbToHex,
   type TimeOfDay,
   type WeatherMode,
-  lerpRgb,
-  rgbToHex,
 } from '@/content/palettes';
 import { ISO_SQUASH } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import type { BottleVisualVariant } from '@/render/textures';
-import type { Graphics, GraphicsContext } from 'pixi.js';
 import type { HeronPuzzlePhase } from './worldTypes';
 
 const INK = 0x10161b;
@@ -234,14 +234,14 @@ export function drawArticulatedFish(
     if (style.bellyColor !== undefined) {
       g.moveTo(spineX[0], spineY[0])
         .quadraticCurveTo(
-          (spineX[1] + leftX[1]) * 0.55,
-          (spineY[1] + leftY[1]) * 0.55,
+          (spineX[1] + leftX[1]) * 0.5,
+          (spineY[1] + leftY[1]) * 0.5,
           spineX[3],
           spineY[3],
         )
         .quadraticCurveTo(
-          (spineX[2] + rightX[2]) * 0.55,
-          (spineY[2] + rightY[2]) * 0.55,
+          (spineX[2] + rightX[2]) * 0.5,
+          (spineY[2] + rightY[2]) * 0.5,
           spineX[0],
           spineY[0],
         )
@@ -539,12 +539,14 @@ export function drawPerchedHeron(
   g.ellipse(headX + 0.6, headY, 3.9, 2.8)
     .fill(0xe8ecee)
     .stroke({ width: 1.15, color: INK });
-  // Dark crown stripe
-  g.arc(headX + 0.2, headY - 0.4, 3.1, Math.PI * 1.05, Math.PI * 1.92).stroke({
-    width: 1.4,
-    color: 0x222e38,
-    cap: 'round',
-  });
+  // Dark crown stripe (beginPath() avoids PixiJS v8 chaining from the prior ellipse's last point)
+  g.beginPath()
+    .arc(headX + 0.2, headY - 0.4, 3.1, Math.PI * 1.05, Math.PI * 1.92)
+    .stroke({
+      width: 1.4,
+      color: 0x222e38,
+      cap: 'round',
+    });
 
   // Sharp golden-ochre dagger beak (angled level/alert during watch, downward when scanning)
   const beakTipX = headX + 12.6 - watchLift * 0.6;

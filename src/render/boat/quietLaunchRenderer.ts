@@ -1,17 +1,27 @@
+import type { Graphics } from 'pixi.js';
 import type { BoatSkin, RowerCostume } from '@/content/cosmetics';
 import { type PondPalette, rgbToHex } from '@/content/palettes';
 import { clamp, lerp } from '@/core/math';
 import { drawWishLanternGeometry } from '@/render/world/wishLanternArt';
-import type { Vec2 } from '@/sim/physics/rowingSim';
-import type { Graphics } from 'pixi.js';
+import { solveTwoBoneIK, type Vec2 } from '@/sim/physics/rowingSim';
 import { type BoatRenderScene, CREAM, INK, type LaunchBoatState } from './boatScene';
 import {
+  computeBowCompanionGlance,
+  computeTorsoSpine,
   drawArmAndHand,
+  drawBowMooringCleat,
   drawCostumeHead,
   drawCostumeTorso,
   drawSeatedLegs,
+  type WristStyle,
 } from './costumeRenderer';
-import { computeQuietLaunchArmRig } from './quietLaunchIk';
+import {
+  computeQuietLaunchArmRig,
+  HELM_WHEEL_RADIUS,
+  projectHelmWheelPoint,
+  QUIET_LAUNCH_FOREARM,
+  QUIET_LAUNCH_UPPER_ARM,
+} from './quietLaunchIk';
 
 interface KarakuriLaunchTheme {
   hi: number;
@@ -188,8 +198,8 @@ export function renderQuietLaunch(
     lanternLocalPos: choreo.localPos,
     pickup: scene.pickupPose,
   });
-  const { pickupKin, roll, pHip, lean, twist, pNearSh, pFarSh, pLantern } = armRig;
-  const { pTillerBase, pTillerGrip, nearHand, farHand, nearElbow, farElbow } = armRig;
+  const { pickupKin, roll, pHip, lean, twist, pLantern } = armRig;
+  const { pWheelBase, pWheelCenter, wheelAngle, nearHand, farHand } = armRig;
   const midRollY = roll * 40;
   const speed = Math.hypot(boat.vx, boat.vz);
 
@@ -336,23 +346,115 @@ export function renderQuietLaunch(
     .fill(theme.bench)
     .stroke({ width: 1.2, color: INK });
 
-  // [Z=2] Rig 2 seated legs, far arm, 2-segment curved spine torso & head
-  drawSeatedLegs(gUnder, pHip, lean, costume);
+  // [Z=2] Rig 2 seated legs, shared 2-segment curved spine shoulders, far arm & head
+  const hipWorld = { x: pHip.x, y: pHip.y + pickupKin.hipShiftY };
+  const isPickingUp = !holdingLantern && pickupKin.reachWeight > 0.15;
+  const activeRest = !holdingLantern && !isPickingUp ? scene.mooredBlend : 0;
+  const calmBreath = Math.sin(nowSec * 1.65);
+  const restLean = lerp(lean, -0.07 + Math.sin(nowSec * 1.2) * 0.02, activeRest);
+  const restTwist = lerp(twist, 0.08, activeRest);
+  const restDrop = lerp(boat.shoulderDrop, 1.35, activeRest);
+  const restGaze = lerp(boat.headGaze, 0.08 + Math.sin(nowSec * 0.85) * 0.035, activeRest);
+  const restNearHand = { x: hipWorld.x + 8.6, y: hipWorld.y - 3.2 + calmBreath * 0.35 };
+  const restFarHand = { x: hipWorld.x + 12.2, y: hipWorld.y - 4.5 + calmBreath * 0.3 };
+  const blendedNearHand = holdingLantern
+    ? nearHand
+    : {
+        x: lerp(nearHand.x, restNearHand.x, activeRest),
+        y: lerp(nearHand.y, restNearHand.y, activeRest),
+      };
+  const blendedFarHand = holdingLantern
+    ? farHand
+    : {
+        x: lerp(farHand.x, restFarHand.x, activeRest),
+        y: lerp(farHand.y, restFarHand.y, activeRest),
+      };
 
-  const gripAngle = holdingLantern ? -0.15 : undefined;
-  drawArmAndHand(gUnder, pFarSh, farElbow, farHand, false, costume, gripAngle, choreo.warmth);
+  drawSeatedLegs(gUnder, hipWorld, restLean, costume);
 
-  scene.torsoGroup.position.set(pHip.x, pHip.y + pickupKin.hipShiftY);
-  scene.torsoGroup.rotation = lean * 0.72;
-  const dropOffset = boat.shoulderDrop * 0.6;
-  drawCostumeTorso(scene, gTorso, costume, twist, dropOffset, nowSec, choreo.warmth, lanHex, lean);
-
-  const spineArch = clamp(lean * 4.8, -3.2, 3.8);
-  scene.headGroup.position.set(
-    1.6 + spineArch * 0.85 + boat.headGaze * 3.4,
-    -33.0 + dropOffset + boat.headBob * 0.4,
+  const spine = computeTorsoSpine(
+    hipWorld,
+    costume,
+    restLean,
+    restTwist,
+    restDrop,
+    nowSec,
+    restGaze,
+    boat.headBob,
   );
-  scene.headGroup.rotation = -lean * 0.24 + boat.headGaze * 0.36 + pickupKin.headBias;
+  const { pNearSh, pFarSh } = spine;
+  const farElbow = solveTwoBoneIK(
+    pFarSh,
+    blendedFarHand,
+    QUIET_LAUNCH_UPPER_ARM,
+    QUIET_LAUNCH_FOREARM,
+    1,
+  );
+  const nearElbow = solveTwoBoneIK(
+    pNearSh,
+    blendedNearHand,
+    QUIET_LAUNCH_UPPER_ARM,
+    QUIET_LAUNCH_FOREARM,
+    1,
+  );
+
+  const nearRimNext = projectHelmWheelPoint(wheelAngle + 0.08, HELM_WHEEL_RADIUS, roll);
+  const farRimNext = projectHelmWheelPoint(Math.PI + wheelAngle + 0.08, HELM_WHEEL_RADIUS, roll);
+  const nearRimAng = Math.atan2(
+    nearRimNext.y - armRig.pWheelNearGrip.y,
+    nearRimNext.x - armRig.pWheelNearGrip.x,
+  );
+  const farRimAng = Math.atan2(
+    farRimNext.y - armRig.pWheelFarGrip.y,
+    farRimNext.x - armRig.pWheelFarGrip.x,
+  );
+  const nearWristStyle: WristStyle =
+    holdingLantern || activeRest > 0.45 ? 'lantern' : isPickingUp ? 'pickup' : 'tiller';
+  const farWristStyle: WristStyle = holdingLantern || activeRest > 0.45 ? 'lantern' : 'tiller';
+  const nearGripAngle = holdingLantern
+    ? -0.18
+    : activeRest > 0.45
+      ? 0.08
+      : isPickingUp
+        ? undefined
+        : nearRimAng;
+  const farGripAngle = holdingLantern ? -0.12 : activeRest > 0.45 ? 0.04 : farRimAng;
+
+  drawArmAndHand(
+    gUnder,
+    pFarSh,
+    farElbow,
+    blendedFarHand,
+    false,
+    costume,
+    farGripAngle,
+    choreo.warmth,
+    farWristStyle,
+  );
+
+  // Helm pedestal and spoked brass wheel sit inside the cockpit (behind foredeck & near gunwale)
+  drawHelmPedestal(gUnder, theme, pWheelBase, pWheelCenter);
+  drawHelmWheel(gUnder, theme, pWheelCenter, wheelAngle, roll);
+
+  scene.torsoGroup.position.set(hipWorld.x, hipWorld.y);
+  scene.torsoGroup.rotation = spine.torsoRot;
+  drawCostumeTorso(
+    scene,
+    gTorso,
+    costume,
+    restTwist,
+    spine.dropOffset,
+    nowSec,
+    choreo.warmth,
+    lanHex,
+    restLean,
+    spine.headLocal,
+  );
+
+  const companionGlance = holdingLantern ? 0 : computeBowCompanionGlance(scene, boat);
+  scene.headGroup.position.set(spine.headLocal.x, spine.headLocal.y);
+  scene.headGroup.rotation =
+    -restLean * 0.24 + restGaze * 0.36 + pickupKin.headBias + companionGlance;
   drawCostumeHead(gHead, costume, nowSec, scene.clothLag);
 
   // [Z=3] Stepped curved foredeck, gooseneck bow lantern & swallowtail pennon + 3-value outer hull
@@ -370,28 +472,32 @@ export function renderQuietLaunch(
     scene.scarfWave,
     lanHex,
   );
-  drawKarakuriOuterHull(gOver, theme, sternX, sternNearY, bowX, bowY, nearMidY, midRollY);
+  drawKarakuriOuterHull(
+    gOver,
+    theme,
+    sternX,
+    sternNearY,
+    bowX,
+    bowY,
+    nearMidY,
+    midRollY,
+    scene.mooredBlend < 0.15,
+  );
 
   // [Z=4] Sunburst Karakuri Side Paddlebox + Spinning 8-Blade Brass Wheel + Foam Droplets!
   drawSidePaddlebox(gOver, theme, midRollY, scene.propAngle, motorThrottle, nowSec);
 
-  // Articulated brass helm tiller arm & near IK arm
-  const leverBaseX = clamp(pTillerBase.x, -36, -15);
-  const leverBaseY = pTillerBase.y + 4.5;
-  gOver
-    .moveTo(leverBaseX, leverBaseY)
-    .lineTo(pTillerGrip.x, pTillerGrip.y)
-    .stroke({ width: 3.3, color: INK, cap: 'round' });
-  gOver
-    .moveTo(leverBaseX, leverBaseY)
-    .lineTo(pTillerGrip.x, pTillerGrip.y)
-    .stroke({ width: 1.75, color: theme.metalHi, cap: 'round' });
-  gOver
-    .circle(pTillerGrip.x, pTillerGrip.y, 2.0)
-    .fill(theme.metal)
-    .stroke({ width: 1.0, color: INK });
-
-  drawArmAndHand(gOver, pNearSh, nearElbow, nearHand, true, costume, gripAngle, choreo.warmth);
+  drawArmAndHand(
+    gOver,
+    pNearSh,
+    nearElbow,
+    blendedNearHand,
+    true,
+    costume,
+    nearGripAngle,
+    choreo.warmth,
+    nearWristStyle,
+  );
 
   if (holdingLantern) {
     drawHeldLantern(gOver, pLantern, choreo.warmth, lanHex, nowSec);
@@ -485,6 +591,7 @@ function drawKarakuriOuterHull(
   bowY: number,
   nearMidY: number,
   midRollY: number,
+  showRestingLoop: boolean,
 ): void {
   const keelY = 12.6 + midRollY * 0.18;
 
@@ -598,6 +705,8 @@ function drawKarakuriOuterHull(
     .moveTo(sternX + 0.8, sternNearY + 0.2)
     .quadraticCurveTo(2, nearMidY + 0.5, bowX - 2.2, bowY + 0.2)
     .stroke({ width: 1.95, color: theme.rim, cap: 'round' });
+
+  drawBowMooringCleat(gOver, bowX - 5.5, bowY + 5.2, theme.metalHi, theme.iron, showRestingLoop);
 }
 
 function drawSidePaddlebox(
@@ -612,7 +721,7 @@ function drawSidePaddlebox(
   const py = 5.2 + midRollY * 0.28;
 
   // Recessed dark wheel well + lower exposed spinning 8-blade brass paddlewheel
-  gOver.arc(px, py, 9.8, 0, Math.PI).closePath().fill({ color: 0x16262b, alpha: 0.72 });
+  gOver.beginPath().arc(px, py, 9.8, 0, Math.PI).closePath().fill({ color: 0x16262b, alpha: 0.72 });
   for (let i = 0; i < 8; i++) {
     const a = wheelAngle + (i * Math.PI) / 4;
     if (Math.sin(a) >= -0.15) {
@@ -622,10 +731,10 @@ function drawSidePaddlebox(
         .stroke({ width: 1.85, color: theme.metal, cap: 'round' });
     }
   }
-  gOver.arc(px, py, 9.8, 0, Math.PI).stroke({ width: 1.4, color: INK });
+  gOver.beginPath().arc(px, py, 9.8, 0, Math.PI).stroke({ width: 1.4, color: INK });
 
   // Arched sunburst cypress wheelhouse cover
-  gOver.arc(px, py, 11.6, Math.PI, 0).closePath().fill(theme.wheelhouse);
+  gOver.beginPath().arc(px, py, 11.6, Math.PI, 0).closePath().fill(theme.wheelhouse);
   for (let i = 1; i <= 5; i++) {
     const a = Math.PI + i * (Math.PI / 6);
     gOver
@@ -633,8 +742,8 @@ function drawSidePaddlebox(
       .lineTo(px + Math.cos(a) * 11.0, py + Math.sin(a) * 11.0)
       .stroke({ width: 1.15, color: theme.wheelhouseHi, alpha: 0.85 });
   }
-  gOver.arc(px, py, 11.6, Math.PI, 0).stroke({ width: 2.1, color: theme.metal });
-  gOver.arc(px, py, 11.6, Math.PI, 0).closePath().stroke({ width: 1.5, color: INK });
+  gOver.beginPath().arc(px, py, 11.6, Math.PI, 0).stroke({ width: 2.1, color: theme.metal });
+  gOver.beginPath().arc(px, py, 11.6, Math.PI, 0).closePath().stroke({ width: 1.5, color: INK });
 
   // Center brass hub medallion
   gOver
@@ -659,6 +768,69 @@ function drawSidePaddlebox(
         .fill({ color: 0xe4faf8, alpha: 0.72 * clamp(motorThrottle * 1.5, 0.35, 1) });
     }
   }
+}
+
+function drawHelmPedestal(
+  gUnder: Graphics,
+  theme: KarakuriLaunchTheme,
+  pBase: Vec2,
+  pCenter: Vec2,
+): void {
+  gUnder
+    .moveTo(pBase.x, pBase.y)
+    .lineTo(pCenter.x, pCenter.y)
+    .stroke({ width: 5.0, color: INK, cap: 'round' });
+  gUnder
+    .moveTo(pBase.x, pBase.y)
+    .lineTo(pCenter.x, pCenter.y)
+    .stroke({ width: 2.8, color: theme.wheelhouse, cap: 'round' });
+  // Brass collar midway down the helm post
+  const mx = lerp(pBase.x, pCenter.x, 0.72);
+  const my = lerp(pBase.y, pCenter.y, 0.72);
+  gUnder.circle(mx, my, 1.9).fill(theme.metal).stroke({ width: 0.9, color: INK });
+}
+
+function drawHelmWheel(
+  g: Graphics,
+  theme: KarakuriLaunchTheme,
+  pCenter: Vec2,
+  wheelAngle: number,
+  roll: number,
+): void {
+  const segs = 20;
+  // 6 spokes + projecting turned wooden handle pegs (delicate strokes so center reads open)
+  for (let i = 0; i < 6; i++) {
+    const a = wheelAngle + (i * Math.PI) / 3;
+    const pRim = projectHelmWheelPoint(a, HELM_WHEEL_RADIUS, roll);
+    const pPeg = projectHelmWheelPoint(a, HELM_WHEEL_RADIUS + 1.6, roll);
+    g.moveTo(pCenter.x, pCenter.y)
+      .lineTo(pPeg.x, pPeg.y)
+      .stroke({ width: 1.75, color: INK, cap: 'round' });
+    g.moveTo(pCenter.x, pCenter.y)
+      .lineTo(pRim.x, pRim.y)
+      .stroke({ width: 0.9, color: theme.metal, cap: 'round' });
+    g.moveTo(pRim.x, pRim.y)
+      .lineTo(pPeg.x, pPeg.y)
+      .stroke({ width: 1.05, color: theme.wheelhouseHi, cap: 'round' });
+  }
+
+  // Outer inked brass wheel rim traced in the exact same 3D plane as the hand grips
+  const drawRim = (): void => {
+    const p0 = projectHelmWheelPoint(0, HELM_WHEEL_RADIUS, roll);
+    g.beginPath().moveTo(p0.x, p0.y);
+    for (let i = 1; i <= segs; i++) {
+      const p = projectHelmWheelPoint((i / segs) * Math.PI * 2, HELM_WHEEL_RADIUS, roll);
+      g.lineTo(p.x, p.y);
+    }
+    g.closePath();
+  };
+  drawRim();
+  g.stroke({ width: 2.35, color: INK, join: 'round' });
+  drawRim();
+  g.stroke({ width: 1.2, color: theme.metalHi, join: 'round' });
+
+  // Center brass boss hub
+  g.circle(pCenter.x, pCenter.y, 1.8).fill(theme.metalHi).stroke({ width: 0.9, color: INK });
 }
 
 export function drawHeldLantern(

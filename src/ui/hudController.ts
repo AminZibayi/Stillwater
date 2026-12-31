@@ -1,18 +1,27 @@
+import gsap from 'gsap';
 import type { BiomeId } from '@/content/biomes';
 import { CHIME_TIMBRES } from '@/content/chimeTimbres';
 import type { BottleId } from '@/content/cosmetics';
 import type { RGB, TimeOfDay, WeatherMode } from '@/content/palettes';
 import { m } from '@/platform/i18n';
-import type { StillwaterSaveV1, UnlockedTools } from '@/platform/persistence';
-import gsap from 'gsap';
-import { BottleLetterController } from './controllers/bottleLetterController';
+import type { JournalTabId, StillwaterSaveV1, UnlockedTools } from '@/platform/persistence';
+import {
+  BottleLetterController,
+  type PaperTuckRequest,
+} from './controllers/bottleLetterController';
 import { DrawerController } from './controllers/drawerController';
 import { HudControlsController } from './controllers/hudControlsController';
-import { type HudDom, createHudDom, syncHudTopInset } from './controllers/hudDom';
+import { createHudDom, type HudDom, syncHudTopInset } from './controllers/hudDom';
 import { registerHudDrawers } from './controllers/hudDrawerSetup';
 import type { HudRuntime } from './controllers/hudRuntime';
 import { JournalController } from './controllers/journalController';
+import {
+  createJournalRevealPayload,
+  JournalRevealController,
+} from './controllers/journalRevealController';
+import { PaperMotionEngine } from './controllers/paperMotionEngine';
 import { PopoverController } from './controllers/popoverController';
+import { QuestTrackerController } from './controllers/questTrackerController';
 import { SettingsHelpController } from './controllers/settingsHelpController';
 import { TelemetryController } from './controllers/telemetryController';
 import { UnlockRitualController } from './controllers/unlockRitualController';
@@ -20,12 +29,13 @@ import { VignetteController } from './controllers/vignetteController';
 import { WardrobeController } from './controllers/wardrobeController';
 import { WhisperController } from './controllers/whisperController';
 import {
+  createHudState,
   type HudCallbacks,
+  type JournalRevealKind,
   type MooringPierStatus,
   type PondJournalStats,
   type UnlockRitualPayload,
   type WorldInstrumentStatus,
-  createHudState,
 } from './hudTypes';
 import { OverlayManager } from './overlayManager';
 
@@ -43,14 +53,20 @@ export class HudController {
   private readonly drawers: DrawerController;
   private readonly popovers: PopoverController;
   private readonly settingsHelp: SettingsHelpController;
+  private readonly questTracker: QuestTrackerController;
   private readonly wardrobe: WardrobeController;
   private readonly journal: JournalController;
   private readonly bottleLetter: BottleLetterController;
+  private readonly journalReveal: JournalRevealController;
+  private readonly paperMotion: PaperMotionEngine | null;
   private readonly whisper: WhisperController;
   private readonly telemetry: TelemetryController;
   private readonly vignette = new VignetteController();
   private readonly unlockRituals: UnlockRitualController<UnlockRitualPayload>;
   private readonly hudControls: HudControlsController;
+  private currentTimeOfDay: TimeOfDay = 'dusk';
+  private celebratedBottleId: string | null = null;
+  private clueStarBaselineSeeded = false;
 
   constructor(private readonly cb: HudCallbacks) {
     this.dom = createHudDom();
@@ -90,18 +106,36 @@ export class HudController {
       dayCycleToggle: this.dom.dayCycleToggle,
       paceGroup,
       onBeforeOpen: () => this.closeDrawers(),
-      onOpen: (_kind, local) => {
+      onOpen: (kind, local) => {
         if (this.runtime.state.nearbyWorldInstrument && local) {
           this.dom.worldInstrumentWhisper?.setAttribute('aria-expanded', 'true');
         }
+        // Opening the clock/weather dial — from the HUD medallion button or a world-instrument
+        // dial — counts as trying that portable instrument, clearing its untried-tool halo.
+        this.markToolTried(kind === 'clock' ? 'portableClock' : 'portableWeatherGlass');
       },
-      onSelectTime: (time) => this.cb.onChangeTime(time),
+      onSelectTime: (time, local) => this.cb.onChangeTime(time, { fromWorldInstrument: local }),
       onSelectWeather: (weather) => this.cb.onChangeWeather(weather),
       onToggleDayCycle: (enabled) => this.cb.onToggleDayCycle(enabled),
       onSelectDiurnalPace: (pace) => this.cb.onChangeDiurnalPace?.(pace),
     });
     this.whisper = new WhisperController(this.runtime);
     this.telemetry = new TelemetryController(this.dom);
+    this.paperMotion = this.dom.paperMotionCanvas
+      ? new PaperMotionEngine(this.dom.paperMotionCanvas)
+      : null;
+    const playPaperTuck = (req: PaperTuckRequest): boolean => {
+      if (!this.paperMotion?.canRender()) return false;
+      this.paperMotion.play({
+        ...req,
+        timeOfDay: this.currentTimeOfDay,
+        onSoundCue: (mode, direction) => this.cb.onPaperMotionCue?.(mode, direction),
+      });
+      return true;
+    };
+    const cancelPaperTuck = (): void => {
+      this.paperMotion?.cancelAndSettle();
+    };
     this.bottleLetter = new BottleLetterController({
       dom: {
         backdrop: this.dom.bottleLetterBackdrop,
@@ -115,14 +149,51 @@ export class HudController {
       overlays: this.overlays,
       cb,
       closeDrawers: () => this.closeDrawers(),
+      playPaperTuck,
+      cancelPaperTuck,
       onSettled: () => {
         this.whisper.pulseJournalReceipt(true);
         this.scheduleUnlockRitualPump();
+        // A queued Journal fold-in reveal unfolds once the letter has fully tucked away.
+        this.journalReveal.flushPending();
+        // Replay deferred tool callouts only if no queued reveal took over the screen.
+        this.settingsHelp.flushDeferredToolCallouts();
+        this.triggerCompassClueStarBirthIfDue();
       },
     });
-    this.journal = new JournalController(this.runtime);
+    this.journalReveal = new JournalRevealController({
+      dom: {
+        backdrop: this.dom.journalRevealBackdrop,
+        wrap: this.dom.journalRevealWrap,
+        sheet: this.dom.journalRevealSheet,
+        kicker: this.dom.journalRevealKicker,
+        title: this.dom.journalRevealTitle,
+        preview: this.dom.journalRevealPreview,
+        journalBtn: this.dom.journalBtn,
+      },
+      overlays: this.overlays,
+      closeDrawers: () => this.closeDrawers(),
+      playPaperTuck,
+      cancelPaperTuck,
+      onSettled: () => {
+        this.whisper.pulseJournalReceipt(true);
+        this.scheduleUnlockRitualPump();
+        this.settingsHelp.flushDeferredToolCallouts();
+      },
+      isBlocked: () => this.bottleLetter.isOpen() || this.bottleLetter.isClosing(),
+    });
+    this.journal = new JournalController(this.runtime, () => this.markToolTried('journalCompass'));
     this.wardrobe = new WardrobeController(this.runtime);
-    this.settingsHelp = new SettingsHelpController(this.runtime);
+    this.settingsHelp = new SettingsHelpController(
+      this.runtime,
+      () =>
+        this.bottleLetter.isOpen() ||
+        this.bottleLetter.isClosing() ||
+        this.journalReveal.isOpen() ||
+        this.journalReveal.isClosing(),
+      () => this.questTracker?.refresh(),
+    );
+    this.questTracker = new QuestTrackerController(this.runtime);
     this.unlockRituals = new UnlockRitualController<UnlockRitualPayload>({
       isOverlayOpen: () => this.isOverlayOpen(),
       onReceiveInJournal: () => this.receiveUnlockInJournal(),
@@ -139,6 +210,7 @@ export class HudController {
       openLocalWeatherPopover: () => this.openLocalWeatherPopover(),
       setAutoDriftActive: (active) => this.setAutoDriftActive(active),
       pulseChimeButton: () => this.pulseChimeButton(),
+      markToolTried: (toolKey) => this.markToolTried(toolKey),
     });
     this.setTimeButton('dusk');
     this.setWeatherButton('still');
@@ -149,10 +221,12 @@ export class HudController {
 
   public openLocalClockPopover(): void {
     this.popovers.toggle('clock', true);
+    this.markToolTried('portableClock');
   }
 
   public openLocalWeatherPopover(): void {
     this.popovers.toggle('weather', true);
+    this.markToolTried('portableWeatherGlass');
   }
 
   public setAutoDriftActive(active: boolean): void {
@@ -165,7 +239,12 @@ export class HudController {
   }
 
   public setTimeButton(time: TimeOfDay): void {
+    this.currentTimeOfDay = time;
     this.popovers.setTime(time);
+  }
+
+  public setDayCycleActive(active: boolean): void {
+    this.popovers.setDayCycleActive(active);
   }
 
   public setWeatherButton(weather: WeatherMode): void {
@@ -174,6 +253,27 @@ export class HudController {
 
   public syncUnlockedTools(tools: UnlockedTools, carriedLanterns: number): void {
     this.settingsHelp.syncUnlockedTools(tools, carriedLanterns);
+  }
+
+  public markToolTried(tool: keyof UnlockedTools): void {
+    this.settingsHelp.markToolTried(tool);
+  }
+
+  /** Marks whether the player has rowed manually past the Stage 0 tutorial distance (~150u). */
+  public setTutorialRowed(rowed: boolean): void {
+    if (this.runtime.state.tutorialRowed === rowed) return;
+    this.runtime.state.tutorialRowed = rowed;
+    this.questTracker.refresh();
+    if (rowed) {
+      this.whisper.dismissFirstHint(true);
+    }
+  }
+
+  public setReedPostStage(stage: number): void {
+    const next = Math.max(0, Math.min(3, Math.floor(stage)));
+    if (this.runtime.state.reedPostStage === next) return;
+    this.runtime.state.reedPostStage = next;
+    this.questTracker.refresh();
   }
 
   public pulseWishLanternRefill(): void {
@@ -207,16 +307,75 @@ export class HudController {
       this.dom.worldInstrumentWhisper?.classList.add('hidden');
       this.dom.worldInstrumentWhisper?.setAttribute('aria-expanded', 'false');
     }
+    this.questTracker.refresh();
   }
 
   public syncSaveView(save: StillwaterSaveV1): void {
     this.runtime.state.latestSave = save;
+    this.seedCelebratedBottleBaseline(save.activeBottleId);
     this.settingsHelp.syncUnlockedTools(save.tools, save.carriedWishLanterns);
     this.popovers.setTime(save.currentTime);
     this.popovers.setWeather(save.currentWeather);
     this.hudControls.renderChimeSelector(save, CHIME_TIMBRES);
     this.wardrobe.render(save);
     this.journal.syncWithSave(save);
+    this.questTracker.refresh();
+  }
+
+  /**
+   * Launches the golden HUD mote arc from the Journal button to the live Compass Clue Star
+   * when a newly tracked / switched bottle carries the Compass. No-op on boot or repeat syncs.
+   */
+  public triggerCompassClueStarBirthIfDue(): void {
+    const save = this.runtime.state.latestSave;
+    if (!save) return;
+    const bottleId = save.activeBottleId;
+    if (bottleId === null) {
+      this.celebratedBottleId = null;
+      return;
+    }
+    if (!save.tools.compass || bottleId === this.celebratedBottleId) return;
+    this.celebratedBottleId = bottleId;
+    this.launchCompassClueStarBirth();
+  }
+
+  private seedCelebratedBottleBaseline(activeBottleId: string | null): void {
+    if (!this.clueStarBaselineSeeded) {
+      this.clueStarBaselineSeeded = true;
+      this.celebratedBottleId = activeBottleId;
+      return;
+    }
+    if (activeBottleId === null) {
+      this.celebratedBottleId = null;
+    }
+  }
+
+  private launchCompassClueStarBirth(): void {
+    const from = this.getJournalButtonCenter();
+    const to = this.getCompassClueStarScreenPoint();
+    let arrived = false;
+    const onArrived = (): void => {
+      if (arrived) return;
+      arrived = true;
+      this.telemetry.triggerClueStarBirthPulse();
+    };
+    if (this.cb.onCompassClueStarBirth) {
+      this.cb.onCompassClueStarBirth(from, to, onArrived);
+    } else {
+      onArrived();
+    }
+  }
+
+  private getCompassClueStarScreenPoint(): { x: number; y: number } {
+    const star = this.dom.compassClueStar;
+    if (star && !star.classList.contains('hidden')) {
+      const rect = star.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+      }
+    }
+    const rect = this.dom.compassBtn.getBoundingClientRect();
+    return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
   }
 
   public setCompassGlint(intensity: number): void {
@@ -252,6 +411,28 @@ export class HudController {
     return this.bottleLetter.close();
   }
 
+  /**
+   * Presents a newly unlocked Journal section with the fold-in ceremony. Queued behind an
+   * active bottle letter so the two ceremonies never overlap.
+   */
+  public openJournalReveal(kind: JournalRevealKind, save: StillwaterSaveV1): void {
+    this.runtime.state.journalDirty = true;
+    this.journalReveal.open(createJournalRevealPayload(kind, save));
+  }
+
+  public isJournalRevealOpen(): boolean {
+    return this.journalReveal.isOpen();
+  }
+
+  public closeJournalReveal(): boolean {
+    return this.journalReveal.close();
+  }
+
+  /** Records which Journal section unlocked most recently (drives drawer tab fallback). */
+  public markJournalTabUnlocked(tab: JournalTabId): void {
+    this.runtime.state.recentJournalTab = tab;
+  }
+
   public enqueueUnlockRitual(
     payload: UnlockRitualPayload,
     start: (complete: () => void, receive: () => void) => void,
@@ -272,7 +453,9 @@ export class HudController {
   }
 
   public isOverlayOpen(): boolean {
-    return this.overlays.isOpen() || this.bottleLetter.isClosing();
+    return (
+      this.overlays.isOpen() || this.bottleLetter.isClosing() || this.journalReveal.isClosing()
+    );
   }
 
   public updateVignette(rgb: RGB, strength: number): void {
@@ -352,14 +535,18 @@ export class HudController {
     motorActive = false,
   ): void {
     this.telemetry.updateTelemetry(x, z, heading, speed, motorActive);
+    this.questTracker.updatePosition(x, z);
   }
 
   public dispose(): void {
     this.hudControls.dispose();
     this.bottleLetter.dispose();
+    this.journalReveal.dispose();
+    this.paperMotion?.dispose();
     this.journal.dispose();
     this.wardrobe.dispose();
     this.settingsHelp.dispose();
+    this.questTracker.dispose();
     this.whisper.dispose();
     this.telemetry.dispose();
     this.popovers.dispose();

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   DevBridge,
   DevDiurnalPace,
@@ -8,7 +10,6 @@ import type {
   DevVarDescriptor,
   DevWeatherMode,
 } from '@/core/devTypes';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DevPanelView } from './devPanelView';
 
 function installMemoryStorage(): void {

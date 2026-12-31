@@ -1,18 +1,18 @@
 import { rgbToHex } from '@/content/palettes';
 import {
   BOTTLE_HIT_RADIUS,
-  DEFAULT_CAMERA_ZOOM,
-  KEYBOARD_ZOOM_STEP,
-  WheelGestureArbiter,
   clampCameraZoom,
   computeWheelZoom,
+  DEFAULT_CAMERA_ZOOM,
   getPointerHitScale,
   isButtonActivationTarget,
   isDevPanelTarget,
   isTextInputOrSliderTarget,
+  KEYBOARD_ZOOM_STEP,
   resolveOverlayShortcutAction,
   resolveOverlayWheelAction,
   stepCameraZoom,
+  WheelGestureArbiter,
 } from '@/platform/input';
 import { computeSteerVector, projectTargetOutOfIslands } from '@/sim/physics/rowingSim';
 import type { AudioSystem } from './audioSystem';
@@ -123,6 +123,9 @@ export class InputSystem {
       if (ui.hud.isBottleLetterOpen()) {
         ui.hud.closeBottleLetter();
       }
+      if (ui.hud.isJournalRevealOpen()) {
+        ui.hud.closeJournalReveal();
+      }
       sim.boat.cancelBottleApproach();
       this.disengageAutoDrift();
       input.setClickTarget(null);
@@ -141,6 +144,15 @@ export class InputSystem {
       case 'release_lantern':
         if (persistence.save.tools.wishLanterns) {
           mission.releaseWishLantern();
+        }
+        break;
+      case 'toggle_auto_drift':
+        if (persistence.save.tools.autoDrift) {
+          const next = !sim.boat.autoDrift;
+          sim.boat.autoDrift = next;
+          if (next) input.setClickTarget(null);
+          ui.hud.setAutoDriftActive(next);
+          ui.hud.markToolTried('autoDrift');
         }
         break;
       case 'toggle_audio':
@@ -169,7 +181,9 @@ export class InputSystem {
         ui.hud.toggleDrawer('help');
         break;
       case 'close_overlays':
-        if (!ui.hud.closeBottleLetter()) ui.hud.closeDrawers();
+        if (!ui.hud.closeBottleLetter()) {
+          if (!ui.hud.closeJournalReveal()) ui.hud.closeDrawers();
+        }
         break;
       case 'zoom_in':
         this.camera.setTargetZoom(stepCameraZoom(this.camera.targetZoom, KEYBOARD_ZOOM_STEP));
@@ -290,6 +304,7 @@ export class InputSystem {
     const bottleHit = sim.world.findDriftBottleAt(w.x, w.z, BOTTLE_HIT_RADIUS * hitScale);
     if (bottleHit) {
       if (sim.boat.startBottleApproach(bottleHit, sim.world.getActiveIslands())) {
+        input.markRowed();
         this.dismissOnboardingHints();
         this.disengageAutoDrift();
         input.setClickTarget(null);
@@ -318,6 +333,7 @@ export class InputSystem {
     }
 
     if (!input.inputState.beginPointerDrag(e.pointerId)) return;
+    input.markRowed();
 
     // Smart shoreline click projection: never trap the boat aiming inside a rock/island
     const safeTarget = projectTargetOutOfIslands(w.x, w.z, sim.world.getActiveIslands());
@@ -365,13 +381,13 @@ export class InputSystem {
     if (e.pointerType !== 'touch' || isActive) {
       const w = camera.screenToWorld(e.clientX, e.clientY);
       input.setHoverWorld(w);
-      const hit = sim.world.findDriftBottleAt(
-        w.x,
-        w.z,
-        BOTTLE_HIT_RADIUS * getPointerHitScale(e.pointerType),
-      );
+      const hitScale = getPointerHitScale(e.pointerType);
+      const hit = sim.world.findDriftBottleAt(w.x, w.z, BOTTLE_HIT_RADIUS * hitScale);
       sim.world.setHoveredBottle(hit?.id ?? null);
-      render.setCursor(hit ? 'pointer' : 'default');
+      const lanternHit = hit
+        ? null
+        : sim.world.findWishLanternAt(w.x, w.z, sim.boat.x, sim.boat.z, hitScale);
+      render.setCursor(hit || lanternHit ? 'pointer' : 'default');
       if (isActive) {
         input.setClickTarget(projectTargetOutOfIslands(w.x, w.z, sim.world.getActiveIslands()));
       }
@@ -421,7 +437,7 @@ export class InputSystem {
   }
 
   private dismissOnboardingHints(): void {
-    this.ui.hud.dismissFirstHint();
+    // Keep the first-stroke HUD hint visible until SimulationSystem confirms >=150u manual rowing.
     this.render.vfx.dismissWaterHeadphoneCue();
   }
 }

@@ -1,8 +1,9 @@
 import { formatNumber, m } from '@/platform/i18n';
-import type { HudDom } from './hudDom';
+import { type HudDom, prefersReducedMotion } from './hudDom';
 import type { UiController } from './types';
 
 const COMPASS_STAR_RADIUS_PX = 25;
+const CLUE_STAR_BIRTH_PULSE_MS = 650;
 
 type TelemetryDom = Pick<HudDom, 'compassNeedle' | 'compassClueStar' | 'coordsText' | 'speedText'>;
 
@@ -11,6 +12,7 @@ export class TelemetryController implements UiController {
   private lastCompassTransform = '';
   private lastCoordsText = '';
   private lastSpeedText = '';
+  private clueStarBirthTimer: number | null = null;
 
   constructor(private readonly dom: TelemetryDom) {}
 
@@ -36,6 +38,30 @@ export class TelemetryController implements UiController {
     star.classList.remove('hidden');
     star.classList.toggle('aligned', alignmentIntensity > 0.05);
     star.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+  }
+
+  /**
+   * Blooms the Compass Clue Star for 650ms when the golden birth mote arrives.
+   * Animates CSS `scale`/`filter`/`opacity` only so inline rim `transform` stays intact.
+   */
+  public triggerClueStarBirthPulse(): void {
+    const star = this.dom.compassClueStar;
+    if (!star || prefersReducedMotion()) return;
+    this.clearClueStarBirthTimer();
+    star.classList.remove('is-born');
+    // Restart the keyframes animation even if two arrivals land back-to-back.
+    void star.offsetWidth;
+    star.classList.add('is-born');
+    this.clueStarBirthTimer = window.setTimeout(() => {
+      this.clueStarBirthTimer = null;
+      star.classList.remove('is-born');
+    }, CLUE_STAR_BIRTH_PULSE_MS);
+  }
+
+  private clearClueStarBirthTimer(): void {
+    if (this.clueStarBirthTimer === null) return;
+    window.clearTimeout(this.clueStarBirthTimer);
+    this.clueStarBirthTimer = null;
   }
 
   public updateTelemetry(
@@ -100,5 +126,7 @@ export class TelemetryController implements UiController {
     this.lastCompassTransform = '';
     this.lastCoordsText = '';
     this.lastSpeedText = '';
+    this.clearClueStarBirthTimer();
+    this.dom.compassClueStar?.classList.remove('is-born');
   }
 }

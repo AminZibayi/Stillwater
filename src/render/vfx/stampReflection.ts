@@ -1,7 +1,7 @@
+import { type Container, type Graphics, Sprite, type Texture } from 'pixi.js';
 import { ISO_SQUASH, worldToIso } from '@/content/palettes';
 import { clamp } from '@/core/math';
 import { loadGoldenLineArtStampTexture } from '@/render/textures';
-import { type Container, type Graphics, Sprite, type Texture } from 'pixi.js';
 
 const MAX_WATER_STAMP_REFLECTIONS = 4;
 

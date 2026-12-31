@@ -1,10 +1,17 @@
+import { z } from 'zod';
 import type { BiomeId } from '@/content/biomes';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import { addUnique } from '@/core/math';
-import type { CraftType, StillwaterSaveV1, StillwaterStats, UnlockedTools } from '@/core/saveTypes';
-import { z } from 'zod';
+import type {
+  CraftType,
+  JournalTabId,
+  StillwaterSaveV1,
+  StillwaterStats,
+  UnlockedJournalTabs,
+  UnlockedTools,
+} from '@/core/saveTypes';
 
-export type { CraftType, StillwaterSaveV1, UnlockedTools };
+export type { CraftType, JournalTabId, StillwaterSaveV1, UnlockedJournalTabs, UnlockedTools };
 export { addUnique };
 
 export const SAVE_STORAGE_KEY = 'stillwater_save_v1';
@@ -138,14 +145,18 @@ const DEFAULT_TIME: TimeOfDay = 'dusk';
 const DEFAULT_WEATHER: WeatherMode = 'still';
 
 const TOOL_KEYS: readonly (keyof UnlockedTools)[] = [
+  'autoDrift',
   'waterBell',
   'wishLanterns',
   'journalCompass',
+  'compass',
   'fixedSundials',
   'fixedWeatherVanes',
   'portableClock',
   'portableWeatherGlass',
 ];
+
+const JOURNAL_TAB_KEYS: readonly JournalTabId[] = ['notes', 'postcards', 'arts', 'chart'];
 
 const STAT_KEYS: readonly (keyof StillwaterStats)[] = [
   'totalDistanceM',
@@ -161,14 +172,20 @@ const STAT_KEYS: readonly (keyof StillwaterStats)[] = [
 
 function createDefaultTools(): UnlockedTools {
   return {
+    autoDrift: false,
     waterBell: false,
     wishLanterns: false,
     journalCompass: false,
+    compass: false,
     fixedSundials: false,
     fixedWeatherVanes: false,
     portableClock: false,
     portableWeatherGlass: false,
   };
+}
+
+function createDefaultJournalTabs(): UnlockedJournalTabs {
+  return { notes: false, postcards: false, arts: false, chart: false };
 }
 
 function createDefaultStats(): StillwaterStats {
@@ -211,6 +228,8 @@ export function createDefaultSave(): StillwaterSaveV1 {
     unlockedChimes: [DEFAULT_CHIME],
     equippedChime: DEFAULT_CHIME,
     tools: createDefaultTools(),
+    unlockedJournalTabs: createDefaultJournalTabs(),
+    onboardingReleased: false,
     carriedWishLanterns: 0,
     awakenedWaters: [],
     bloomedLotusAltars: [],
@@ -313,23 +332,42 @@ function resolveTools(
     bottlesCompleted: readonly string[];
     awakenedWaters: readonly BiomeId[];
     stats: StillwaterStats;
+    onboardingReleased: boolean;
   },
 ): UnlockedTools {
+  const inferredJournalCompass =
+    inferredContext.discoveredBiomes.length > 1 || inferredContext.bottlesFound.length > 0;
   if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
     const record = raw as Record<string, unknown>;
     const tools = createDefaultTools();
     for (const key of TOOL_KEYS) {
       tools[key] = record[key] === true;
     }
+    // Legacy v1 saves predate the decoupled Compass: infer it from Journal/Drift-Bottle progress.
+    if (typeof record.compass !== 'boolean') {
+      tools.compass = tools.journalCompass || inferredContext.bottlesFound.length > 0;
+    }
+    // Legacy v1 saves predate locked Auto-Drift: preserve it for any player with prior progress.
+    if (typeof record.autoDrift !== 'boolean') {
+      tools.autoDrift =
+        inferredContext.litSanctuaries.length > 0 ||
+        tools.waterBell ||
+        inferredContext.onboardingReleased ||
+        inferredContext.discoveredBiomes.length > 1;
+    }
     return tools;
   }
 
   return {
+    autoDrift:
+      inferredContext.litSanctuaries.length > 0 ||
+      inferredContext.onboardingReleased ||
+      inferredContext.discoveredBiomes.length > 1,
     waterBell: inferredContext.litSanctuaries.length > 0,
     wishLanterns:
       inferredContext.stats.wishLanternsReleased > 0 || inferredContext.litSanctuaries.length > 0,
-    journalCompass:
-      inferredContext.discoveredBiomes.length > 1 || inferredContext.bottlesFound.length > 0,
+    journalCompass: inferredJournalCompass,
+    compass: inferredJournalCompass || inferredContext.bottlesFound.length > 0,
     fixedSundials: inferredContext.discoveredChunks.length >= 6,
     fixedWeatherVanes: inferredContext.awakenedWaters.length >= 2,
     portableClock: ARC_1_BOTTLES.every((id) => inferredContext.bottlesCompleted.includes(id)),
@@ -337,6 +375,40 @@ function resolveTools(
       inferredContext.bottlesCompleted.includes(id),
     ),
   };
+}
+
+function resolveJournalTabs(
+  raw: unknown,
+  context: {
+    tools: UnlockedTools;
+    discoveredBiomes: readonly BiomeId[];
+    bottlesFound: readonly string[];
+    bottlesCompleted: readonly string[];
+    journalSightings: readonly string[];
+    completedRituals: readonly string[];
+  },
+): UnlockedJournalTabs {
+  const tabs = createDefaultJournalTabs();
+  const record =
+    typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : null;
+  for (const key of JOURNAL_TAB_KEYS) {
+    if (record && typeof record[key] === 'boolean') {
+      tabs[key] = record[key] === true;
+    }
+  }
+  const hasExplicitTabs =
+    record !== null && JOURNAL_TAB_KEYS.some((key) => typeof record[key] === 'boolean');
+  if (!hasExplicitTabs) {
+    // Legacy v1 saves: infer applicable tabs so veteran players never lose access.
+    const legacyOpen = context.tools.journalCompass;
+    tabs.chart = legacyOpen || context.discoveredBiomes.length > 1;
+    tabs.postcards = context.bottlesFound.length > 0 || context.bottlesCompleted.length > 0;
+    tabs.notes = legacyOpen || context.journalSightings.length > 0;
+    tabs.arts = context.completedRituals.length > 0;
+  }
+  return tabs;
 }
 
 function resolveEquipped(raw: unknown, unlocked: readonly string[], fallback: string): string {
@@ -433,6 +505,39 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
   const activeCraft: CraftType =
     quietLaunchUnlocked && parsed.activeCraft === 'quiet_launch' ? 'quiet_launch' : 'skiff';
 
+  const rawOnboardingReleased =
+    typeof parsed.onboardingReleased === 'boolean' ? parsed.onboardingReleased : false;
+  const tools = resolveTools(parsed.tools, {
+    litSanctuaries,
+    discoveredBiomes,
+    discoveredChunks,
+    bottlesFound,
+    bottlesCompleted,
+    awakenedWaters,
+    stats,
+    onboardingReleased: rawOnboardingReleased,
+  });
+  const journalSightings = resolveJournalSightings(
+    parsed.journalSightings,
+    defaults.journalSightings,
+  );
+  const completedRituals = resolveCompletedRituals(
+    parsed.completedRituals,
+    defaults.completedRituals,
+  );
+  const onboardingReleased =
+    typeof parsed.onboardingReleased === 'boolean'
+      ? parsed.onboardingReleased
+      : Boolean(tools.fixedSundials) || bottlesCompleted.length > 0;
+  const hasExplicitAutoDrift =
+    typeof parsed.tools === 'object' &&
+    parsed.tools !== null &&
+    !Array.isArray(parsed.tools) &&
+    typeof (parsed.tools as Record<string, unknown>).autoDrift === 'boolean';
+  if (onboardingReleased && !hasExplicitAutoDrift) {
+    tools.autoDrift = true;
+  }
+
   return {
     version: 1,
     timestamp:
@@ -442,12 +547,12 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
     litSanctuaries,
     discoveredBiomes,
     discoveredChunks,
-    completedRituals: resolveCompletedRituals(parsed.completedRituals, defaults.completedRituals),
+    completedRituals,
     bottlesFound,
     bottlesCompleted,
     activeBottleId: typeof parsed.activeBottleId === 'string' ? parsed.activeBottleId : null,
     journalStamps: resolveStringArray(parsed.journalStamps, defaults.journalStamps),
-    journalSightings: resolveJournalSightings(parsed.journalSightings, defaults.journalSightings),
+    journalSightings,
     unlockedCostumes,
     equippedCostume: resolveEquipped(
       parsed.equippedCostume,
@@ -468,15 +573,16 @@ export function loadSave(storage?: Pick<Storage, 'getItem'>): StillwaterSaveV1 {
     activeCraft,
     unlockedChimes,
     equippedChime: resolveEquipped(parsed.equippedChime, unlockedChimes, defaults.equippedChime),
-    tools: resolveTools(parsed.tools, {
-      litSanctuaries,
+    tools,
+    unlockedJournalTabs: resolveJournalTabs(parsed.unlockedJournalTabs, {
+      tools,
       discoveredBiomes,
-      discoveredChunks,
       bottlesFound,
       bottlesCompleted,
-      awakenedWaters,
-      stats,
+      journalSightings,
+      completedRituals,
     }),
+    onboardingReleased,
     carriedWishLanterns: resolveCarriedWishLanterns(parsed.carriedWishLanterns),
     awakenedWaters,
     bloomedLotusAltars: resolveStringArray(parsed.bloomedLotusAltars, defaults.bloomedLotusAltars),

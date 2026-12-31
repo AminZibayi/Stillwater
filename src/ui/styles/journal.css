@@ -70,7 +70,9 @@
   font-family: "Newsreader", Georgia, serif;
   font-size: 0.9rem;
   cursor: pointer;
-  transition: color 0.18s ease, border-color 0.18s ease;
+  transition:
+    color 0.18s ease,
+    border-color 0.18s ease;
 }
 
 .journal-tab:hover {
@@ -173,7 +175,9 @@
   gap: 4px;
   color: var(--text-soft);
   cursor: pointer;
-  transition: border-color 0.2s ease, background 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
 }
 
 .stamp-btn.active {

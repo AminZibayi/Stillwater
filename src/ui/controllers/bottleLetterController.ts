@@ -1,12 +1,32 @@
 import type { BiomeId } from '@/content/biomes';
 import { type BottleId, DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
 import type { TimeOfDay } from '@/content/palettes';
-import { assetCssUrl } from '@/platform/assetUrl';
+import { assetCssUrl, assetUrl } from '@/platform/assetUrl';
 import { getBiomeName, getBottleCopy } from '@/platform/i18n';
 import type { HudCallbacks } from '@/ui/hudTypes';
 import type { OverlayManager } from '@/ui/overlayManager';
 import { prefersReducedMotion } from './hudDom';
+import type { PaperMotionDirection, PaperMotionMode } from './paperMotionTypes';
+import { capturePaperSheetTextures } from './paperSheetSnapshot';
 import type { UiController } from './types';
+
+export interface PaperTuckRequest {
+  mode: PaperMotionMode;
+  direction: PaperMotionDirection;
+  frontTexture: CanvasImageSource;
+  backTexture: CanvasImageSource;
+  textureWidth: number;
+  textureHeight: number;
+  bounds: {
+    centerX: number;
+    centerY: number;
+    width: number;
+    height: number;
+    targetX: number;
+    targetY: number;
+  };
+  onComplete: () => void;
+}
 
 interface BottleLetterDom {
   backdrop: HTMLElement;
@@ -25,6 +45,10 @@ interface BottleLetterDeps {
   closeDrawers: () => void;
   /** Runs after the fold-and-tuck close animation settles. */
   onSettled: () => void;
+  /** Optional shared 3D Canvas2D paper-tuck runner; returns true when it owns settlement. */
+  playPaperTuck?: (req: PaperTuckRequest) => boolean;
+  /** Cancels any active 3D paper-tuck motion cleanly before opening a new sheet. */
+  cancelPaperTuck?: () => void;
   prefersReducedMotion?: () => boolean;
 }
 
@@ -58,6 +82,8 @@ export class BottleLetterController implements UiController {
   private letterCloseTimer = 0;
   private letterSettleTimer = 0;
   private focusTimer = 0;
+  private paperMotionActive = false;
+  private activePaperImg: HTMLImageElement | null = null;
   private readonly reducedMotion: () => boolean;
   private readonly onKeyDown: (event: KeyboardEvent) => void;
 
@@ -88,6 +114,11 @@ export class BottleLetterController implements UiController {
     window.clearTimeout(this.letterCloseTimer);
     window.clearTimeout(this.letterSettleTimer);
     window.clearTimeout(this.focusTimer);
+    if (this.paperMotionActive) {
+      this.paperMotionActive = false;
+      this.deps.cancelPaperTuck?.();
+      dom.wrap.classList.remove('is-paper-motion-hidden');
+    }
     this.deps.closeDrawers();
     dom.origin.textContent = getBiomeName(biomeId);
     dom.title.textContent = copy.title;
@@ -95,8 +126,17 @@ export class BottleLetterController implements UiController {
     dom.body.setAttribute('dir', 'auto');
     dom.wrap.style.setProperty('--tuck-dx', '0px');
     dom.wrap.style.setProperty('--tuck-dy', '0px');
-    dom.sheet.style.setProperty('--letter-paper', assetCssUrl(paper.asset));
+    const paperUrl = assetCssUrl(paper.asset);
+    dom.sheet.style.setProperty('--letter-paper', paperUrl);
+    dom.sheet.style.backgroundImage = paperUrl;
     dom.sheet.style.setProperty('--letter-ink', paper.ink);
+    if (typeof Image !== 'undefined') {
+      const preload = new Image();
+      preload.src = assetUrl(paper.asset);
+      this.activePaperImg = preload;
+    } else {
+      this.activePaperImg = null;
+    }
     dom.backdrop.classList.remove('is-closing', 'is-settled');
     dom.backdrop.classList.add('is-open');
     this.deps.overlays.open('bottle_letter');
@@ -123,7 +163,7 @@ export class BottleLetterController implements UiController {
   }
 
   public isClosing(): boolean {
-    return this.deps.dom.backdrop.classList.contains('is-closing');
+    return this.paperMotionActive || this.deps.dom.backdrop.classList.contains('is-closing');
   }
 
   public getJournalButtonCenter(): { x: number; y: number } {
@@ -154,6 +194,50 @@ export class BottleLetterController implements UiController {
     dom.backdrop.setAttribute('aria-hidden', 'true');
     dom.sheet.blur();
     this.deps.cb.onCloseBottleLetter?.();
+
+    if (!this.reducedMotion() && this.deps.playPaperTuck) {
+      const sheetRect = dom.sheet.getBoundingClientRect();
+      const width = Math.max(120, sheetRect.width || wrapRect.width || 360);
+      const height = Math.max(160, sheetRect.height || wrapRect.height || 460);
+      const textures = capturePaperSheetTextures({
+        sheetEl: dom.sheet,
+        width,
+        height,
+        kicker: dom.origin.textContent ?? undefined,
+        title: dom.title.textContent ?? undefined,
+        body: dom.body.textContent ?? undefined,
+        backgroundImage: this.activePaperImg,
+      });
+      this.paperMotionActive = true;
+      const started = this.deps.playPaperTuck({
+        mode: 'origami',
+        direction: 'close',
+        frontTexture: textures.front,
+        backTexture: textures.back,
+        textureWidth: textures.width,
+        textureHeight: textures.height,
+        bounds: {
+          centerX: (sheetRect.left || wrapRect.left) + width * 0.5,
+          centerY: (sheetRect.top || wrapRect.top) + height * 0.5,
+          width,
+          height,
+          targetX: target.x,
+          targetY: target.y,
+        },
+        onComplete: () => {
+          this.paperMotionActive = false;
+          dom.wrap.classList.remove('is-paper-motion-hidden');
+          dom.backdrop.classList.remove('is-closing');
+          this.deps.onSettled();
+        },
+      });
+      if (started) {
+        // Hide the static DOM sheet only AFTER frame 0 has been painted synchronously.
+        dom.wrap.classList.add('is-paper-motion-hidden');
+        return true;
+      }
+      this.paperMotionActive = false;
+    }
 
     const duration = this.reducedMotion() ? 0 : 460;
     this.letterCloseTimer = window.setTimeout(() => {

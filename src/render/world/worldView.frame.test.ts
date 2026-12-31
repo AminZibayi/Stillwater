@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
 import { THEMES } from '@/content/palettes';
 import { NullStaticColliders } from '@/sim/physics/staticColliders';
 import { WorldSim } from '@/sim/world/worldSim';
-import { describe, expect, it, vi } from 'vitest';
 import type { WorldFrameInput } from './frameInput';
 import { WorldView } from './worldView';
 

@@ -6,6 +6,10 @@ export interface HudDom {
   sanctuaryProgress: HTMLElement;
   landmarkCount: HTMLElement;
   activeSourcesBadge: HTMLElement;
+  questTracker: HTMLElement | null;
+  questTrackerGlyph: HTMLElement | null;
+  questTrackerText: HTMLElement | null;
+  questTrackerMeta: HTMLElement | null;
   autoDriftBtn: HTMLButtonElement;
   muteBtn: HTMLButtonElement;
   muteTip: HTMLElement;
@@ -32,6 +36,13 @@ export interface HudDom {
   bottleLetterOrigin: HTMLElement;
   bottleLetterTitle: HTMLElement;
   bottleLetterBody: HTMLElement;
+  journalRevealBackdrop: HTMLElement;
+  journalRevealWrap: HTMLElement;
+  journalRevealSheet: HTMLElement;
+  journalRevealKicker: HTMLElement;
+  journalRevealTitle: HTMLElement;
+  journalRevealPreview: HTMLElement;
+  paperMotionCanvas: HTMLCanvasElement | null;
   journalNotesGrid: HTMLElement;
   journalTallyBar: HTMLElement;
   journalStampsGrid: HTMLElement;
@@ -105,6 +116,10 @@ export function createHudDom(): HudDom {
     sanctuaryProgress: byId<HTMLElement>('sanctuaryProgress'),
     landmarkCount: byId<HTMLElement>('landmarkCount'),
     activeSourcesBadge: byId<HTMLElement>('activeSourcesBadge'),
+    questTracker: optionalById<HTMLElement>('questTracker'),
+    questTrackerGlyph: optionalById<HTMLElement>('questTrackerGlyph'),
+    questTrackerText: optionalById<HTMLElement>('questTrackerText'),
+    questTrackerMeta: optionalById<HTMLElement>('questTrackerMeta'),
     autoDriftBtn: byId<HTMLButtonElement>('autoDriftBtn', HTMLButtonElement),
     muteBtn: byId<HTMLButtonElement>('muteBtn', HTMLButtonElement),
     muteTip: byId<HTMLElement>('muteTip'),
@@ -131,6 +146,13 @@ export function createHudDom(): HudDom {
     bottleLetterOrigin: byId<HTMLElement>('bottleLetterOrigin'),
     bottleLetterTitle: byId<HTMLElement>('bottleLetterTitle'),
     bottleLetterBody: byId<HTMLElement>('bottleLetterBody'),
+    journalRevealBackdrop: byId<HTMLElement>('journalRevealBackdrop'),
+    journalRevealWrap: byId<HTMLElement>('journalRevealWrap'),
+    journalRevealSheet: byId<HTMLElement>('journalRevealSheet'),
+    journalRevealKicker: byId<HTMLElement>('journalRevealKicker'),
+    journalRevealTitle: byId<HTMLElement>('journalRevealTitle'),
+    journalRevealPreview: byId<HTMLElement>('journalRevealPreview'),
+    paperMotionCanvas: optionalById<HTMLCanvasElement>('paperMotionCanvas'),
     journalNotesGrid: byId<HTMLElement>('journalNotesGrid'),
     journalTallyBar: byId<HTMLElement>('journalTallyBar'),
     journalStampsGrid: byId<HTMLElement>('journalStampsGrid'),
@@ -187,6 +209,14 @@ export function syncHudTopInset(dom: HudDom): void {
   const rect = dom.hudTop.getBoundingClientRect();
   if (rect.bottom > 0) {
     document.documentElement.style.setProperty('--hud-top-bottom', `${Math.ceil(rect.bottom)}px`);
+  }
+  const controls = dom.hudTop.querySelector<HTMLElement>('.top-controls');
+  const controlsBottom = controls ? controls.getBoundingClientRect().bottom : rect.bottom;
+  if (controlsBottom > 0) {
+    document.documentElement.style.setProperty(
+      '--hud-controls-bottom',
+      `${Math.ceil(controlsBottom)}px`,
+    );
   }
 }
 

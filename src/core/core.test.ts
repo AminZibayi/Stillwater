@@ -11,10 +11,10 @@ import { addUnique, clamp, lerp } from './math';
 import { OriginShiftRegistry } from './originShift';
 import { SeededRng } from './prng';
 import {
-  WORLD_CHUNKS_X,
-  WORLD_CHUNKS_Z,
   toroidalDeltaX,
   toroidalDeltaZ,
+  WORLD_CHUNKS_X,
+  WORLD_CHUNKS_Z,
   wrapChunkX,
   wrapChunkZ,
 } from './torus';
@@ -57,18 +57,20 @@ describe('src/core primitives', () => {
     ]);
   });
 
-  it('math and 16x8 torus helpers behave consistently', () => {
+  it('math and 24x12 torus helpers behave consistently', () => {
     expect(clamp(5, 0, 3)).toBe(3);
     expect(lerp(10, 20, 0.25)).toBe(12.5);
     const arr = ['a'];
     expect(addUnique(arr, 'a')).toBe(false);
     expect(addUnique(arr, 'b')).toBe(true);
-    expect(WORLD_CHUNKS_X).toBe(16);
-    expect(WORLD_CHUNKS_Z).toBe(8);
+    expect(WORLD_CHUNKS_X).toBe(24);
+    expect(WORLD_CHUNKS_Z).toBe(12);
     expect(CHUNK_SIZE).toBe(940);
-    expect(wrapChunkX(8)).toBe(-8);
-    expect(wrapChunkZ(4)).toBe(-4);
-    expect(toroidalDeltaX(-7500, 7500)).toBeCloseTo(-(16 * 940 - 15000));
+    expect(wrapChunkX(12)).toBe(-12);
+    expect(wrapChunkX(-13)).toBe(11);
+    expect(wrapChunkZ(6)).toBe(-6);
+    expect(wrapChunkZ(-7)).toBe(5);
+    expect(toroidalDeltaX(-11000, 11000)).toBeCloseTo(-(24 * 940 - 22000));
     expect(toroidalDeltaZ(0, 0)).toBe(0);
   });
 });

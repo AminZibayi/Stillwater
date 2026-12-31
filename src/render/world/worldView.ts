@@ -1,20 +1,16 @@
+import alea from 'alea';
+import { Container, Graphics, Texture } from 'pixi.js';
+import { createNoise2D } from 'simplex-noise';
 import type { BiomeDefinition, BiomeId } from '@/content/biomes';
-import {
-  CHUNK_SIZE,
-  ISO_SQUASH,
-  type PondPalette,
-  type WeatherMode,
-  rgbToHex,
-  worldToIso,
-} from '@/content/palettes';
+import { CHUNK_SIZE, type PondPalette, type WeatherMode } from '@/content/palettes';
 import { GraphicsContextRegistry } from '@/render/graphicsContextRegistry';
 import { createRadialGlowTexture } from '@/render/textures';
 import { wakeSampleStride } from '@/render/vfx/wake';
 import {
   type DriftBottlePlacement,
+  getDriftBottleSpawnPlan,
   type NearbySanctuaryInfo,
   type NearbySignaturePropInfo,
-  getDriftBottleSpawnPlan,
 } from '@/sim/missions/missionController';
 import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import { NullStaticColliders, type StaticColliderRegistry } from '@/sim/physics/staticColliders';
@@ -25,9 +21,6 @@ import type {
   SimPadLeapState,
 } from '@/sim/world/simChunkGameplay';
 import { WorldSim } from '@/sim/world/worldSim';
-import alea from 'alea';
-import { Container, Graphics, Texture } from 'pixi.js';
-import { createNoise2D } from 'simplex-noise';
 import { unloadChunkView } from './chunkDisposal';
 import { ChunkView } from './chunkView';
 import * as driftBottles from './driftBottleView';
@@ -48,18 +41,18 @@ import { renderDriftingLeaves } from './passes/leafPass';
 import { renderLilyPadsAndFrogs } from './passes/lilyPadAndFrogPass';
 import { renderDormantMistVeil } from './passes/mistPass';
 import {
-  type WorldPassContext,
   buildWorldPassContext,
   computeChunkFloraState,
+  type WorldPassContext,
 } from './passes/passContext';
 import { renderReeds } from './passes/reedPass';
 import {
-  type WishLanternView,
-  type WishLanternViewDeps,
   disposeWishLanternView,
   ensureWishLanternView,
   renderWishLanternViews,
   syncWishLanternViews,
+  type WishLanternView,
+  type WishLanternViewDeps,
 } from './passes/wishLanternViewPass';
 import { renderMooringPierView } from './pierView';
 import { updateAndRenderSignaturePropView } from './signaturePropView';
@@ -99,7 +92,6 @@ export class WorldView {
   private readonly noise2D = createNoise2D(alea('stillwater-pond-v8'));
   private readonly horizonGfx = new Graphics();
   private readonly depthGroup = new Container();
-  private readonly waveStrokesGfx = new Graphics();
   private readonly subsurfaceGfx = new Graphics();
   private readonly surfaceGfx = new Graphics();
   private readonly dragonflyGfx = new Graphics();
@@ -128,7 +120,6 @@ export class WorldView {
     this.sim = sim;
     this.horizonLayer.addChild(this.horizonGfx);
     this.waterLayer.addChild(this.depthGroup);
-    this.waterLayer.addChild(this.waveStrokesGfx);
     this.subsurfaceLayer.addChild(this.subsurfaceGfx);
     this.surfaceLayer.sortableChildren = true;
     this.surfaceGfx.zIndex = 0;
@@ -155,7 +146,7 @@ export class WorldView {
     };
 
     for (const plan of getDriftBottleSpawnPlan()) {
-      this.bottlePlanByChunk.set(`${plan.cx},${plan.cz}`, plan);
+      this.bottlePlanByChunk.set(`${plan.pickupCx},${plan.pickupCz}`, plan);
     }
 
     this.chunkView = new ChunkView({
@@ -501,6 +492,16 @@ export class WorldView {
     this.chunkView.disposeDriftBottleActor(db);
   }
 
+  public findWishLanternAt(
+    wx: number,
+    wz: number,
+    boatX: number,
+    boatZ: number,
+    hitScale = 1,
+  ): { id: number; x: number; z: number } | null {
+    return worldViewQueries.findWishLanternAt(this.sim, wx, wz, boatX, boatZ, hitScale);
+  }
+
   public tryInteractAt(
     wx: number,
     wz: number,
@@ -571,7 +572,6 @@ export class WorldView {
     this.sim.setWorldInstrumentContext(ctx.showWeatherVanes, options?.awakenedWaters ?? []);
 
     // 1. Delicate hand-drawn water strokes (upper sky canopy is GPU-rendered by SkyCanopyFilter)
-    this.renderWaterStrokes(ctx);
 
     // 2. Subsurface (underwater fish & golden koi) & surface (leaves, slips, lotus pads)
     this.subsurfaceGfx.clear();
@@ -615,6 +615,12 @@ export class WorldView {
           ctx.mooredPierActive,
           ctx.playerHull,
           ctx.timeOfDay,
+          {
+            dt: ctx.dt,
+            bowIsoX: ctx.bowIsoX,
+            bowIsoY: ctx.bowIsoY,
+            onMooringRipple: ctx.cb.onMooringRipple,
+          },
         );
       }
 
@@ -643,34 +649,6 @@ export class WorldView {
 
     // 4. Independent non-clumping dragonflies with hover-dart-pause & single bow-perch guard
     updateDragonfliesAndBirds(ctx, this.chunks, this.dragonflyGfx, this.ambientBirds);
-  }
-
-  private renderWaterStrokes(ctx: WorldPassContext): void {
-    const { nowSec, camX, camZ, worldViewW, worldViewH, palette } = ctx;
-    const g = this.waveStrokesGfx;
-    g.clear();
-    const strokeHex = rgbToHex(palette.waveStroke);
-    const stepX = 148;
-    const stepZ = 158;
-    const minX = Math.floor((camX - worldViewW * 0.6) / stepX) * stepX;
-    const maxX = camX + worldViewW * 0.6;
-    const minZ = Math.floor((camZ - (worldViewH / ISO_SQUASH) * 0.6) / stepZ) * stepZ;
-    const maxZ = camZ + (worldViewH / ISO_SQUASH) * 0.6;
-
-    for (let wz = minZ; wz <= maxZ; wz += stepZ) {
-      for (let wx = minX; wx <= maxX; wx += stepX) {
-        const hash = Math.sin(wx * 12.9898 + wz * 78.233) * 43758.5453;
-        const frac = hash - Math.floor(hash);
-        const sx = wx + (frac - 0.5) * 90;
-        const sz = wz + (((frac * 7.3) % 1) - 0.5) * 94;
-        const drift = Math.sin(nowSec * 0.75 + frac * 12) * 6;
-        const iso = worldToIso(sx + drift, sz);
-        const len = 12 + frac * 14;
-        g.moveTo(iso.x - len * 0.5, iso.y)
-          .quadraticCurveTo(iso.x, iso.y - 1.8, iso.x + len * 0.5, iso.y)
-          .stroke({ width: 1.05, color: strokeHex, alpha: 0.22 + frac * 0.14, cap: 'round' });
-      }
-    }
   }
 
   private updateAndRenderSignatureProp(

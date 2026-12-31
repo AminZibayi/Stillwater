@@ -1,5 +1,5 @@
-import type { BoatSimulation } from '@/sim/physics/rowingSim';
 import { describe, expect, it } from 'vitest';
+import type { BoatSimulation } from '@/sim/physics/rowingSim';
 import { BoatPoseInterpolator } from './boatPose';
 
 function createBoat(x: number, z: number, heading: number): BoatSimulation {

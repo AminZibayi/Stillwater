@@ -160,16 +160,21 @@
         <span class="meta-sep" aria-hidden="true"></span>
         <span class="sources-badge" id="activeSourcesBadge" title="Nearby living sounds and lanterns" data-i18n-title="hud_sources_badge_title">0 nearby</span>
       </div>
+      <div class="quest-tracker is-empty" id="questTracker" aria-live="polite" aria-atomic="true" hidden>
+        <span class="quest-tracker-glyph" id="questTrackerGlyph" aria-hidden="true"></span>
+        <span class="quest-tracker-text" id="questTrackerText" dir="auto"></span>
+        <span class="quest-tracker-meta" id="questTrackerMeta" dir="auto"></span>
+      </div>
     </div>
 
     <div class="top-controls" role="toolbar" aria-label="Pond controls" data-i18n-aria="hud_toolbar_aria">
-      <button type="button" class="motif-btn active" id="autoDriftBtn" aria-label="Auto-Drift" aria-pressed="true" data-i18n-aria="hud_auto_drift">
+      <button type="button" class="motif-btn hidden" id="autoDriftBtn" aria-label="Auto-Drift" aria-pressed="false" data-i18n-aria="hud_auto_drift">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M18.5 4.5 L9.2 13.8"/>
           <path d="M9.2 13.8 C7.6 15.4 6.2 17.6 5.2 18.8 C6.4 17.8 8.6 16.4 10.2 14.8 Z" fill="currentColor" fill-opacity="0.22"/>
           <path class="oar-wave" d="M4 19.5 Q7.5 18 11 19.5 T18 19.5" stroke-width="1.35"/>
         </svg>
-        <span class="motif-tip" data-i18n="hud_auto_drift">Auto-Drift</span>
+        <span class="motif-tip" data-i18n="hud_auto_drift_tip">Auto-Drift (G)</span>
       </button>
 
       <button type="button" class="motif-btn audio-on" id="muteBtn" aria-label="Spatial Audio" aria-pressed="true" data-i18n-aria="hud_audio_aria">
@@ -229,7 +234,7 @@
 
     <div class="sheet-group" id="chimeSettingGroup">
       <div class="sheet-label" data-i18n="atmosphere_chime_title">Water Chime</div>
-      <div class="chime-row" id="chimeGroup" role="group" aria-label="Water chime timbre" data-i18n-aria="atmosphere_chime_group_aria"></div>
+      <fieldset class="chime-row" id="chimeGroup" aria-label="Water chime timbre" data-i18n-aria="atmosphere_chime_group_aria"></fieldset>
     </div>
 
     <div class="sheet-group">
@@ -385,6 +390,7 @@
     <div class="bottle-letter-wrap" id="bottleLetterWrap">
       <article class="bottle-letter-sheet" id="bottleLetterSheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="A letter found in a drift bottle" data-i18n-aria="bottle_letter_dialog_aria">
         <header class="bottle-letter-origin" id="bottleLetterOrigin"></header>
+        <!-- biome-ignore lint/a11y/useHeadingContent: populated dynamically when dialog opens -->
         <h2 class="bottle-letter-title" id="bottleLetterTitle"></h2>
         <p class="bottle-letter-body" id="bottleLetterBody" dir="auto"></p>
         <img class="bottle-letter-seal" src="/assets/bottles/letter_wax_seal.png" alt="" aria-hidden="true" />
@@ -392,6 +398,20 @@
       <p class="bottle-letter-whisper" id="bottleLetterWhisper" aria-hidden="true" data-i18n="bottle_letter_whisper">Tap anywhere or row to tuck into journal</p>
     </div>
   </div>
+
+  <div class="journal-reveal-backdrop" id="journalRevealBackdrop" aria-hidden="true">
+    <div class="journal-reveal-wrap" id="journalRevealWrap">
+      <article class="journal-reveal-sheet" id="journalRevealSheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="A new page in your Field Journal" data-i18n-aria="journal_reveal_dialog_aria">
+        <header class="journal-reveal-kicker" id="journalRevealKicker" data-i18n="journal_reveal_kicker"></header>
+        <!-- biome-ignore lint/a11y/useHeadingContent: populated dynamically when dialog opens -->
+        <h2 class="journal-reveal-title" id="journalRevealTitle"></h2>
+        <div class="journal-reveal-preview" id="journalRevealPreview" dir="auto"></div>
+      </article>
+      <p class="journal-reveal-whisper" id="journalRevealWhisper" aria-hidden="true" data-i18n="journal_reveal_whisper">Tap anywhere to tuck it away</p>
+    </div>
+  </div>
+
+  <canvas id="paperMotionCanvas" class="paper-motion-canvas" aria-hidden="true"></canvas>
 
   <div class="zoom-whisper" id="zoomWhisper" aria-live="polite"></div>
   <div class="gentle-whisper" id="gentleWhisper" aria-live="polite"></div>
@@ -425,11 +445,11 @@
         <span class="ink-dot"></span>
         <span data-i18n="atmosphere_day_cycle_toggle">Gentle passing of hours</span>
       </button>
-      <div class="pace-row" id="diurnalPaceGroup" role="group" aria-label="Day cycle speed" data-i18n-aria="atmosphere_pace_group_aria">
+      <fieldset class="pace-row" id="diurnalPaceGroup" aria-label="Day cycle speed" data-i18n-aria="atmosphere_pace_group_aria">
         <button type="button" class="pace-btn" data-pace="swift" data-i18n="atmosphere_pace_swift">45s · Swift</button>
         <button type="button" class="pace-btn active" data-pace="standard" data-i18n="atmosphere_pace_standard">90s · Calm</button>
         <button type="button" class="pace-btn" data-pace="deep" data-i18n="atmosphere_pace_deep">180s · Deep</button>
-      </div>
+      </fieldset>
     </div>
   </div>
 

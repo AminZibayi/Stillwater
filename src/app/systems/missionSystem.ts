@@ -5,7 +5,7 @@ import {
   evaluateCosmeticUnlocks,
   evaluateQuietLaunchUnlock,
 } from '@/content/cosmetics';
-import { type TimeOfDay, type WeatherMode, getThemeSpec, rgbToHex } from '@/content/palettes';
+import { getThemeSpec, rgbToHex, type TimeOfDay, type WeatherMode } from '@/content/palettes';
 import {
   getBoatSkinCopy,
   getBottleCopy,
@@ -15,7 +15,8 @@ import {
   m,
 } from '@/platform/i18n';
 import { saveState } from '@/platform/persistence';
-import { type MissionEventResult, isFinaleBottleAvailable } from '@/sim/missions/missionController';
+import { isFinaleBottleAvailable, type MissionEventResult } from '@/sim/missions/missionController';
+import { unlockJournalTab } from './journalUnlocks';
 import type {
   InputSlice,
   PersistenceSlice,
@@ -25,8 +26,7 @@ import type {
   UiSlice,
 } from './slices';
 import type { UnlockRitualSystem } from './unlockRitualSystem';
-import { isSlackTideNow } from './worldQueries';
-import { findLotusTriangleCornerIndex } from './worldQueries';
+import { findLotusTriangleCornerIndex, isSlackTideNow } from './worldQueries';
 
 /**
  * Owns world progress: unlock evaluation, mission-result presentation, tool unlocks,
@@ -43,14 +43,24 @@ export class MissionSystem {
     private readonly rituals: UnlockRitualSystem,
   ) {}
 
-  public applyTimeOfDay(t: TimeOfDay, persist = true): void {
+  public applyTimeOfDay(t: TimeOfDay, persist = true, opts?: { fromSundial?: boolean }): void {
     this.services.setTargetTime(t);
     this.persistence.save.currentTime = t;
     const targetTheme = getThemeSpec(t);
     this.render.setTargetTheme(targetTheme);
     this.services.audio.setThemeMood(t, targetTheme.atmosphere.breezeFreq);
     this.ui.hud.setTimeButton(t);
-    if (persist) this.persistNow();
+    // Turning the Hour at an Outpost Pier Stone Sundial releases the onboarding arc.
+    // Debug setters and the natural day cycle never pass `fromSundial`.
+    const released = Boolean(opts?.fromSundial) && !this.persistence.save.onboardingReleased;
+    if (released) {
+      this.persistence.save.onboardingReleased = true;
+    }
+    if (opts?.fromSundial) {
+      this.services.setDayCycleEnabled(true);
+      this.ui.hud.setDayCycleActive?.(true);
+    }
+    if (persist || released) this.persistNow();
   }
 
   public applyWeather(w: WeatherMode, persist = true): void {
@@ -124,10 +134,12 @@ export class MissionSystem {
     for (const bottleId of res.completedBottles) {
       const b = DRIFT_BOTTLE_CATALOG.find((item) => item.id === bottleId);
       if (b) {
+        const copy = getBottleCopy(b.id);
+        hud.showToolUnlockWhisper(m.hud_discovery_stamp_earned({ name: copy.stampName }), 400);
         this.rituals.queue({
           dedupeKey: `stamp:${b.id}`,
           style: 'water-reflection',
-          title: getBottleCopy(b.id).title,
+          title: copy.title,
           subtitle: m.hud_discovery_stamp_earned_generic(),
           stampAssetPath: b.stampImage,
           worldAnchor: ritualAnchor,
@@ -156,10 +168,16 @@ export class MissionSystem {
     }
 
     // Pond Arts stay distinct: quiet whisper + chord swell + petals (never Water-Reflection Stamp or mote)
+    let artsUnlocked = false;
     for (const ritualId of res.completedRituals) {
       audio.playChordSwell(wx, wz);
       vfx.spawnGoldenPetals(wx, wz);
       hud.showPondArtDiscovery(getRitualTitle(ritualId));
+      // The first hidden Pond Art earns the arts tab, presented without spoiling the others.
+      if (unlockJournalTab(save, 'arts')) {
+        artsUnlocked = true;
+        hud.markJournalTabUnlocked('arts');
+      }
     }
 
     for (const toolKey of res.unlockedTools) {
@@ -184,6 +202,9 @@ export class MissionSystem {
     this.checkUnlocks();
     hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
     hud.syncSaveView(save);
+    if (artsUnlocked) {
+      hud.openJournalReveal('arts', save);
+    }
     this.persistNow();
   }
 
@@ -194,6 +215,10 @@ export class MissionSystem {
     save.tools[key] = true;
     if (key === 'wishLanterns') {
       save.carriedWishLanterns = 3;
+    } else if (key === 'fixedSundials') {
+      // First Stone Sundial visit enables gentle passing of hours by default.
+      this.services.setDayCycleEnabled(true);
+      hud.setDayCycleActive?.(true);
     }
     hud.showToolUnlockWhisper(message);
     hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
@@ -244,10 +269,12 @@ export class MissionSystem {
       worldCallbacks: this.render.worldCallbacks,
     };
     if (!save.tools.waterBell) return;
+    hud.markToolTried('waterBell');
     const activeBiome = getBiomeAtWorld(boat.x, boat.z);
     const lens = scenarioDirector.getLensModifiers(targetTime, weather, activeBiome.id);
     hud.pulseChimeButton();
     vfx.spawnChimePulse(boat.x, boat.z, rgbToHex(palette.lanternGlow));
+    vfx.triggerGuidanceBellNudge(boat.x, boat.z);
     audio.playChime(boat.x, boat.z);
     if (scenarioDirector.notifyChime(targetTime, weather)) {
       this.checkUnlocks();
@@ -299,6 +326,7 @@ export class MissionSystem {
       signatureProp: nearbyProps[0] ?? null,
     });
     world.setLotusTriangleLit(missionController.getLotusTriangleLit());
+    hud.setReedPostStage?.(missionController.getReedPostStage());
     this.handleMissionResult(chimeRes, boat.x, boat.z);
   }
 
@@ -313,6 +341,7 @@ export class MissionSystem {
       hud.showToolUnlockWhisper(m.hud_lanterns_empty());
       return;
     }
+    hud.markToolTried('wishLanterns');
     boat.startLanternRelease();
   }
 

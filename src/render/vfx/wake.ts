@@ -1,6 +1,6 @@
+import type { Graphics } from 'pixi.js';
 import { worldToIso } from '@/content/palettes';
 import { clamp } from '@/core/math';
-import type { Graphics } from 'pixi.js';
 
 export interface WakeSample {
   x: number;

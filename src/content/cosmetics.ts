@@ -61,11 +61,7 @@ type PondArtId =
   | 'current_dance';
 
 export type CostumeHeadStyle =
-  | 'none'
-  | 'rain_hood'
-  | 'straw_hat'
-  | 'ribbed_beanie'
-  | 'lotus_blossom';
+  'none' | 'rain_hood' | 'straw_hat' | 'ribbed_beanie' | 'lotus_blossom';
 
 export type CostumeTorsoStyle =
   | 'sweater'

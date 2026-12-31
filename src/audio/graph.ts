@@ -1,7 +1,7 @@
-import type { BiomeId } from '@/content/biomes';
 import * as Tone from 'tone';
+import type { BiomeId } from '@/content/biomes';
 import { CHIME_TIMBRE_CONFIGS } from './chimeTimbres';
-import { BIOME_BREEZE_Q, MASTER_GAIN_BOOST, getActiveScale } from './scales';
+import { BIOME_BREEZE_Q, getActiveScale, MASTER_GAIN_BOOST } from './scales';
 import type { AudioGraph, ChimeTimbre, ChimeVoice, SpatialVoice, VolumeChannel } from './types';
 import { VoicePool } from './voicePool';
 

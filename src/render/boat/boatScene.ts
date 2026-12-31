@@ -1,7 +1,7 @@
+import type { Container, Graphics } from 'pixi.js';
 import type { BoatSkin } from '@/content/cosmetics';
 import type { CraftType } from '@/platform/persistence';
 import type { BoatSimulation } from '@/sim/physics/rowingSim';
-import type { Container, Graphics } from 'pixi.js';
 
 export const INK = 0x10161b;
 export const CREAM = 0xeeece2;
@@ -35,12 +35,17 @@ export interface BoatRenderScene {
   scarfWave: number;
   clothLag: number;
   clothVel: number;
+  /** Rig 2 3-node spring-damped secondary chain (root -> mid -> tip). */
+  clothNodes: [number, number, number];
+  clothNodeVels: [number, number, number];
   prevLean: number;
   propAngle: number;
   pickupPose: PickupPoseState;
   bowDragonflyActive: boolean;
   gunwaleFrogState: GunwaleFrogState;
   gunwaleFrogT: number;
+  /** Smooth 0..1 resting blend while moored at a pier (stows paddle, relaxes posture). */
+  mooredBlend: number;
   getActiveCraft: () => CraftType;
   getActiveBoatSkin: () => BoatSkin;
 }

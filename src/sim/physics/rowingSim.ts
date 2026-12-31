@@ -1,10 +1,12 @@
+import type RAPIER from '@dimforge/rapier2d-compat';
 import { type BoatTuningOverrides, DEFAULT_BOAT_TUNING } from '@/core/devTypes';
 import { clamp, easeInOutCubic, lerp } from '@/core/math';
 import type { CraftType } from '@/core/saveTypes';
-import type RAPIER from '@dimforge/rapier2d-compat';
+import { toroidalDeltaX, toroidalDeltaZ } from '@/core/torus';
 
 export type StrokePhase = 'rest' | 'catch' | 'drive' | 'release' | 'recovery' | 'switch';
 type LanternChoreoStage = 'idle' | 'retrieve' | 'kindle' | 'lower' | 'reclaim';
+type LanternReleaseSource = 'manual' | 'stillness';
 
 export interface Vec2 {
   x: number;
@@ -32,10 +34,13 @@ interface BoatEnvironment {
   windVz?: number;
   dragMul?: number;
   moored?: boolean;
+  /** When set, Auto-Drift gently follows the active quest/firefly objective. */
+  guidanceTarget?: { x: number; z: number } | null;
 }
 
 interface LanternChoreoState {
   stage: LanternChoreoStage;
+  source: LanternReleaseSource;
   t: number;
   /** 0..1 flame warmth intensity */
   warmth: number;
@@ -65,7 +70,7 @@ interface BladeEventCallbacks {
   onExit: (wx: number, wz: number, side: number, dirX: number, dirZ: number) => void;
   onDriveEddy: (wx: number, wz: number, spin: number) => void;
   onPropWash?: (wx: number, wz: number, dirX: number, dirZ: number, throttle: number) => void;
-  onLanternTouchWater?: (wx: number, wz: number) => void;
+  onLanternTouchWater?: (wx: number, wz: number, source: LanternReleaseSource) => void;
   onLanternReclaimed?: () => void;
   onBottleApproachArrived?: (bottleId: string, side: 'port' | 'starboard') => void;
 }
@@ -360,6 +365,7 @@ export class BoatSimulation {
 
   public lanternChoreo: LanternChoreoState = {
     stage: 'idle',
+    source: 'manual',
     t: 0,
     warmth: 0,
     localPos: { x: 8, y: 4, z: 16 },
@@ -370,6 +376,8 @@ export class BoatSimulation {
   private eddyTimer = 0;
   private propWashTimer = 0;
   private stuckTimer = 0;
+  private targetDetourTimer = 0;
+  private targetDetourSign = 1;
   private driftBiasAngle = 0;
   private prevStepVx = 42;
   private prevStepVz = 0;
@@ -417,9 +425,10 @@ export class BoatSimulation {
     this.lastNoclip = this.tuning.noclip;
   }
 
-  public startLanternRelease(): boolean {
+  public startLanternRelease(source: LanternReleaseSource = 'manual'): boolean {
     if (this.lanternChoreo.stage !== 'idle') return false;
     this.lanternChoreo.stage = 'retrieve';
+    this.lanternChoreo.source = source;
     this.lanternChoreo.t = 0;
     this.lanternChoreo.warmth = 0.08;
     return true;
@@ -696,10 +705,12 @@ export class BoatSimulation {
         if (choreo.t >= 0.65) {
           const wx = this.x + choreo.localPos.x * this.facingVisual;
           const wz = this.z + choreo.localPos.y * 0.9;
+          const releaseSource = choreo.source;
           choreo.stage = 'idle';
+          choreo.source = 'manual';
           choreo.t = 0;
           choreo.warmth = 0;
-          callbacks.onLanternTouchWater?.(wx, wz);
+          callbacks.onLanternTouchWater?.(wx, wz, releaseSource);
         }
       } else if (choreo.stage === 'reclaim') {
         const p = easeInOutCubic(choreo.t / 0.65);
@@ -815,17 +826,49 @@ export class BoatSimulation {
       mag < 0.08 &&
       this.autoDrift
     ) {
-      const wander = this.driftBiasAngle + Math.sin(nowSec * 0.16) * 0.36;
-      dirX = Math.cos(wander);
-      dirZ = Math.sin(wander);
-      mag = 0.68;
+      const target = env?.guidanceTarget ?? null;
+      if (this.targetDetourTimer > 0) {
+        this.targetDetourTimer = Math.max(0, this.targetDetourTimer - dt);
+      }
+      if (target) {
+        const tdx = toroidalDeltaX(this.x, target.x);
+        const tdz = toroidalDeltaZ(this.z, target.z);
+        const tdist = Math.hypot(tdx, tdz);
+        if (tdist > 95) {
+          const baseAngle = Math.atan2(tdz, tdx);
+          const sway = Math.sin(nowSec * 0.4) * 0.12;
+          const detour = this.targetDetourTimer > 0 ? this.targetDetourSign * 1.15 : 0;
+          const steerAngle = baseAngle + sway + detour;
+          dirX = Math.cos(steerAngle);
+          dirZ = Math.sin(steerAngle);
+          const arrivalEase = clamp((tdist - 95) / 110, 0.35, 1);
+          mag = 0.68 * arrivalEase;
+          this.driftBiasAngle = baseAngle;
+        } else {
+          // Arrived beside the guided landmark: let the boat settle peacefully.
+          dirX = 0;
+          dirZ = 0;
+          mag = 0;
+          this.targetDetourTimer = 0;
+        }
+      } else {
+        const wander = this.driftBiasAngle + Math.sin(nowSec * 0.16) * 0.36;
+        dirX = Math.cos(wander);
+        dirZ = Math.sin(wander);
+        mag = 0.68;
+      }
 
-      // Gentle stuck-recovery safeguard if auto-drift stalls near an island
+      // Gentle stuck-recovery safeguard if auto-drift stalls near an island or stone lantern
       const spd = Math.hypot(this.vx, this.vz);
-      if (spd < 10) {
+      if (mag > 0.08 && spd < 10) {
         this.stuckTimer += dt;
         if (this.stuckTimer > 1.2) {
-          this.driftBiasAngle += 1.05;
+          if (target) {
+            this.targetDetourSign = -this.targetDetourSign;
+            this.targetDetourTimer = 2.0;
+          } else {
+            this.driftBiasAngle += 1.05;
+          }
           this.stuckTimer = 0;
         }
       } else {

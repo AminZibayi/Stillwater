@@ -1,10 +1,10 @@
+import { type Application, Container, Sprite, Texture } from 'pixi.js';
 import { HORIZON_CREST } from '@/render/shaders/horizonCurve';
 import type { SkyCanopyFilter } from '@/render/shaders/skyShader';
 import type { WaterSurfaceFilter } from '@/render/shaders/waterShader';
 import type { PondVfx } from '@/render/vfx/pondVfx';
 import type { PondAtmosphere } from '@/render/world/atmosphere';
 import type { WorldView } from '@/render/world/worldView';
-import { type Application, Container, Sprite, Texture } from 'pixi.js';
 
 interface SceneSetup {
   worldRoot: Container;

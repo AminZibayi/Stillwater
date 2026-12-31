@@ -1,13 +1,7 @@
 import { FixedStepLoop, MAX_FRAME_DT_SEC } from './simLoop';
 
 type FrameSystemName =
-  | 'input'
-  | 'simulation'
-  | 'originShift'
-  | 'render'
-  | 'audio'
-  | 'hud'
-  | 'persistence';
+  'input' | 'simulation' | 'originShift' | 'render' | 'audio' | 'hud' | 'persistence';
 
 export interface FramePipelineSystems {
   input: (dtSec: number) => void;

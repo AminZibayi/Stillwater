@@ -1,17 +1,19 @@
+import RAPIER from '@dimforge/rapier2d-compat';
+import { Application } from 'pixi.js';
 import { type ChimeTimbre as AudioChimeTimbre, PondAudioEngine } from '@/audio';
 import { getBiomeAtWorld, getChunkLanternWorldPos } from '@/content/biomes';
 import {
-  JOURNAL_NOTES,
   evaluateCosmeticUnlocks,
   evaluateQuietLaunchUnlock,
+  JOURNAL_NOTES,
 } from '@/content/cosmetics';
 import {
-  THEMES,
-  type TimeOfDay,
-  type WeatherMode,
   cloneThemeSpec,
   getThemeSpec,
   rgbToHex,
+  THEMES,
+  type TimeOfDay,
+  type WeatherMode,
 } from '@/content/palettes';
 import { type DiurnalPace, ScenarioDirector } from '@/content/scenarios';
 import {
@@ -32,22 +34,21 @@ import { PondVfx } from '@/render/vfx/pondVfx';
 import { PondAtmosphere } from '@/render/world/atmosphere';
 import { WorldView } from '@/render/world/worldView';
 import {
-  MissionController,
   evaluateChimeUnlocks,
   getDriftBottleSpawnPlan,
   isFinaleBottleAvailable,
+  MissionController,
 } from '@/sim/missions/missionController';
 import { BoatSimulation } from '@/sim/physics/rowingSim';
 import { RapierStaticColliders } from '@/sim/physics/staticColliders';
 import { HudController, type PondJournalStats } from '@/ui/hudController';
-import { type SplashController, mountSplashScreen } from '@/ui/splash/splashScreen';
-import RAPIER from '@dimforge/rapier2d-compat';
-import { Application } from 'pixi.js';
+import { mountSplashScreen, type SplashController } from '@/ui/splash/splashScreen';
 import { AudioSystem } from './systems/audioSystem';
 import { BoatPoseInterpolator } from './systems/boatPose';
 import { CameraSystem } from './systems/cameraSystem';
 import { FramePipeline } from './systems/framePipeline';
 import { InputSystem } from './systems/inputSystem';
+import { unlockJournalTab } from './systems/journalUnlocks';
 import { MissionSystem } from './systems/missionSystem';
 import { OriginShiftSystem } from './systems/originShiftSystem';
 import { PersistenceCoordinator } from './systems/persistenceCoordinator';
@@ -187,6 +188,12 @@ export async function createGameRuntime(): Promise<void> {
           audio.playSketchbookRustle(boat.x, boat.z);
           hud.showPhenomenonNote(getJournalNoteCopy(entry.id).title);
         }
+        // The first recorded sighting earns the Field Notes tab with its fold-in ceremony.
+        if (unlockJournalTab(save, 'notes')) {
+          hud.markJournalTabUnlocked('notes');
+          hud.syncSaveView(save);
+          hud.openJournalReveal('notes', save);
+        }
         mission.checkUnlocks();
         persistNow();
       }
@@ -200,7 +207,16 @@ export async function createGameRuntime(): Promise<void> {
       } else if (encounter === 'resting_dragonfly') {
         world.triggerStillnessDragonfly(boat.x, boat.z, boat.facingVisual);
       } else if (encounter === 'drifting_wish') {
-        world.spawnWishLantern(boat.x + 70, boat.z - 28);
+        if (save.tools.wishLanterns) {
+          boat.startLanternRelease('stillness');
+        } else {
+          // Spawn a drifting wish lantern beside the boat so the player clicks to collect & unlock it
+          const lx = boat.x + boat.facingVisual * 46;
+          const lz = boat.z + 24;
+          world.spawnWishLantern(lx, lz);
+          vfx.spawnRipple(lx, lz, 48, 1.6, 1.35, 0.78, rgbToHex(palette.lanternGlow));
+          audio.playChime(lx, lz, 5);
+        }
       }
       const res = missionController.onStillnessEncounter(save);
       mission.handleMissionResult(res, boat.x, boat.z);
@@ -268,12 +284,24 @@ export async function createGameRuntime(): Promise<void> {
 
   const hud = new HudController({
     onToggleAutoDrift: () => {
+      if (!save.tools.autoDrift) return false;
       boat.autoDrift = !boat.autoDrift;
-      if (boat.autoDrift) inputSlice.setClickTarget(null);
+      if (boat.autoDrift) {
+        inputSlice.setClickTarget(null);
+        hud.markToolTried('autoDrift');
+      }
       return boat.autoDrift;
     },
     onToggleAudio: () => audio.toggle(),
-    onChangeTime: (t) => mission.applyTimeOfDay(t, true),
+    onChangeTime: (t, origin) => {
+      // Only an Outpost Pier Stone Sundial dial turn releases the onboarding arc; the HUD
+      // Ink Clock popover and the natural day cycle never carry `fromWorldInstrument`. Trust
+      // that flag directly: `fromWorldInstrument` is only set when the dial was opened from a
+      // Sundial, and the boat can drift out of the sundial radius while the player is choosing
+      // an Hour — re-checking live proximity here would silently block the release.
+      const fromSundial = Boolean(origin?.fromWorldInstrument);
+      mission.applyTimeOfDay(t, true, { fromSundial });
+    },
     onToggleDayCycle: (enabled) => {
       servicesSlice.setDayCycleEnabled(enabled);
     },
@@ -292,6 +320,7 @@ export async function createGameRuntime(): Promise<void> {
     onSelectActiveBottle: (bottleId) => {
       if (missionController.setActiveBottle(save, bottleId)) {
         hud.syncSaveView(save);
+        hud.triggerCompassClueStarBirthIfDue();
         persistNow();
       }
     },
@@ -339,6 +368,8 @@ export async function createGameRuntime(): Promise<void> {
     },
     onOpenBottleLetter: () => audio.playPaperUnfold(boat.x, boat.z),
     onCloseBottleLetter: () => audio.playPaperFold(boat.x, boat.z),
+    onPaperMotionCue: (mode, direction) =>
+      audio.playPaperMotionCue(mode, direction, boat.x, boat.z),
     onJournalReceipt: () => audio.playJournalTuck(boat.x, boat.z),
     onInteractWorldInstrument: () => {
       const nearby = simSlice.nearbyWorldInstrument;
@@ -348,6 +379,9 @@ export async function createGameRuntime(): Promise<void> {
       } else {
         hud.openLocalWeatherPopover();
       }
+    },
+    onCompassClueStarBirth: (from, to, onArrived) => {
+      vfx.spawnJournalMoteRibbon(from.x, from.y, to.x, to.y, onArrived);
     },
   });
   const uiSlice = createUiSlice({ hud, journal, splashActive: true });
@@ -426,6 +460,17 @@ export async function createGameRuntime(): Promise<void> {
   hud.setWeatherButton(servicesSlice.weather);
   hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
   hud.syncSaveView(save);
+  const initialTutorialRowed =
+    save.stats.totalDistanceM >= 15 ||
+    save.tools.autoDrift ||
+    save.tools.waterBell ||
+    save.litSanctuaries.length > 0 ||
+    save.onboardingReleased ||
+    save.discoveredBiomes.length > 1;
+  hud.setTutorialRowed(initialTutorialRowed);
+  if (initialTutorialRowed) {
+    hud.dismissFirstHint();
+  }
   // Hold auto-drift & ambience until the player enters through the splash curtain
   boat.autoDrift = false;
   hud.setAutoDriftActive(false);
@@ -456,13 +501,19 @@ export async function createGameRuntime(): Promise<void> {
       setTime: (t: TimeOfDay) => mission.applyTimeOfDay(t, true),
       setWeather: (w: WeatherMode) => mission.applyWeather(w, true),
       unlockAllTools: () => {
+        save.tools.autoDrift = true;
         save.tools.waterBell = true;
         save.tools.wishLanterns = true;
         save.tools.journalCompass = true;
+        save.tools.compass = true;
         save.tools.fixedSundials = true;
         save.tools.fixedWeatherVanes = true;
         save.tools.portableClock = true;
         save.tools.portableWeatherGlass = true;
+        save.unlockedJournalTabs.notes = true;
+        save.unlockedJournalTabs.postcards = true;
+        save.unlockedJournalTabs.arts = true;
+        save.unlockedJournalTabs.chart = true;
         save.carriedWishLanterns = 3;
         hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
         hud.syncSaveView(save);
@@ -527,8 +578,9 @@ export async function createGameRuntime(): Promise<void> {
     if (!uiSlice.splashActive) return;
     uiSlice.setSplashActive(false);
     document.documentElement.dataset.stillwaterState = 'playing';
-    boat.autoDrift = true;
-    hud.setAutoDriftActive(true);
+    const shouldAutoDrift = save.tools.autoDrift;
+    boat.autoDrift = shouldAutoDrift;
+    hud.setAutoDriftActive(shouldAutoDrift);
     audioSystem.ensureUnlocked();
   };
   splashEnterHandler = enterFromSplash;
