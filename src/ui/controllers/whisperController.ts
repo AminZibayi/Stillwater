@@ -80,7 +80,7 @@ export class WhisperController implements UiController {
     };
 
     if (delayMs > 0) {
-      window.setTimeout(enqueue, delayMs);
+      this.scheduleTransient(enqueue, delayMs);
     } else {
       enqueue();
     }

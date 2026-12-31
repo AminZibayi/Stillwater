@@ -519,4 +519,16 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
     expect(calloutFor(compassBtn)).toBeNull();
     hud.dispose();
   });
+
+  it('cancels delayed whispers when the HUD is disposed before delayMs elapses', () => {
+    const { hud } = bootHud();
+    const whisper = document.getElementById('gentleWhisper') as HTMLElement;
+    hud.showToolUnlockWhisper('Water Bell awakened', 1500);
+    expect(whisper.classList.contains('visible')).toBe(false);
+
+    hud.dispose();
+    vi.advanceTimersByTime(2000);
+    expect(whisper.classList.contains('visible')).toBe(false);
+    expect(whisper.textContent).toBe('');
+  });
 });
