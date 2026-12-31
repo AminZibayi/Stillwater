@@ -218,7 +218,7 @@ describe('HudController onboarding tool arrivals and Compass Clue Star birth', (
     const autoDriftBtn = document.getElementById('autoDriftBtn') as HTMLButtonElement;
     expect(autoDriftBtn.classList.contains('hidden')).toBe(true);
 
-    (save.tools as { autoDrift?: boolean }).autoDrift = true;
+    save.tools.autoDrift = true;
     hud.syncUnlockedTools(save.tools, save.carriedWishLanterns);
     expect(autoDriftBtn.classList.contains('hidden')).toBe(false);
     expect(autoDriftBtn.classList.contains('tool-untried')).toBe(true);

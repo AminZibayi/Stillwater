@@ -9,12 +9,6 @@ const TOOL_CALLOUT_TTL_MS = 12000;
 const TOOL_CALLOUT_FADE_MS = 600;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-type CalloutToolKey = keyof UnlockedTools | 'autoDrift';
-
-interface ResolvedToolCallout extends Omit<ToolCalloutSpec, 'toolKey'> {
-  toolKey: CalloutToolKey;
-}
-
 interface GlyphShape {
   tag: 'path' | 'circle';
   attrs: Readonly<Record<string, string>>;
@@ -186,11 +180,11 @@ export class SettingsHelpController implements UiController {
   private coarsePointerQuery: MediaQueryList | null = null;
   private readonly disposers: Array<() => void> = [];
   private readonly onPointerChange: () => void;
-  private readonly toolCallouts = new Map<CalloutToolKey, HTMLElement>();
-  private readonly calloutTimers = new Map<CalloutToolKey, number>();
-  private readonly calloutFadeTimers = new Map<CalloutToolKey, number>();
-  private readonly entranceTimers = new Map<CalloutToolKey, number>();
-  private readonly deferredToolCallouts = new Set<CalloutToolKey>();
+  private readonly toolCallouts = new Map<keyof UnlockedTools, HTMLElement>();
+  private readonly calloutTimers = new Map<keyof UnlockedTools, number>();
+  private readonly calloutFadeTimers = new Map<keyof UnlockedTools, number>();
+  private readonly entranceTimers = new Map<keyof UnlockedTools, number>();
+  private readonly deferredToolCallouts = new Set<keyof UnlockedTools>();
 
   constructor(
     private readonly runtime: HudRuntime,
@@ -279,30 +273,25 @@ export class SettingsHelpController implements UiController {
   public syncUnlockedTools(tools: UnlockedTools, carriedLanterns: number): void {
     const dom = this.runtime.dom;
     const state = this.runtime.state;
-    const previousTools = state.currentTools as unknown as Record<string, boolean>;
-    const nextTools = tools as unknown as Record<string, boolean>;
+    const previousTools = state.currentTools;
     // Boot syncs before `latestSave` exists so pre-unlocked saves never replay arrival cues.
     const canAnnounce = state.latestSave !== null;
-    const newlyUnlocked: CalloutToolKey[] = [];
-    const trackedKeys = new Set<CalloutToolKey>([
-      ...(Object.keys(tools) as Array<keyof UnlockedTools>),
-      'autoDrift',
-    ]);
+    const newlyUnlocked: Array<keyof UnlockedTools> = [];
+    const trackedKeys = Object.keys(tools) as Array<keyof UnlockedTools>;
     state.currentTools = { ...tools };
     for (const key of trackedKeys) {
-      const unlocked = Boolean(nextTools[key]);
+      const unlocked = Boolean(tools[key]);
       const wasUnlocked = Boolean(previousTools[key]);
       if (unlocked && !wasUnlocked && canAnnounce) {
         newlyUnlocked.push(key);
-        state.untriedTools.add(key as keyof UnlockedTools);
+        state.untriedTools.add(key);
       }
       if (!unlocked) {
-        state.untriedTools.delete(key as keyof UnlockedTools);
+        state.untriedTools.delete(key);
         this.clearToolCue(key);
       }
     }
-    const autoDriftUnlocked = Boolean(nextTools.autoDrift);
-    dom.autoDriftBtn.classList.toggle('hidden', !autoDriftUnlocked);
+    dom.autoDriftBtn.classList.toggle('hidden', !tools.autoDrift);
     const count = Math.max(0, Math.min(3, Math.round(carriedLanterns)));
     dom.btnChime.classList.toggle('hidden', !tools.waterBell);
     dom.chimeSettingGroup?.classList.toggle('hidden', !tools.waterBell);
@@ -324,8 +313,8 @@ export class SettingsHelpController implements UiController {
   }
 
   /** Clears the untried halo and persistent callout immediately on a tool's first real use. */
-  public markToolTried(toolKey: CalloutToolKey): void {
-    this.runtime.state.untriedTools.delete(toolKey as keyof UnlockedTools);
+  public markToolTried(toolKey: keyof UnlockedTools): void {
+    this.runtime.state.untriedTools.delete(toolKey);
     this.deferredToolCallouts.delete(toolKey);
     const spec = this.resolveToolCallout(toolKey);
     if (spec) {
@@ -342,19 +331,16 @@ export class SettingsHelpController implements UiController {
     if (this.deferredToolCallouts.size === 0 || this.isCalloutBlocked?.()) return;
     const queued = Array.from(this.deferredToolCallouts);
     this.deferredToolCallouts.clear();
-    const currentTools = this.runtime.state.currentTools as unknown as Record<string, boolean>;
+    const currentTools = this.runtime.state.currentTools;
     for (const toolKey of queued) {
-      if (
-        !currentTools[toolKey] ||
-        !this.runtime.state.untriedTools.has(toolKey as keyof UnlockedTools)
-      ) {
+      if (!currentTools[toolKey] || !this.runtime.state.untriedTools.has(toolKey)) {
         continue;
       }
       this.presentToolArrival(toolKey);
     }
   }
 
-  private resolveToolCallout(toolKey: CalloutToolKey): ResolvedToolCallout | null {
+  private resolveToolCallout(toolKey: keyof UnlockedTools): ToolCalloutSpec | null {
     const dom = this.runtime.dom;
     switch (toolKey) {
       case 'autoDrift':
@@ -380,7 +366,7 @@ export class SettingsHelpController implements UiController {
     }
   }
 
-  private announceToolUnlock(toolKey: CalloutToolKey): void {
+  private announceToolUnlock(toolKey: keyof UnlockedTools): void {
     const spec = this.resolveToolCallout(toolKey);
     if (!spec) return;
     spec.buttonEl.classList.add('tool-untried');
@@ -391,7 +377,7 @@ export class SettingsHelpController implements UiController {
     this.presentToolArrival(toolKey);
   }
 
-  private presentToolArrival(toolKey: CalloutToolKey): void {
+  private presentToolArrival(toolKey: keyof UnlockedTools): void {
     const spec = this.resolveToolCallout(toolKey);
     if (!spec) return;
     spec.buttonEl.classList.add('tool-just-unlocked');
@@ -407,7 +393,7 @@ export class SettingsHelpController implements UiController {
     this.spawnToolCallout(spec);
   }
 
-  private spawnToolCallout(spec: ResolvedToolCallout): void {
+  private spawnToolCallout(spec: ToolCalloutSpec): void {
     this.removeToolCallout(spec.toolKey);
     const callout = document.createElement('span');
     callout.className = 'tool-callout';
@@ -446,7 +432,7 @@ export class SettingsHelpController implements UiController {
     this.calloutTimers.set(spec.toolKey, fadeTimer);
   }
 
-  private removeToolCallout(toolKey: CalloutToolKey): void {
+  private removeToolCallout(toolKey: keyof UnlockedTools): void {
     const timer = this.calloutTimers.get(toolKey);
     if (timer !== undefined) {
       window.clearTimeout(timer);
@@ -464,7 +450,7 @@ export class SettingsHelpController implements UiController {
     }
   }
 
-  private clearToolCue(toolKey: CalloutToolKey): void {
+  private clearToolCue(toolKey: keyof UnlockedTools): void {
     this.deferredToolCallouts.delete(toolKey);
     const entrance = this.entranceTimers.get(toolKey);
     if (entrance !== undefined) {

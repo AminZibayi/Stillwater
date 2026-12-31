@@ -96,9 +96,8 @@ export function resolveAmbientQuest(input: AmbientQuestInput): AmbientQuestState
   const { save, currentBiomeId, worldInstrumentNearby = false } = input;
 
   if (!save.onboardingReleased) {
-    const autoDriftUnlocked = Boolean((save.tools as { autoDrift?: boolean }).autoDrift);
     if (!save.tools.waterBell) {
-      if (save.litSanctuaries.length === 0 && !autoDriftUnlocked && !input.rowedEnough) {
+      if (save.litSanctuaries.length === 0 && !save.tools.autoDrift && !input.rowedEnough) {
         return {
           id: 'onboard_row',
           kind: 'onboarding',

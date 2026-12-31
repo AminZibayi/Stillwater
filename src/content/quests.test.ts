@@ -28,7 +28,7 @@ describe('ambient quests resolver', () => {
 
     // Legacy save with autoDrift already unlocked skips Stage 0
     const legacySave = createDefaultSave();
-    (legacySave.tools as { autoDrift?: boolean }).autoDrift = true;
+    legacySave.tools.autoDrift = true;
     expect(resolveAmbientQuest({ save: legacySave })).toEqual({
       id: 'onboard_first_shrine',
       kind: 'onboarding',

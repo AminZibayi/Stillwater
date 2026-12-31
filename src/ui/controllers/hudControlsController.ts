@@ -79,7 +79,7 @@ export class HudControlsController implements UiController {
     this.listen(dom.autoDriftBtn, 'click', () => {
       const active = cb.onToggleAutoDrift();
       this.hooks.setAutoDriftActive(active);
-      this.hooks.markToolTried('autoDrift' as keyof UnlockedTools);
+      this.hooks.markToolTried('autoDrift');
     });
     this.listen(dom.compassBtn, 'click', () => {
       const open = dom.compassWrap.classList.toggle('show-details');

@@ -122,7 +122,7 @@ export class WhisperController implements UiController {
       !save.onboardingReleased &&
       !save.tools.waterBell &&
       save.litSanctuaries.length === 0 &&
-      !(save.tools as { autoDrift?: boolean }).autoDrift
+      !save.tools.autoDrift
     ) {
       return;
     }
