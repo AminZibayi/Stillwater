@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { OverlayManager } from '@/ui/overlayManager';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OverlayManager } from '@/ui/overlayManager';
 import type { PaperTuckRequest } from './bottleLetterController';
 import { JournalRevealController } from './journalRevealController';
 

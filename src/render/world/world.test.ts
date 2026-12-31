@@ -13,7 +13,14 @@ vi.mock('pixi-filters/glow', () => ({
   },
 }));
 
+import { Graphics } from 'pixi.js';
 import {
+  getBiomeAt,
+  getBiomeShrineAct,
+  getChunkSignaturePropWorldPos,
+  hasFixedWeatherVane,
+  hasOutpostPier,
+  hasPierSundial,
   WORLD_CHUNKS_X,
   WORLD_CHUNKS_Z,
   WORLD_MAX_CHUNK_X,
@@ -22,27 +29,20 @@ import {
   WORLD_MIN_CHUNK_Z,
   WORLD_SIZE_X,
   WORLD_SIZE_Z,
-  getBiomeAt,
-  getBiomeShrineAct,
-  getChunkSignaturePropWorldPos,
-  hasFixedWeatherVane,
-  hasOutpostPier,
-  hasPierSundial,
 } from '@/content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH, THEMES } from '@/content/palettes';
 import { NullStaticColliders } from '@/sim/physics/staticColliders';
 import {
   BOATHOUSE_LAYOUT,
-  FINALE_PLINTH_OFFSETS,
-  RUINED_BOARDWALK_OFFSETS,
-  SIGNATURE_PROP_PHYSICS,
   computeChunkCoverage,
   computeChunkStreamWindow,
+  FINALE_PLINTH_OFFSETS,
+  RUINED_BOARDWALK_OFFSETS,
   resolveChunkTopology,
+  SIGNATURE_PROP_PHYSICS,
 } from '@/sim/world/chunkTopology';
 import { evaluateShrineIslandRelation } from '@/sim/world/spatialRules';
 import type { SimEvent } from '@/sim/world/worldEvents';
-import { Graphics } from 'pixi.js';
 import type { WorldFrameInput } from './frameInput';
 import { computeBottleHeave, drawPerchedHeron, resolveBottleVisualVariant } from './proceduralArt';
 import { WorldView } from './worldView';

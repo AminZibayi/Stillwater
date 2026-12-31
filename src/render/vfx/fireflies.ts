@@ -1,7 +1,7 @@
-import { WORLD_SIZE_X, WORLD_SIZE_Z, toroidalDeltaX, toroidalDeltaZ } from '@/content/biomes';
+import { type Container, type Graphics, Sprite, type Texture } from 'pixi.js';
+import { toroidalDeltaX, toroidalDeltaZ, WORLD_SIZE_X, WORLD_SIZE_Z } from '@/content/biomes';
 import { ISO_SQUASH, type TimeOfDay, type WeatherMode, worldToIso } from '@/content/palettes';
 import { clamp, lerp } from '@/core/math';
-import { type Container, type Graphics, Sprite, type Texture } from 'pixi.js';
 import { lerpHexColor } from './color';
 
 export interface FireflyAnchor {

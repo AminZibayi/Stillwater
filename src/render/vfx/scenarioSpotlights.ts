@@ -1,7 +1,7 @@
+import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { ISO_SQUASH, worldToIsoInto } from '@/content/palettes';
 import type { ActiveSpotlight, ScenarioId, SpotlightPhase } from '@/content/scenarios';
 import { clamp, lerp } from '@/core/math';
-import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 
 export interface SpotlightRenderInput {
   spotlight: ActiveSpotlight | null;

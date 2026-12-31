@@ -1,6 +1,6 @@
 import { isoToWorld, worldToIso } from '@/content/palettes';
 import { lerp } from '@/core/math';
-import { DEFAULT_CAMERA_ZOOM, clampCameraZoom } from '@/platform/input';
+import { clampCameraZoom, DEFAULT_CAMERA_ZOOM } from '@/platform/input';
 import type { BoatSimulation } from '@/sim/physics/rowingSim';
 import type { RenderSlice, UiSlice } from './slices';
 

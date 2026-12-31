@@ -1,10 +1,10 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getWaterAwakeningThreshold } from '@/content/biomes';
 import { getBottleCopy, m } from '@/platform/i18n';
 import { createDefaultSave } from '@/platform/persistence';
 import { HudController } from '@/ui/hudController';
 import type { HudCallbacks } from '@/ui/hudTypes';
-// @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import indexHtml from '../../../index.html?raw';
 
 function makeCallbacks(): HudCallbacks {

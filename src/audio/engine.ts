@@ -1,6 +1,6 @@
+import * as Tone from 'tone';
 import type { BiomeId, ShrineActType } from '@/content/biomes';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
-import * as Tone from 'tone';
 import {
   applyChimeTimbre,
   playBuoyToll,

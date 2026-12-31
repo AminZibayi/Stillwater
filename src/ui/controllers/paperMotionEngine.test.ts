@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  PaperMotionEngine,
   buildCrumpleGeometry,
   buildOrigamiGeometry,
   getPaperMotionDurationMs,
+  PaperMotionEngine,
 } from './paperMotionEngine';
 import type { PaperMotionPlayOptions } from './paperMotionTypes';
 

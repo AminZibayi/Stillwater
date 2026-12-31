@@ -1,8 +1,8 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultSave } from '@/platform/persistence';
 import { HudController } from '@/ui/hudController';
 import type { HudCallbacks } from '@/ui/hudTypes';
-// @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import indexHtml from '../../../index.html?raw';
 import { TelemetryController } from './telemetryController';
 

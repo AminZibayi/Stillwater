@@ -20,8 +20,8 @@ import { SeededRng } from '@/core/prng';
 import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import {
   type ChunkStreamView,
-  FINALE_PLINTH_OFFSETS,
   computeChunkCoverage,
+  FINALE_PLINTH_OFFSETS,
   resolveChunkTopology,
 } from './chunkTopology';
 import type {

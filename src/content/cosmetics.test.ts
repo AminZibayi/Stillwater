@@ -1,18 +1,18 @@
-import { createDefaultSave } from '@/platform/persistence';
 import { describe, expect, it } from 'vitest';
+import { createDefaultSave } from '@/platform/persistence';
 import {
   ARC_BOTTLE_IDS,
   BOAT_SKINS,
   COSTUMES,
-  DRIFT_BOTTLE_CATALOG,
-  JOURNAL_NOTES,
-  POND_ARTS_CATALOG,
-  QUIET_LAUNCH_MILESTONES,
   canUnlockQuietLaunch,
+  DRIFT_BOTTLE_CATALOG,
   evaluateCosmeticUnlocks,
   evaluateQuietLaunchUnlock,
   getBoatSkin,
   getCostume,
+  JOURNAL_NOTES,
+  POND_ARTS_CATALOG,
+  QUIET_LAUNCH_MILESTONES,
 } from './cosmetics';
 
 describe('Cosmetics, Journal Notes & Drift-Bottle Catalog', () => {

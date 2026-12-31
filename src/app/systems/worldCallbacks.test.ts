@@ -1,5 +1,5 @@
-import { createDefaultSave } from '@/platform/persistence';
 import { describe, expect, it, vi } from 'vitest';
+import { createDefaultSave } from '@/platform/persistence';
 import type { MissionSystem } from './missionSystem';
 import type { PersistenceSlice, RenderSlice, ServicesSlice, SimSlice, UiSlice } from './slices';
 import { handleSimEvent } from './worldCallbacks';

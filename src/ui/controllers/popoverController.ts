@@ -1,8 +1,8 @@
+import gsap from 'gsap';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import type { DiurnalPace } from '@/content/scenarios';
 import { m } from '@/platform/i18n';
 import type { OverlayManager } from '@/ui/overlayManager';
-import gsap from 'gsap';
 import { prefersReducedMotion } from './hudDom';
 import type { UiController } from './types';
 

@@ -1,18 +1,18 @@
 import { rgbToHex } from '@/content/palettes';
 import {
   BOTTLE_HIT_RADIUS,
-  DEFAULT_CAMERA_ZOOM,
-  KEYBOARD_ZOOM_STEP,
-  WheelGestureArbiter,
   clampCameraZoom,
   computeWheelZoom,
+  DEFAULT_CAMERA_ZOOM,
   getPointerHitScale,
   isButtonActivationTarget,
   isDevPanelTarget,
   isTextInputOrSliderTarget,
+  KEYBOARD_ZOOM_STEP,
   resolveOverlayShortcutAction,
   resolveOverlayWheelAction,
   stepCameraZoom,
+  WheelGestureArbiter,
 } from '@/platform/input';
 import { computeSteerVector, projectTargetOutOfIslands } from '@/sim/physics/rowingSim';
 import type { AudioSystem } from './audioSystem';

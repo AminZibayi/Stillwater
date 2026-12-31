@@ -1,14 +1,14 @@
-import { TIME_ORDER, blendTheme, getThemeSpec, isoToWorld, worldToIso } from '@/content/palettes';
-import { easeInOutCubic } from '@/core/math';
 import alea from 'alea';
 import { describe, expect, it } from 'vitest';
+import { blendTheme, getThemeSpec, isoToWorld, TIME_ORDER, worldToIso } from '@/content/palettes';
+import { easeInOutCubic } from '@/core/math';
 import {
+  applyIslandAvoidance,
   BOTTLE_APPROACH_SIDE_OFFSET,
   BoatSimulation,
-  type IslandObstacle,
-  applyIslandAvoidance,
   computeBottleApproachTarget,
   computeSteerVector,
+  type IslandObstacle,
   projBoat3D,
   projectTargetOutOfIslands,
   solveTwoBoneIK,

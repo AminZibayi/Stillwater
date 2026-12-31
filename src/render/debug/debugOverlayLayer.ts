@@ -1,7 +1,7 @@
+import { Container, Graphics, Text } from 'pixi.js';
 import { DEFAULT_DEV_OVERLAY_FLAGS, type DevOverlayFlags } from '@/core/devTypes';
 import { CHUNK_SIZE, worldToIsoInto } from '@/core/iso';
 import { BOTTLE_HIT_RADIUS } from '@/platform/input';
-import { Container, Graphics, Text } from 'pixi.js';
 
 export interface DebugColliderCircle {
   x: number;

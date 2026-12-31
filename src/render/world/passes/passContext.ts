@@ -1,3 +1,4 @@
+import type { Graphics } from 'pixi.js';
 import type { PondPalette, RGB, TimeOfDay, WeatherMode } from '@/content/palettes';
 import { rgbToHex } from '@/content/palettes';
 import { ISO_SQUASH, worldToIso } from '@/core/iso';
@@ -8,7 +9,6 @@ import type { PondChunk, WakeSample, WorldCallbacks } from '@/render/world/world
 import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import type { SimPadLeapState } from '@/sim/world/simChunkGameplay';
 import type { WorldSim } from '@/sim/world/worldSim';
-import type { Graphics } from 'pixi.js';
 
 /** Cool desaturated tint blended into flora of dormant (un-awakened) Waters. */
 const DORMANT_MIST_RGB: RGB = [104, 122, 134];

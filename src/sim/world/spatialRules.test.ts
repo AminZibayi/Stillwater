@@ -1,24 +1,24 @@
+import { describe, expect, it } from 'vitest';
 import {
+  getBiomeAt,
+  getChunkLanternWorldPos,
   WORLD_MAX_CHUNK_X,
   WORLD_MAX_CHUNK_Z,
   WORLD_MIN_CHUNK_X,
   WORLD_MIN_CHUNK_Z,
-  getBiomeAt,
-  getChunkLanternWorldPos,
 } from '@/content/biomes';
-import { describe, expect, it } from 'vitest';
 import {
-  ENTITY_RENDER_TIER,
-  SPATIAL_INTERACTION_MATRIX,
-  type SpatialEntityClass,
-  type SpatialFootprint,
   computeIslandExtents,
   computeNeighborLandmarkFootprints,
+  ENTITY_RENDER_TIER,
   evaluateShrineIslandRelation,
   isBreachArcClear,
   isPointClearOfFootprints,
   nudgePointToOpenWater,
   pushPointOutsideSolids,
+  SPATIAL_INTERACTION_MATRIX,
+  type SpatialEntityClass,
+  type SpatialFootprint,
   shouldMountShrineOnIsland,
   steerVelocityAroundSolids,
 } from './spatialRules';

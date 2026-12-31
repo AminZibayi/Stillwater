@@ -34,10 +34,7 @@ export type ScenarioKind = 'phenomenon' | 'biome_moment';
 export type SpotlightPhase = 'IDLE' | 'PRIMING' | 'ACTIVE' | 'RESOLVING' | 'COOLDOWN';
 
 export type StillnessEncounterType =
-  | 'resting_dragonfly'
-  | 'golden_koi'
-  | 'gunwale_frog'
-  | 'drifting_wish';
+  'resting_dragonfly' | 'golden_koi' | 'gunwale_frog' | 'drifting_wish';
 
 interface GlobalPhenomenonDef {
   id: GlobalPhenomenonId;

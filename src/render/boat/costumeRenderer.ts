@@ -1,8 +1,8 @@
+import type { Graphics } from 'pixi.js';
 import type { RowerCostume } from '@/content/cosmetics';
 import { clamp, easeInOutCubic, lerp } from '@/core/math';
 import { mixColor } from '@/render/world/proceduralArt';
 import type { BoatSimulation, Vec2 } from '@/sim/physics/rowingSim';
-import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, CREAM, CREAM_FAR, INK } from './boatScene';
 
 /**

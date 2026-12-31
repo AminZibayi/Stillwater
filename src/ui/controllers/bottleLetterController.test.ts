@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
 import { OverlayManager } from '@/ui/overlayManager';
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BottleLetterController, type PaperTuckRequest } from './bottleLetterController';
 
 const TEST_BOTTLE_ID = DRIFT_BOTTLE_CATALOG[0].id;

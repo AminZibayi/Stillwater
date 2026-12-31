@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { createDefaultSave } from '@/platform/persistence';
-import type { StillwaterSaveV1, UnlockedJournalTabs } from '@/platform/persistence';
-import { type HudCallbacks, createHudState } from '@/ui/hudTypes';
-import { OverlayManager } from '@/ui/overlayManager';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { StillwaterSaveV1, UnlockedJournalTabs } from '@/platform/persistence';
+import { createDefaultSave } from '@/platform/persistence';
+import { createHudState, type HudCallbacks } from '@/ui/hudTypes';
+import { OverlayManager } from '@/ui/overlayManager';
 import { DrawerController } from './drawerController';
 import type { HudDom } from './hudDom';
 import type { HudRuntime } from './hudRuntime';

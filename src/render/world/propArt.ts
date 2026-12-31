@@ -1,7 +1,7 @@
+import type { Graphics } from 'pixi.js';
 import { type PondPalette, rgbToHex } from '@/content/palettes';
 import { ISO_SQUASH } from '@/core/iso';
 import { clamp } from '@/core/math';
-import type { Graphics } from 'pixi.js';
 import { mixColor } from './proceduralArt';
 
 const INK = 0x10161b;

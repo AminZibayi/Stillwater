@@ -1,4 +1,4 @@
-import { type PondPalette, type TimeOfDay, rgbToHex } from '@/content/palettes';
+import { type PondPalette, rgbToHex, type TimeOfDay } from '@/content/palettes';
 import { isoToWorld, worldToIso } from '@/core/iso';
 import { clamp } from '@/core/math';
 import { BOATHOUSE_LAYOUT } from '@/sim/world/chunkTopology';

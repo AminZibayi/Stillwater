@@ -1,17 +1,17 @@
-import { type StillwaterSaveV1, createDefaultSave } from '@/platform/persistence';
 import { describe, expect, it } from 'vitest';
+import { createDefaultSave, type StillwaterSaveV1 } from '@/platform/persistence';
 import {
-  WORLD_MAX_CHUNK_X,
-  WORLD_MAX_CHUNK_Z,
-  WORLD_MIN_CHUNK_X,
-  WORLD_MIN_CHUNK_Z,
   getBiomeAt,
   getChunkLanternWorldPos,
   getChunkPierWorldPos,
   hasOutpostPier,
+  WORLD_MAX_CHUNK_X,
+  WORLD_MAX_CHUNK_Z,
+  WORLD_MIN_CHUNK_X,
+  WORLD_MIN_CHUNK_Z,
 } from './biomes';
 import { CHUNK_SIZE } from './palettes';
-import { CHART_H, CHART_W, buildSanctuaryChartData } from './sanctuaryChart';
+import { buildSanctuaryChartData, CHART_H, CHART_W } from './sanctuaryChart';
 
 function makeSave(overrides: Partial<StillwaterSaveV1>): StillwaterSaveV1 {
   return {

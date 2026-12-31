@@ -1,3 +1,6 @@
+import alea from 'alea';
+import { Container, Graphics, Texture } from 'pixi.js';
+import { createNoise2D } from 'simplex-noise';
 import type { BiomeDefinition, BiomeId } from '@/content/biomes';
 import { CHUNK_SIZE, type PondPalette, type WeatherMode } from '@/content/palettes';
 import { GraphicsContextRegistry } from '@/render/graphicsContextRegistry';
@@ -5,9 +8,9 @@ import { createRadialGlowTexture } from '@/render/textures';
 import { wakeSampleStride } from '@/render/vfx/wake';
 import {
   type DriftBottlePlacement,
+  getDriftBottleSpawnPlan,
   type NearbySanctuaryInfo,
   type NearbySignaturePropInfo,
-  getDriftBottleSpawnPlan,
 } from '@/sim/missions/missionController';
 import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import { NullStaticColliders, type StaticColliderRegistry } from '@/sim/physics/staticColliders';
@@ -18,9 +21,6 @@ import type {
   SimPadLeapState,
 } from '@/sim/world/simChunkGameplay';
 import { WorldSim } from '@/sim/world/worldSim';
-import alea from 'alea';
-import { Container, Graphics, Texture } from 'pixi.js';
-import { createNoise2D } from 'simplex-noise';
 import { unloadChunkView } from './chunkDisposal';
 import { ChunkView } from './chunkView';
 import * as driftBottles from './driftBottleView';
@@ -41,18 +41,18 @@ import { renderDriftingLeaves } from './passes/leafPass';
 import { renderLilyPadsAndFrogs } from './passes/lilyPadAndFrogPass';
 import { renderDormantMistVeil } from './passes/mistPass';
 import {
-  type WorldPassContext,
   buildWorldPassContext,
   computeChunkFloraState,
+  type WorldPassContext,
 } from './passes/passContext';
 import { renderReeds } from './passes/reedPass';
 import {
-  type WishLanternView,
-  type WishLanternViewDeps,
   disposeWishLanternView,
   ensureWishLanternView,
   renderWishLanternViews,
   syncWishLanternViews,
+  type WishLanternView,
+  type WishLanternViewDeps,
 } from './passes/wishLanternViewPass';
 import { renderMooringPierView } from './pierView';
 import { updateAndRenderSignaturePropView } from './signaturePropView';

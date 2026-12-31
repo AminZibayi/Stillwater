@@ -1,12 +1,12 @@
+import { describe, expect, it } from 'vitest';
 import { CHUNK_SIZE } from '@/core/iso';
 import { createDefaultSave } from '@/platform/persistence';
-import { describe, expect, it } from 'vitest';
 import {
-  type SmartGuidanceInput,
   findLotusTriangleCornerIndex,
   isSlackTideNow,
   isWellInsideChunk,
   resolveSmartGuidanceTarget,
+  type SmartGuidanceInput,
 } from './worldQueries';
 
 function createGuidanceInput(overrides: Partial<SmartGuidanceInput> = {}): SmartGuidanceInput {

@@ -5,7 +5,7 @@ import {
   evaluateCosmeticUnlocks,
   evaluateQuietLaunchUnlock,
 } from '@/content/cosmetics';
-import { type TimeOfDay, type WeatherMode, getThemeSpec, rgbToHex } from '@/content/palettes';
+import { getThemeSpec, rgbToHex, type TimeOfDay, type WeatherMode } from '@/content/palettes';
 import {
   getBoatSkinCopy,
   getBottleCopy,
@@ -15,7 +15,7 @@ import {
   m,
 } from '@/platform/i18n';
 import { saveState } from '@/platform/persistence';
-import { type MissionEventResult, isFinaleBottleAvailable } from '@/sim/missions/missionController';
+import { isFinaleBottleAvailable, type MissionEventResult } from '@/sim/missions/missionController';
 import { unlockJournalTab } from './journalUnlocks';
 import type {
   InputSlice,
@@ -26,8 +26,7 @@ import type {
   UiSlice,
 } from './slices';
 import type { UnlockRitualSystem } from './unlockRitualSystem';
-import { isSlackTideNow } from './worldQueries';
-import { findLotusTriangleCornerIndex } from './worldQueries';
+import { findLotusTriangleCornerIndex, isSlackTideNow } from './worldQueries';
 
 /**
  * Owns world progress: unlock evaluation, mission-result presentation, tool unlocks,

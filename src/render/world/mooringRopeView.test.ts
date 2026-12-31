@@ -1,7 +1,7 @@
 ﻿import { Container } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MOORING_ROPE_CONFIG, MooringRopeView, type PilingTarget } from './mooringRopeView';
-import { BOATHOUSE_BOLLARDS, OUTPOST_BOLLARDS, getPierPilingTargets } from './pierView';
+import { BOATHOUSE_BOLLARDS, getPierPilingTargets, OUTPOST_BOLLARDS } from './pierView';
 
 const TEST_PILINGS: PilingTarget[] = [
   { id: 'pier:boathouse:piling:0', x: -14, y: 5, radius: 3.1, waterY: 19.5 },

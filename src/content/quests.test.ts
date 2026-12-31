@@ -1,6 +1,6 @@
+import { describe, expect, it } from 'vitest';
 import { getWaterAwakeningThreshold } from '@/content/biomes';
 import { createDefaultSave } from '@/platform/persistence';
-import { describe, expect, it } from 'vitest';
 import { countLitSanctuariesInBiome, resolveAmbientQuest } from './quests';
 
 describe('ambient quests resolver', () => {

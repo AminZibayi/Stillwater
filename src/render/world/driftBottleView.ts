@@ -177,7 +177,7 @@ export function renderDriftBottle(
       }
       lowerWrap.visible = false;
     }
-  } else if (!pickup && Boolean(getBottleTexture(db.variant))) {
+  } else if (!pickup && getBottleTexture(db.variant)) {
     if (upperWrap && upperWrap.mask === null) {
       db.upperMaskGfx.visible = true;
       upperWrap.mask = db.upperMaskGfx;

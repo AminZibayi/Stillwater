@@ -1,7 +1,7 @@
+import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { toroidalDeltaX, toroidalDeltaZ } from '@/content/biomes';
 import { ISO_SQUASH, worldToIso } from '@/content/palettes';
 import { clamp } from '@/core/math';
-import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import type { EddySystem } from './eddies';
 import type { RippleSystem, SoftWaterRingOptions } from './ripples';
 

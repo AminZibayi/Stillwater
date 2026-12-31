@@ -1,9 +1,11 @@
+import type RAPIER from '@dimforge/rapier2d-compat';
+import type { Application, Container, Sprite } from 'pixi.js';
 import type { PondAudioEngine } from '@/audio';
 import type { BiomeId } from '@/content/biomes';
 import {
   type PondPalette,
-  TIME_ORDER,
   type ThemeSpec,
+  TIME_ORDER,
   type TimeOfDay,
   type WeatherMode,
 } from '@/content/palettes';
@@ -21,8 +23,6 @@ import type { DriftBottlePlacement, MissionController } from '@/sim/missions/mis
 import type { BoatSimulation } from '@/sim/physics/rowingSim';
 import type { StaticColliderRegistry } from '@/sim/physics/staticColliders';
 import type { HudController, PondJournalStats } from '@/ui/hudController';
-import type RAPIER from '@dimforge/rapier2d-compat';
-import type { Application, Container, Sprite } from 'pixi.js';
 import type { BoatPoseInterpolator } from './boatPose';
 import type { PersistenceCoordinator } from './persistenceCoordinator';
 

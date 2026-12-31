@@ -1,4 +1,4 @@
-import { type BiomeId, type ShrineActType, getBiomeAtWorld } from '@/content/biomes';
+import { type BiomeId, getBiomeAtWorld, type ShrineActType } from '@/content/biomes';
 import { type AmbientQuestState, resolveAmbientQuest } from '@/content/quests';
 import { CHUNK_SIZE } from '@/core/iso';
 import { formatNumber, getBiomeName, getBottleCopy, m } from '@/platform/i18n';

@@ -1,5 +1,5 @@
-import { createDefaultSave } from '@/platform/persistence';
 import { describe, expect, it, vi } from 'vitest';
+import { createDefaultSave } from '@/platform/persistence';
 import { MissionSystem } from './missionSystem';
 import type {
   InputSlice,

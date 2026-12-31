@@ -1,8 +1,8 @@
+import type RAPIER from '@dimforge/rapier2d-compat';
 import { type BoatTuningOverrides, DEFAULT_BOAT_TUNING } from '@/core/devTypes';
 import { clamp, easeInOutCubic, lerp } from '@/core/math';
 import type { CraftType } from '@/core/saveTypes';
 import { toroidalDeltaX, toroidalDeltaZ } from '@/core/torus';
-import type RAPIER from '@dimforge/rapier2d-compat';
 
 export type StrokePhase = 'rest' | 'catch' | 'drive' | 'release' | 'recovery' | 'switch';
 type LanternChoreoStage = 'idle' | 'retrieve' | 'kindle' | 'lower' | 'reclaim';

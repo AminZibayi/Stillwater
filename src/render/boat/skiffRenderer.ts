@@ -1,18 +1,17 @@
+import type { Graphics } from 'pixi.js';
 import type { BoatSkin, RowerCostume } from '@/content/cosmetics';
 import { type PondPalette, rgbToHex } from '@/content/palettes';
 import { clamp, easeInOutCubic, lerp } from '@/core/math';
 import {
   type BoatSimulation,
   type PaddleRig3D,
-  type Vec2,
-  type Vec3,
   projBoat3D,
   solveTwoBoneIK,
+  type Vec2,
+  type Vec3,
 } from '@/sim/physics/rowingSim';
-import type { Graphics } from 'pixi.js';
 import { type BoatRenderScene, INK } from './boatScene';
 import {
-  type WristStyle,
   computeBowCompanionGlance,
   computeTorsoSpine,
   drawArmAndHand,
@@ -20,6 +19,7 @@ import {
   drawCostumeHead,
   drawCostumeTorso,
   drawSeatedLegs,
+  type WristStyle,
 } from './costumeRenderer';
 import { getPickupKinematics } from './quietLaunchIk';
 import { drawHeldLantern } from './quietLaunchRenderer';

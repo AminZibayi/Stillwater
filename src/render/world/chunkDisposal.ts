@@ -1,6 +1,6 @@
+import { Container, type Filter } from 'pixi.js';
 import { DisposableBag } from '@/render/disposable';
 import type { ColliderHandle, StaticColliderRegistry } from '@/sim/physics/staticColliders';
-import { Container, type Filter } from 'pixi.js';
 import type { DriftBottleActor, PondChunk } from './worldTypes';
 
 /** Recursively detaches and destroys all Pixi filters attached to a container subtree. */

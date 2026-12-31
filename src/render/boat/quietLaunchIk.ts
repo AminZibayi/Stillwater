@@ -1,5 +1,5 @@
 import { clamp, easeInOutCubic, lerp } from '@/core/math';
-import { type Vec2, type Vec3, projBoat3D, solveTwoBoneIK } from '@/sim/physics/rowingSim';
+import { projBoat3D, solveTwoBoneIK, type Vec2, type Vec3 } from '@/sim/physics/rowingSim';
 import type { PickupPoseState } from './boatScene';
 
 export const QUIET_LAUNCH_UPPER_ARM = 14.2;

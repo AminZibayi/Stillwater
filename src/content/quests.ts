@@ -1,11 +1,11 @@
 import type { StillwaterSaveV1 } from '@/core/saveTypes';
 import {
   type BiomeId,
-  type ShrineActType,
-  WISH_LANTERN_UNLOCK_SANCTUARIES,
   getBiomeAt,
   getBiomeShrineAct,
   getWaterAwakeningThreshold,
+  type ShrineActType,
+  WISH_LANTERN_UNLOCK_SANCTUARIES,
   wrapChunkX,
   wrapChunkZ,
 } from './biomes';

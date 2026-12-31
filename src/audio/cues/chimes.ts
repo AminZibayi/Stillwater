@@ -1,8 +1,8 @@
+import * as Tone from 'tone';
 import { CHIME_TIMBRE_CONFIGS } from '@/audio/chimeTimbres';
 import { BAR_BEATS, BEAT_SEC, getActiveScale, getQuantizedTime } from '@/audio/scales';
 import type { AudioGraph, AudioState, ChimeTimbre } from '@/audio/types';
 import type { ShrineActType } from '@/content/biomes';
-import * as Tone from 'tone';
 import { positionPanner } from './shared';
 
 export function applyChimeTimbre(

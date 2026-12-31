@@ -1,4 +1,4 @@
-import { CHART_H, CHART_W, buildSanctuaryChartData } from '@/content/sanctuaryChart';
+import { buildSanctuaryChartData, CHART_H, CHART_W } from '@/content/sanctuaryChart';
 import { formatNumber, getBiomeName, m } from '@/platform/i18n';
 import type { StillwaterSaveV1 } from '@/platform/persistence';
 

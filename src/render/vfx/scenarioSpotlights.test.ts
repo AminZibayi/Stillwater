@@ -1,12 +1,12 @@
-import { BIOME_MOMENTS, GLOBAL_PHENOMENA, type ScenarioId } from '@/content/scenarios';
-import {
-  SCENARIO_VISUAL_PROFILES,
-  ScenarioSpotlightSystem,
-  computeSpotlightIntensity,
-  getScenarioVisualProfile,
-} from '@/render/vfx/scenarioSpotlights';
 import { Texture } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
+import { BIOME_MOMENTS, GLOBAL_PHENOMENA, type ScenarioId } from '@/content/scenarios';
+import {
+  computeSpotlightIntensity,
+  getScenarioVisualProfile,
+  SCENARIO_VISUAL_PROFILES,
+  ScenarioSpotlightSystem,
+} from '@/render/vfx/scenarioSpotlights';
 
 const ALL_SCENARIO_IDS: ScenarioId[] = [
   ...GLOBAL_PHENOMENA.map((p) => p.id),

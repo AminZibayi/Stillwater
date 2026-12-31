@@ -1,25 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_CAMERA_ZOOM,
-  DEFAULT_HIT_SCALE,
-  InputState,
-  KEYBOARD_ZOOM_STEP,
-  MAX_CAMERA_ZOOM,
-  MIN_CAMERA_ZOOM,
-  TOUCH_HIT_SCALE,
-  WheelGestureArbiter,
   clampCameraZoom,
   computeKeyboardSteerVector,
   computeWheelZoom,
+  DEFAULT_CAMERA_ZOOM,
+  DEFAULT_HIT_SCALE,
   getPointerHitScale,
+  InputState,
   isButtonActivationTarget,
   isDevPanelTarget,
   isTextInputOrSliderTarget,
+  KEYBOARD_ZOOM_STEP,
+  MAX_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM,
   resolveMovementKey,
   resolveOverlayShortcutAction,
   resolveOverlayWheelAction,
   resolveShortcutAction,
   stepCameraZoom,
+  TOUCH_HIT_SCALE,
+  WheelGestureArbiter,
 } from './input';
 
 describe('resolveMovementKey', () => {

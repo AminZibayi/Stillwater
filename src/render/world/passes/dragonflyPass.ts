@@ -1,9 +1,9 @@
+import { Container, Graphics } from 'pixi.js';
 import { rgbToHex } from '@/content/palettes';
 import { worldToIso } from '@/core/iso';
 import { clamp } from '@/core/math';
 import { drawFlyingHeron } from '@/render/world/proceduralArt';
 import type { Dragonfly, PondChunk } from '@/render/world/worldTypes';
-import { Container, Graphics } from 'pixi.js';
 import type { WorldPassContext } from './passContext';
 
 const INK = 0x10161b;

@@ -1,19 +1,19 @@
-import { getCostume } from '@/content/cosmetics';
-import { BoatSimulation, projBoat3D, solveTwoBoneIK } from '@/sim/physics/rowingSim';
 import { Graphics } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
+import { getCostume } from '@/content/cosmetics';
+import { BoatSimulation, projBoat3D, solveTwoBoneIK } from '@/sim/physics/rowingSim';
 import { computeTorsoSpine, drawBowMooringCleat } from './boat/costumeRenderer';
 import {
+  computeQuietLaunchArmRig,
+  getPickupKinematics,
   QUIET_LAUNCH_FOREARM,
   QUIET_LAUNCH_UPPER_ARM,
   type QuietLaunchArmInput,
-  computeQuietLaunchArmRig,
-  getPickupKinematics,
 } from './boat/quietLaunchIk';
 import {
+  computeSkiffKaiPaddlePose,
   SKIFF_FOREARM,
   SKIFF_UPPER_ARM,
-  computeSkiffKaiPaddlePose,
   solveSkiffElbow,
 } from './boat/skiffRenderer';
 

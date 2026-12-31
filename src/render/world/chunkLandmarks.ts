@@ -1,4 +1,7 @@
-import { type BiomeId, type SignaturePropType, getChunkPierWorldPos } from '@/content/biomes';
+import alea from 'alea';
+import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
+import { GlowFilter } from 'pixi-filters/glow';
+import { type BiomeId, getChunkPierWorldPos, type SignaturePropType } from '@/content/biomes';
 import { CHUNK_SIZE, ISO_SQUASH } from '@/content/palettes';
 import type { ColliderHandle, StaticColliderRegistry } from '@/sim/physics/staticColliders';
 import {
@@ -7,14 +10,11 @@ import {
   RUINED_BOARDWALK_OFFSETS,
   SIGNATURE_PROP_PHYSICS,
 } from '@/sim/world/chunkTopology';
-import alea from 'alea';
-import { GlowFilter } from 'pixi-filters/glow';
-import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import {
-  OUTPOST_PIER_DECK_HULL,
   addEllipticalCollider,
   buildHexHull,
   isoPtsToWorldHull,
+  OUTPOST_PIER_DECK_HULL,
 } from './chunkPlacement';
 import { MooringRopeView } from './mooringRopeView';
 import type { BiomeSignatureProp, ColliderEntry, MooringPier } from './worldTypes';

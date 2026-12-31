@@ -1,5 +1,5 @@
-import type { AudioGraph, AudioState } from '@/audio/types';
 import { describe, expect, it, vi } from 'vitest';
+import type { AudioGraph, AudioState } from '@/audio/types';
 
 vi.mock('tone', () => ({
   now: vi.fn(() => 1.0),

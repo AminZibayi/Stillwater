@@ -1,7 +1,7 @@
+import type { Graphics } from 'pixi.js';
 import { ISO_SQUASH, worldToIso } from '@/content/palettes';
 import { clamp, lerp } from '@/core/math';
-import type { Graphics } from 'pixi.js';
-import { SILENT_OAR_SILVER, lerpHexColor } from './color';
+import { lerpHexColor, SILENT_OAR_SILVER } from './color';
 
 interface Ripple {
   x: number;

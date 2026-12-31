@@ -1,16 +1,16 @@
+import type { Graphics, GraphicsContext } from 'pixi.js';
 import type { BiomeId } from '@/content/biomes';
 import {
+  lerpRgb,
   type PondPalette,
   type RGB,
+  rgbToHex,
   type TimeOfDay,
   type WeatherMode,
-  lerpRgb,
-  rgbToHex,
 } from '@/content/palettes';
 import { ISO_SQUASH } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import type { BottleVisualVariant } from '@/render/textures';
-import type { Graphics, GraphicsContext } from 'pixi.js';
 import type { HeronPuzzlePhase } from './worldTypes';
 
 const INK = 0x10161b;

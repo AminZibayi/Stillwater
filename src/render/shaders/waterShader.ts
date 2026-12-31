@@ -1,5 +1,5 @@
-import type { RGB, WaterShaderParams, WeatherMode } from '@/content/palettes';
 import { Filter, GlProgram, GpuProgram, UniformGroup } from 'pixi.js';
+import type { RGB, WaterShaderParams, WeatherMode } from '@/content/palettes';
 
 /**
  * Reusable minimalist ink-wash water current band.

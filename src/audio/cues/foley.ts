@@ -1,6 +1,6 @@
+import * as Tone from 'tone';
 import { getQuantizedTime } from '@/audio/scales';
 import type { AudioGraph, AudioState } from '@/audio/types';
-import * as Tone from 'tone';
 import { positionPanner, triggerNoiseVoice } from './shared';
 
 export function playWoodBump(

@@ -1,12 +1,11 @@
+import type { Graphics } from 'pixi.js';
 import type { BoatSkin, RowerCostume } from '@/content/cosmetics';
 import { type PondPalette, rgbToHex } from '@/content/palettes';
 import { clamp, lerp } from '@/core/math';
 import { drawWishLanternGeometry } from '@/render/world/wishLanternArt';
-import { type Vec2, solveTwoBoneIK } from '@/sim/physics/rowingSim';
-import type { Graphics } from 'pixi.js';
+import { solveTwoBoneIK, type Vec2 } from '@/sim/physics/rowingSim';
 import { type BoatRenderScene, CREAM, INK, type LaunchBoatState } from './boatScene';
 import {
-  type WristStyle,
   computeBowCompanionGlance,
   computeTorsoSpine,
   drawArmAndHand,
@@ -14,13 +13,14 @@ import {
   drawCostumeHead,
   drawCostumeTorso,
   drawSeatedLegs,
+  type WristStyle,
 } from './costumeRenderer';
 import {
+  computeQuietLaunchArmRig,
   HELM_WHEEL_RADIUS,
+  projectHelmWheelPoint,
   QUIET_LAUNCH_FOREARM,
   QUIET_LAUNCH_UPPER_ARM,
-  computeQuietLaunchArmRig,
-  projectHelmWheelPoint,
 } from './quietLaunchIk';
 
 interface KarakuriLaunchTheme {

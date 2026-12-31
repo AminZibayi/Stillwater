@@ -1,5 +1,5 @@
-import { WORLD_HALF_X, WORLD_HALF_Z, WORLD_SIZE_X, WORLD_SIZE_Z } from '@/content/biomes';
 import { describe, expect, it, vi } from 'vitest';
+import { WORLD_HALF_X, WORLD_HALF_Z, WORLD_SIZE_X, WORLD_SIZE_Z } from '@/content/biomes';
 import type { CameraSystem } from './cameraSystem';
 import { OriginShiftSystem } from './originShiftSystem';
 import { createInputSlice, createRenderSlice, createServicesSlice, createSimSlice } from './slices';

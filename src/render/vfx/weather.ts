@@ -1,6 +1,6 @@
+import { type Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { ISO_SQUASH, type WeatherMode, worldToIso } from '@/content/palettes';
 import { clamp, lerp } from '@/core/math';
-import { type Container, Graphics, Sprite, type Texture } from 'pixi.js';
 
 interface ScreenRainDrop {
   x: number;

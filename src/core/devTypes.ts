@@ -4,12 +4,7 @@ export type DevTimeOfDay = 'midnight' | 'dawn' | 'jade' | 'dusk';
 export type DevWeatherMode = 'still' | 'breeze' | 'mist' | 'rain';
 export type DevDiurnalPace = 'swift' | 'standard' | 'deep';
 export type DevTeleportCategory =
-  | 'biome'
-  | 'pier'
-  | 'shrine'
-  | 'weather_vane'
-  | 'bottle'
-  | 'custom';
+  'biome' | 'pier' | 'shrine' | 'weather_vane' | 'bottle' | 'custom';
 export type DevTabId = 'world' | 'teleport' | 'vars' | 'debug' | 'state';
 
 export interface BoatTuningOverrides {

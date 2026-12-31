@@ -1,6 +1,6 @@
+import type { Graphics } from 'pixi.js';
 import { ISO_SQUASH, worldToIso, worldToIsoInto } from '@/content/palettes';
 import { clamp } from '@/core/math';
-import type { Graphics } from 'pixi.js';
 
 interface Eddy {
   x: number;

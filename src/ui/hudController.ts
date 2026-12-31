@@ -1,23 +1,23 @@
+import gsap from 'gsap';
 import type { BiomeId } from '@/content/biomes';
 import { CHIME_TIMBRES } from '@/content/chimeTimbres';
 import type { BottleId } from '@/content/cosmetics';
 import type { RGB, TimeOfDay, WeatherMode } from '@/content/palettes';
 import { m } from '@/platform/i18n';
 import type { JournalTabId, StillwaterSaveV1, UnlockedTools } from '@/platform/persistence';
-import gsap from 'gsap';
 import {
   BottleLetterController,
   type PaperTuckRequest,
 } from './controllers/bottleLetterController';
 import { DrawerController } from './controllers/drawerController';
 import { HudControlsController } from './controllers/hudControlsController';
-import { type HudDom, createHudDom, syncHudTopInset } from './controllers/hudDom';
+import { createHudDom, type HudDom, syncHudTopInset } from './controllers/hudDom';
 import { registerHudDrawers } from './controllers/hudDrawerSetup';
 import type { HudRuntime } from './controllers/hudRuntime';
 import { JournalController } from './controllers/journalController';
 import {
-  JournalRevealController,
   createJournalRevealPayload,
+  JournalRevealController,
 } from './controllers/journalRevealController';
 import { PaperMotionEngine } from './controllers/paperMotionEngine';
 import { PopoverController } from './controllers/popoverController';
@@ -29,13 +29,13 @@ import { VignetteController } from './controllers/vignetteController';
 import { WardrobeController } from './controllers/wardrobeController';
 import { WhisperController } from './controllers/whisperController';
 import {
+  createHudState,
   type HudCallbacks,
   type JournalRevealKind,
   type MooringPierStatus,
   type PondJournalStats,
   type UnlockRitualPayload,
   type WorldInstrumentStatus,
-  createHudState,
 } from './hudTypes';
 import { OverlayManager } from './overlayManager';
 

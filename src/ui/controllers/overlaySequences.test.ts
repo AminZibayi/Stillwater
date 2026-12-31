@@ -1,18 +1,18 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assetCssUrl } from '@/platform/assetUrl';
 import { getBottleCopy, m } from '@/platform/i18n';
 import { OverlayManager } from '@/ui/overlayManager';
-// @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BottleLetterController, getBottleLetterPaper } from './bottleLetterController';
 import { DrawerController } from './drawerController';
 import { JournalRevealController } from './journalRevealController';
 import {
-  PopoverController,
-  TIME_ANGLES,
-  WEATHER_ANGLES,
   degToTime,
   degToWeather,
+  PopoverController,
   pointerToClockDeg,
+  TIME_ANGLES,
+  WEATHER_ANGLES,
 } from './popoverController';
 import { VignetteController } from './vignetteController';
 

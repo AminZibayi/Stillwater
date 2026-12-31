@@ -11,10 +11,10 @@ import { addUnique, clamp, lerp } from './math';
 import { OriginShiftRegistry } from './originShift';
 import { SeededRng } from './prng';
 import {
-  WORLD_CHUNKS_X,
-  WORLD_CHUNKS_Z,
   toroidalDeltaX,
   toroidalDeltaZ,
+  WORLD_CHUNKS_X,
+  WORLD_CHUNKS_Z,
   wrapChunkX,
   wrapChunkZ,
 } from './torus';

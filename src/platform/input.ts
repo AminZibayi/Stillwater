@@ -1,12 +1,5 @@
 type MovementKey =
-  | 'KeyW'
-  | 'KeyA'
-  | 'KeyS'
-  | 'KeyD'
-  | 'ArrowUp'
-  | 'ArrowDown'
-  | 'ArrowLeft'
-  | 'ArrowRight';
+  'KeyW' | 'KeyA' | 'KeyS' | 'KeyD' | 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
 type ShortcutAction =
   | 'chime'

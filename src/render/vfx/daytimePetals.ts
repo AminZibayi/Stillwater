@@ -1,9 +1,9 @@
+import type { Graphics } from 'pixi.js';
 import { toroidalDeltaX, toroidalDeltaZ } from '@/content/biomes';
 import { ISO_SQUASH, worldToIso } from '@/core/iso';
 import { clamp, lerp } from '@/core/math';
 import type { IslandObstacle } from '@/sim/physics/rowingSim';
 import { pushPointOutsideSolids, steerVelocityAroundSolids } from '@/sim/world/spatialRules';
-import type { Graphics } from 'pixi.js';
 import { lerpHexColor } from './color';
 import { type SmartGuidanceTarget, selectGuidedCorridorIndices } from './fireflies';
 

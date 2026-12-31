@@ -1,28 +1,28 @@
+import { describe, expect, it } from 'vitest';
 import {
+  getBiomeAt,
+  getBiomeAtWorld,
+  getChunkSignaturePropWorldPos,
+  toroidalDistance,
   WORLD_HALF_X,
   WORLD_MAX_CHUNK_X,
   WORLD_MAX_CHUNK_Z,
   WORLD_MIN_CHUNK_X,
   WORLD_MIN_CHUNK_Z,
-  getBiomeAt,
-  getBiomeAtWorld,
-  getChunkSignaturePropWorldPos,
-  toroidalDistance,
 } from '@/content/biomes';
 import { CHIME_TIMBRES, getChimeTimbre } from '@/content/chimeTimbres';
 import { ARC_BOTTLE_IDS, DRIFT_BOTTLE_CATALOG } from '@/content/cosmetics';
 import { CHUNK_SIZE } from '@/content/palettes';
 import { getChimeCopy } from '@/platform/i18n';
 import { createDefaultSave } from '@/platform/persistence';
-import { describe, expect, it } from 'vitest';
 import {
-  MissionController,
   computeCompassBearing,
   computeCompassGlint,
   evaluateChimeUnlocks,
   getDriftBottleSpawnPlan,
   isFinaleBottleAvailable,
   isWithinSpatialBeaconRange,
+  MissionController,
 } from './missionController';
 
 describe('Chime Timbres & Unlocks', () => {

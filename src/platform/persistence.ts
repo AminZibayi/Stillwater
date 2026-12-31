@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { BiomeId } from '@/content/biomes';
 import type { TimeOfDay, WeatherMode } from '@/content/palettes';
 import { addUnique } from '@/core/math';
@@ -9,7 +10,6 @@ import type {
   UnlockedJournalTabs,
   UnlockedTools,
 } from '@/core/saveTypes';
-import { z } from 'zod';
 
 export type { CraftType, JournalTabId, StillwaterSaveV1, UnlockedJournalTabs, UnlockedTools };
 export { addUnique };

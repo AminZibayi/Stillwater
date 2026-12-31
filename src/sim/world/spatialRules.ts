@@ -314,13 +314,7 @@ export function shouldMountShrineOnIsland(
 }
 
 export type FootprintKind =
-  | 'island'
-  | 'shrine'
-  | 'pier'
-  | 'slip'
-  | 'solid_prop'
-  | 'soft_prop'
-  | 'neighbor_landmark';
+  'island' | 'shrine' | 'pier' | 'slip' | 'solid_prop' | 'soft_prop' | 'neighbor_landmark';
 
 export interface SpatialFootprint {
   x: number;

@@ -1,5 +1,9 @@
+import alea from 'alea';
 import { CHUNK_SIZE } from '@/core/iso';
 import {
+  toroidalDeltaX,
+  toroidalDeltaZ,
+  toroidalDistance,
   WORLD_CHUNKS_X,
   WORLD_CHUNKS_Z,
   WORLD_HALF_X,
@@ -10,17 +14,16 @@ import {
   WORLD_MIN_CHUNK_Z,
   WORLD_SIZE_X,
   WORLD_SIZE_Z,
-  toroidalDeltaX,
-  toroidalDeltaZ,
-  toroidalDistance,
   wrapChunkX,
   wrapChunkZ,
   wrapWorldX,
   wrapWorldZ,
 } from '@/core/torus';
-import alea from 'alea';
 
 export {
+  toroidalDeltaX,
+  toroidalDeltaZ,
+  toroidalDistance,
   WORLD_CHUNKS_X,
   WORLD_CHUNKS_Z,
   WORLD_HALF_X,
@@ -31,9 +34,6 @@ export {
   WORLD_MIN_CHUNK_Z,
   WORLD_SIZE_X,
   WORLD_SIZE_Z,
-  toroidalDeltaX,
-  toroidalDeltaZ,
-  toroidalDistance,
   wrapChunkX,
   wrapChunkZ,
   wrapWorldX,

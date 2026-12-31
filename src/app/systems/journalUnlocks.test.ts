@@ -1,5 +1,5 @@
-import { createDefaultSave } from '@/platform/persistence';
 import { describe, expect, it } from 'vitest';
+import { createDefaultSave } from '@/platform/persistence';
 import { unlockJournalTab } from './journalUnlocks';
 
 describe('src/app/systems/journalUnlocks', () => {

@@ -1,17 +1,19 @@
+import RAPIER from '@dimforge/rapier2d-compat';
+import { Application } from 'pixi.js';
 import { type ChimeTimbre as AudioChimeTimbre, PondAudioEngine } from '@/audio';
 import { getBiomeAtWorld, getChunkLanternWorldPos } from '@/content/biomes';
 import {
-  JOURNAL_NOTES,
   evaluateCosmeticUnlocks,
   evaluateQuietLaunchUnlock,
+  JOURNAL_NOTES,
 } from '@/content/cosmetics';
 import {
-  THEMES,
-  type TimeOfDay,
-  type WeatherMode,
   cloneThemeSpec,
   getThemeSpec,
   rgbToHex,
+  THEMES,
+  type TimeOfDay,
+  type WeatherMode,
 } from '@/content/palettes';
 import { type DiurnalPace, ScenarioDirector } from '@/content/scenarios';
 import {
@@ -32,17 +34,15 @@ import { PondVfx } from '@/render/vfx/pondVfx';
 import { PondAtmosphere } from '@/render/world/atmosphere';
 import { WorldView } from '@/render/world/worldView';
 import {
-  MissionController,
   evaluateChimeUnlocks,
   getDriftBottleSpawnPlan,
   isFinaleBottleAvailable,
+  MissionController,
 } from '@/sim/missions/missionController';
 import { BoatSimulation } from '@/sim/physics/rowingSim';
 import { RapierStaticColliders } from '@/sim/physics/staticColliders';
 import { HudController, type PondJournalStats } from '@/ui/hudController';
-import { type SplashController, mountSplashScreen } from '@/ui/splash/splashScreen';
-import RAPIER from '@dimforge/rapier2d-compat';
-import { Application } from 'pixi.js';
+import { mountSplashScreen, type SplashController } from '@/ui/splash/splashScreen';
 import { AudioSystem } from './systems/audioSystem';
 import { BoatPoseInterpolator } from './systems/boatPose';
 import { CameraSystem } from './systems/cameraSystem';
