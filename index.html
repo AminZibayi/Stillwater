@@ -234,7 +234,7 @@
 
     <div class="sheet-group" id="chimeSettingGroup">
       <div class="sheet-label" data-i18n="atmosphere_chime_title">Water Chime</div>
-      <div class="chime-row" id="chimeGroup" role="group" aria-label="Water chime timbre" data-i18n-aria="atmosphere_chime_group_aria"></div>
+      <fieldset class="chime-row" id="chimeGroup" aria-label="Water chime timbre" data-i18n-aria="atmosphere_chime_group_aria"></fieldset>
     </div>
 
     <div class="sheet-group">
@@ -390,6 +390,7 @@
     <div class="bottle-letter-wrap" id="bottleLetterWrap">
       <article class="bottle-letter-sheet" id="bottleLetterSheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="A letter found in a drift bottle" data-i18n-aria="bottle_letter_dialog_aria">
         <header class="bottle-letter-origin" id="bottleLetterOrigin"></header>
+        <!-- biome-ignore lint/a11y/useHeadingContent: populated dynamically when dialog opens -->
         <h2 class="bottle-letter-title" id="bottleLetterTitle"></h2>
         <p class="bottle-letter-body" id="bottleLetterBody" dir="auto"></p>
         <img class="bottle-letter-seal" src="/assets/bottles/letter_wax_seal.png" alt="" aria-hidden="true" />
@@ -402,6 +403,7 @@
     <div class="journal-reveal-wrap" id="journalRevealWrap">
       <article class="journal-reveal-sheet" id="journalRevealSheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="A new page in your Field Journal" data-i18n-aria="journal_reveal_dialog_aria">
         <header class="journal-reveal-kicker" id="journalRevealKicker" data-i18n="journal_reveal_kicker"></header>
+        <!-- biome-ignore lint/a11y/useHeadingContent: populated dynamically when dialog opens -->
         <h2 class="journal-reveal-title" id="journalRevealTitle"></h2>
         <div class="journal-reveal-preview" id="journalRevealPreview" dir="auto"></div>
       </article>
@@ -443,11 +445,11 @@
         <span class="ink-dot"></span>
         <span data-i18n="atmosphere_day_cycle_toggle">Gentle passing of hours</span>
       </button>
-      <div class="pace-row" id="diurnalPaceGroup" role="group" aria-label="Day cycle speed" data-i18n-aria="atmosphere_pace_group_aria">
+      <fieldset class="pace-row" id="diurnalPaceGroup" aria-label="Day cycle speed" data-i18n-aria="atmosphere_pace_group_aria">
         <button type="button" class="pace-btn" data-pace="swift" data-i18n="atmosphere_pace_swift">45s · Swift</button>
         <button type="button" class="pace-btn active" data-pace="standard" data-i18n="atmosphere_pace_standard">90s · Calm</button>
         <button type="button" class="pace-btn" data-pace="deep" data-i18n="atmosphere_pace_deep">180s · Deep</button>
-      </div>
+      </fieldset>
     </div>
   </div>
 
